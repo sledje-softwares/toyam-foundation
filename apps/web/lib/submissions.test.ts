@@ -11,7 +11,6 @@ import {
   canCloseWithoutAck,
   CloseInput,
   rowActions,
-  safeBack,
   submissionState,
 } from "./submissions";
 
@@ -77,12 +76,6 @@ describe("action inputs", () => {
   it("needs a reopen reason", () => {
     expect(ReopenInput.safeParse({ case_id: id, reason: " a " }).success).toBe(false);
     expect(ReopenInput.parse({ case_id: id, reason: " Insurer query " }).reason).toBe("Insurer query");
-  });
-  it("redirects back only to the submissions list", () => {
-    expect(safeBack("/submissions?ack=awaiting&page=2")).toBe("/submissions?ack=awaiting&page=2");
-    expect(safeBack("https://evil.example/")).toBe("/submissions");
-    expect(safeBack("/submissions//evil")).toBe("/submissions");
-    expect(safeBack(null)).toBe("/submissions");
   });
 });
 

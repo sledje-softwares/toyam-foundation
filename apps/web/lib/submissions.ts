@@ -150,12 +150,6 @@ export function firstIssue(error: z.ZodError): string {
   return error.issues[0]?.message ?? "Check the form and try again.";
 }
 
-/** Only redirect back to the submissions list (keeps its filters). */
-export function safeBack(raw: unknown): string {
-  const s = typeof raw === "string" ? raw : "";
-  return /^\/submissions(\?[^\s]*)?$/.test(s) && !s.includes("//") ? s : "/submissions";
-}
-
 /** Latest submission id per case among rows of the same cases. */
 export function latestPerCase(rows: { id: string; case_id: string; submitted_at: string }[]): Map<string, string> {
   const best = new Map<string, { id: string; at: string }>();

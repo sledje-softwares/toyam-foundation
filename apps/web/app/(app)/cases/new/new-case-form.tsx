@@ -164,7 +164,6 @@ function CaseFieldsForm({
   const attempt = state.attempt ?? 0;
   const v = (key: string) => state.values[key] ?? [];
   const { errors: clientErrors, summary, summaryRef, formProps } = useFormValidation({ rules: rulesFor(fields) });
-  const { onSubmit, onBlur } = formProps;
   const row = useRef<HTMLDivElement>(null);
   const required = fields.filter((f) => f.required).length;
   // Required fields with a value: counted on input; after a failed attempt, from the values sent back.
@@ -196,10 +195,7 @@ function CaseFieldsForm({
   return (
     <form
       key={attempt}
-      ref={formProps.ref}
-      onSubmit={onSubmit}
-      onBlur={onBlur}
-      noValidate
+      {...formProps}
       action={formAction}
       data-enter-nav
       onInput={(e) => {

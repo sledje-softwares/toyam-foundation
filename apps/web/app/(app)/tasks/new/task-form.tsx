@@ -118,10 +118,7 @@ export function TaskForm({
 
   return (
     <form
-      ref={formProps.ref}
-      onSubmit={formProps.onSubmit}
-      onBlur={formProps.onBlur}
-      noValidate
+      {...formProps}
       action={action}
       data-enter-nav
       onInput={() => setDirty(true)}
