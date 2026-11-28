@@ -1,0 +1,180 @@
+import { describe, expect, it } from "vitest";
+import {
+  caseStepper,
+  defaultOperator,
+  nextStep,
+  regionMatches,
+  stepCountLabel,
+  stepIndex,
+  suggestionReason,
+  type FlowTask,
+  type NextStepInput,
+  type OperatorChoice,
+} from "./case-flow";
+
+const NOW = new Date("2026-11-28T06:00:00Z");
+
+describe("stepper", () => {
+  it("maps every case status onto the seven steps", () => {
+    expect(stepIndex("received", null)).toBe(0);
+    expect(stepIndex("intake_confirmed", null)).toBe(0);
+    expect(stepIndex("assigned", null)).toBe(1);
+    expect(stepIndex("field_in_progress", null)).toBe(2);
+    expect(stepIndex("office_review", null)).toBe(3);
+    expect(stepIndex("orchestrator_review", "pending")).toBe(4);
+    expect(stepIndex("orchestrator_review", "changes_requested")).toBe(4);
+    expect(stepIndex("orchestrator_review", "approved")).toBe(5);
+    expect(stepIndex("submitted", "approved")).toBe(6);
+    expect(stepIndex("closed", null)).toBe(6);
+    expect(stepIndex("cancelled", null)).toBe(-1);
+  });
+
+  it("marks earlier steps done, the current one current and the rest upcoming", () => {
+    const s = caseStepper("field_in_progress");
+    expect(s.steps.map((x) => x.state)).toEqual(["done", "done", "current", "upcoming", "upcoming", "upcoming", "upcoming"]);
+    expect(s.ended).toBeNull();
+    expect(stepCountLabel(s)).toBe("3 of 7");
+  });
+
+  it("shows a closed case as all done and a cancelled one as ended", () => {
+    const closed = caseStepper("closed");
+    expect(closed.steps.every((x) => x.state === "done")).toBe(true);
+    expect(closed.ended).toBe("closed");
+    const cancelled = caseStepper("cancelled");
+    expect(cancelled.ended).toBe("cancelled");
+    expect(cancelled.steps.every((x) => x.state === "upcoming")).toBe(true);
+    expect(stepCountLabel(cancelled)).toBe("");
+  });
+});
+
+const task = (over: Partial<FlowTask> = {}): FlowTask => ({
+  id: "t1",
+  title: "Garage visit",
+  status: "in_progress",
+  due_at: null,
+  assignee: "Ravi",
+  checklist: { done: 2, total: 5, mandatoryMissing: 1 },
+  files: 4,
+  ...over,
+});
+
+const input = (over: Partial<NextStepInput> = {}): NextStepInput => ({
+  caseRef: "INV-2026-000007",
+  status: "assigned",
+  role: "office",
+  hasOwner: true,
+  isOwner: true,
+  latestDecision: null,
+  tasks: [],
+  filesOnPhones: 0,
+  due: { kind: "on_track", label: "Due in 10 d" },
+  now: NOW,
+  ...over,
+});
+
+describe("next step", () => {
+  it("asks for field work on an assigned case with no task", () => {
+    const n = nextStep(input());
+    expect(n.title).toBe("Assign field work");
+    expect(n.actions[0]).toMatchObject({ kind: "link", label: "Assign field work", href: "/tasks/new?case=INV-2026-000007", variant: "primary" });
+  });
+
+  it("offers no actions to someone who cannot act on the case", () => {
+    const n = nextStep(input({ isOwner: false }));
+    expect(n.actions).toEqual([]);
+  });
+
+  it("shows task progress, files and a complete action while field work is open", () => {
+    const n = nextStep(input({ status: "field_in_progress", tasks: [task()] }));
+    expect(n.title).toBe("Field work in progress");
+    expect(n.progress).toEqual([{ label: "Checklist", done: 2, total: 5 }]);
+    expect(n.description).toContain("4 files received");
+    expect(n.actions.map((a) => a.kind)).toEqual(["link", "complete_task"]);
+    expect(n.actions[1]).toMatchObject({ taskId: "t1", mandatoryMissing: 1 });
+    expect(n.warnings).toContain("1 required checklist item not collected yet.");
+  });
+
+  it("picks the open task due first and counts the others", () => {
+    const n = nextStep(
+      input({
+        status: "field_in_progress",
+        tasks: [task({ id: "a", title: "Late", due_at: "2026-12-05T00:00:00Z" }), task({ id: "b", title: "Soon", due_at: "2026-11-29T00:00:00Z", status: "pending" })],
+      }),
+    );
+    expect(n.title).toBe("Waiting for the operator to start");
+    expect(n.description).toContain("“Soon”");
+    expect(n.description).toContain("+1 more open task");
+  });
+
+  it("warns about an overdue task, an overdue case and files on phones", () => {
+    const n = nextStep(
+      input({
+        status: "field_in_progress",
+        tasks: [task({ due_at: "2026-11-27T00:00:00Z", checklist: null })],
+        due: { kind: "overdue", label: "Overdue 2 d" },
+        filesOnPhones: 3,
+      }),
+    );
+    expect(n.warnings).toEqual([
+      "Overdue 2 d against the insurer's turnaround time.",
+      "3 files still on an operator's phone; they arrive when the phone is online.",
+      "The field task “Garage visit” is past its due time.",
+    ]);
+  });
+
+  it("points to the report in office review", () => {
+    const n = nextStep(input({ status: "office_review", tasks: [task({ status: "completed" })] }));
+    expect(n.title).toMatch(/write the report/);
+    expect(n.actions[0]).toMatchObject({ href: "/reports/INV-2026-000007", label: "Open the report" });
+    expect(n.actions[1]).toMatchObject({ label: "Request re-investigation" });
+  });
+
+  it("waits for the orchestrator, who sees review and approve", () => {
+    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "pending" })).title).toBe("Waiting for the orchestrator");
+    const o = nextStep(input({ status: "orchestrator_review", latestDecision: "pending", role: "orchestrator", isOwner: false }));
+    expect(o.title).toBe("Review and approve the report");
+    expect(o.actions[0]).toMatchObject({ label: "Review and approve", variant: "primary" });
+  });
+
+  it("sends an approved report and handles requested changes", () => {
+    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "approved" })).actions[0]).toMatchObject({ label: "Send the report" });
+    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "changes_requested" })).title).toBe("Changes requested on the report");
+  });
+
+  it("covers submitted, closed, cancelled and unowned cases", () => {
+    expect(nextStep(input({ status: "submitted" })).actions[0]).toMatchObject({ href: "/submissions" });
+    expect(nextStep(input({ status: "closed" })).title).toBe("Case closed");
+    expect(nextStep(input({ status: "cancelled", due: { kind: "overdue", label: "Overdue 1 d" } })).warnings).toEqual([]);
+    const un = nextStep(input({ status: "received", hasOwner: false, isOwner: false, role: "admin" }));
+    expect(un.actions[0]).toMatchObject({ href: "#assign-h" });
+    expect(nextStep(input({ status: "received", hasOwner: false, isOwner: false })).actions).toEqual([]);
+  });
+});
+
+describe("default operator", () => {
+  const op = (over: Partial<OperatorChoice>): OperatorChoice => ({ id: "x", full_name: "X", region: null, open_tasks: 0, availability: null, ...over });
+
+  it("matches a region as a whole word in any case", () => {
+    expect(regionMatches("Pune", "Test Garage, pune 411001")).toBe(true);
+    expect(regionMatches("Pune", "Punekar Road")).toBe(false);
+    expect(regionMatches(null, "Pune")).toBe(false);
+    expect(regionMatches("Navi Mumbai", "Vashi, Navi Mumbai")).toBe(true);
+  });
+
+  it("prefers available, then the region named in the case, then fewest open tasks", () => {
+    const ops = [
+      op({ id: "busy-pune", full_name: "A", region: "Pune", open_tasks: 4 }),
+      op({ id: "free-bhopal", full_name: "B", region: "Bhopal", open_tasks: 0 }),
+      op({ id: "away", full_name: "C", region: "Pune", open_tasks: 0, availability: "On leave" }),
+    ];
+    expect(defaultOperator(ops, "Garage in Pune")).toBe("busy-pune");
+    expect(defaultOperator(ops, "")).toBe("free-bhopal");
+    expect(suggestionReason(ops[0], ops, "Garage in Pune")).toBe("Suggested · in Pune");
+    expect(suggestionReason(ops[1], ops, "")).toBe("Suggested · fewest open tasks");
+  });
+
+  it("falls back to name order and to nobody", () => {
+    expect(defaultOperator([op({ id: "b", full_name: "Bina" }), op({ id: "a", full_name: "Anil" })])).toBe("a");
+    expect(defaultOperator([])).toBe("");
+  });
+});
