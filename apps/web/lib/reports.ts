@@ -4,11 +4,9 @@
  * Design: docs/12-office-pages/reports.md.
  */
 
-import type { CachedFile } from "@/lib/file-cache/view-core";
-import type { OcrDisplay } from "./ocr-display";
 import type { Tone } from "@/components/ui/badge";
 import type { Enums } from "@/lib/database.types";
-import type { FileComment } from "@/lib/evidence-comments";
+import type { EvidenceItem } from "@/lib/evidence-item";
 
 type CaseStatus = Enums<"case_status">;
 type UserRole = Enums<"user_role">;
@@ -512,27 +510,8 @@ export type PanelEvidence = {
   categoryIds: string[];
 };
 
-/** A file as the panel shows it (built in app/(app)/reports/[caseRef]/load.ts). */
-export type PanelFile = PanelEvidence & {
-  type: Enums<"evidence_type">;
-  name: string;
-  mime: string | null;
-  source: Enums<"capture_source">;
-  backend: string;
-  /** Hashes of the original and its copies (RLS read) for the browser file cache; null for notes. */
-  file: CachedFile | null;
-  labels: { categoryId: string; name: string; confidence: number | null; source: Enums<"label_source"> }[];
-  description: string | null;
-  /** D54: operator comments added after sending, oldest first. */
-  comments: FileComment[];
-  /** Gap 35: description made on the field phone + full OCR text (staff only, RLS). */
-  ocr: OcrDisplay | null;
-  /** v_evidence_processing.state */
-  processing: string | null;
-  matchScore: number | null;
-  /** Where the best field match came from: the template's category → field map (label-based) or a model. */
-  matchFrom: MatchOrigin | null;
-};
+/** A file as the panel shows it (built in app/(app)/reports/[caseRef]/load.ts); the card / viewer shape plus the backend. */
+export type PanelFile = PanelEvidence & EvidenceItem & { backend: string; matchFrom: MatchOrigin | null };
 
 /** Field matches below this score are not used for placement. */
 export const MATCH_MIN_SCORE = 0.5;

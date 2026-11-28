@@ -14,6 +14,7 @@ import type { Enums } from "@/lib/database.types";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
+import { aiTextFromLabels, isMissingColumn } from "@/lib/evidence-item";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
 import type { SectionPanel } from "@/lib/report-workspace";
 
@@ -65,6 +66,30 @@ export type Workspace = {
   valuesByKey: Record<string, string>;
 };
 
+const PANEL_EVIDENCE =
+  "id, case_id, sha256, size_bytes, evidence_type, mime_type, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE.replace(" transcript,", "");
+
+/**
+ * The case's files for the panel. `evidence_labels.transcript` comes with a parallel migration: until it exists the
+ * read is repeated without it (no transcripts shown) instead of failing the whole workspace. Every label row is read
+ * (inactive ones too): the labels shown are the active ones, the AI description / transcript come from the newest LLM row.
+ */
+async function loadPanelEvidence(supabase: Supabase, caseId: string) {
+  const run = (cols: typeof PANEL_EVIDENCE) =>
+    supabase
+      .from("evidence")
+      .select(cols)
+      .eq("case_id", caseId)
+      .is("withdrawn_at", null)
+      .neq("evidence_type", "note")
+      .order("server_received_at", { ascending: false })
+      .limit(1000);
+  const first = await run(PANEL_EVIDENCE);
+  if (!isMissingColumn(first.error, "transcript")) return first;
+  return run(PANEL_EVIDENCE_NO_TRANSCRIPT as typeof PANEL_EVIDENCE);
+}
+
 /** Everything the workspace shows, read with the user's session (RLS applies). null = not found, "error" = load failed. */
 export async function loadWorkspace(supabase: Supabase, caseRef: string, requestedSection: string | null): Promise<Workspace | null | "error"> {
   const { data: c, error } = await supabase
@@ -102,17 +127,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
           .eq("case_template_sections.template_id", tpl.id)
       : null,
     supabase.from("evidence_categories").select("id, code, name"),
-    supabase
-      .from("evidence")
-      .select(
-        "id, case_id, sha256, size_bytes, evidence_type, mime_type, original_filename, storage_backend, storage_path, capture_source, server_received_at, relevance, evidence_labels(category_id, confidence, source, is_active, description), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))",
-      )
-      .eq("case_id", c.id)
-      .is("withdrawn_at", null)
-      .neq("evidence_type", "note")
-      .eq("evidence_labels.is_active", true)
-      .order("server_received_at", { ascending: false })
-      .limit(1000),
+    loadPanelEvidence(supabase, c.id),
     supabase.from("v_evidence_processing").select("evidence_id, state").eq("case_id", c.id).limit(1000),
     supabase
       .from("reports")
@@ -175,11 +190,27 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       mime: e.mime_type,
       source: e.capture_source,
       backend: e.storage_backend,
-      labels: labels.map((l) => ({ categoryId: l.category_id, name: catName.get(l.category_id) ?? "Unknown", confidence: l.confidence, source: l.source })),
-      description: labels.find((l) => l.description)?.description ?? null,
+      labels: labels.map((l) => ({
+        categoryId: l.category_id,
+        name: catName.get(l.category_id) ?? "Unknown",
+        confidence: l.confidence,
+        source: l.source,
+        model: l.model,
+        setBy: one(l.creator)?.full_name ?? null,
+        setAt: l.created_at,
+      })),
+      // Description and transcript: newest LLM answer, also after an office relabel deactivated it.
+      ...aiTextFromLabels(e.evidence_labels),
+      needsDetail: labels.some((l) => l.needs_detail),
       comments: toFileComments(e.comments),
       ocr: ocrDisplay(e.evidence_ocr),
       processing: processing.get(e.id) ?? null,
+      capturedAt: e.device_captured_at,
+      uploader: one(e.captured)?.full_name ?? (e.capture_source === "email_attachment" ? "Insurer" : null),
+      size: e.size_bytes,
+      sha256: e.sha256,
+      flagged: e.is_flagged,
+      flagReason: e.flag_reason,
       // Per section (sectionPanels); filled in by the browser for the section shown.
       matchScore: null,
       matchFrom: null,

@@ -85,7 +85,10 @@ if (reason === null) return;
   back to `window.confirm` / `window.prompt`.
 - `ModalDialog` is the controlled primitive (`open`, `onClose`, `title`, `description`, `footer`, `size`, `initialFocus`,
   `center`, `closeOnBackdrop`): native `<dialog>`, focus trapped, Esc and backdrop click close, focus returns to the
-  opener. Use it for any custom dialog instead of a raw `<dialog>`.
+  opener. Use it for any custom dialog instead of a raw `<dialog>`. `size="xl"` is viewer-wide; `bare` lets the children
+  draw the whole box (own header, no padding; `title` stays the accessible name), with `className` / `onKeyDown` on the
+  `<dialog>`. Example: the evidence viewer (`components/evidence/evidence-viewer.tsx`: `EvidenceViewer` + `useViewerList`,
+  opened from `EvidenceCard` in `components/evidence/evidence-card.tsx`; pure helpers in `@/lib/evidence-item`).
 - `ConfirmDialog` (trigger button + dialog posting a server action with the fields in `children`) is unchanged for
   callers. It now sits on `ModalDialog`, accepts `tone="warning"`, and its form has Enter-nav.
 

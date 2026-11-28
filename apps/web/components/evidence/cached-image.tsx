@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { fileHref, hasThumbnail } from "@/lib/evidence-view-core";
 import { downloadPool, fetchBytes } from "@/lib/file-cache/browser";
 import { chooseSource, errorState, type CachedFile, type ImageState } from "@/lib/file-cache/view-core";
+import type { Variant } from "@/lib/evidence-view-core";
 import { useFileCache } from "@/components/file-cache/provider";
 
 /**
@@ -18,6 +19,10 @@ export function CachedImage({
   placeholder,
   className = "size-full object-cover",
   lazy = true,
+  onReady,
+  onError,
+  imgRef,
+  wrapperClassName = "flex size-full items-center justify-center",
 }: {
   file: CachedFile;
   purpose: "thumb" | "preview";
@@ -25,13 +30,19 @@ export function CachedImage({
   placeholder: React.ReactNode;
   className?: string;
   lazy?: boolean;
+  /** Fires once the image has decoded: which bytes were served (a file without copies serves the original) and its size. */
+  onReady?: (info: { variant: Variant; fromCache: boolean; naturalWidth: number; naturalHeight: number }) => void;
+  /** Fires when the file could not be loaded or failed its hash check (the message is the one shown). */
+  onError?: (message: string) => void;
+  imgRef?: React.Ref<HTMLImageElement>;
+  wrapperClassName?: string;
 }) {
   const ctx = useFileCache();
   const source = chooseSource(file, purpose);
   const key = source ? `${file.evidenceId}:${source.variant}:${source.expectedSha256 ?? ""}` : null;
   const ref = useRef<HTMLSpanElement>(null);
   const [seen, setSeen] = useState(!lazy);
-  const [result, setResult] = useState<{ key: string; state: ImageState } | null>(null);
+  const [result, setResult] = useState<{ key: string; state: ImageState; variant?: Variant } | null>(null);
 
   useEffect(() => {
     if (seen || !ref.current) return;
@@ -70,10 +81,13 @@ export function CachedImage({
         if (cancelled) return;
         // Only image types go into the object URL; anything else is opaque bytes to the <img>.
         url = URL.createObjectURL(new Blob([r.bytes], { type: hasThumbnail(r.mime) ? r.mime : "application/octet-stream" }));
-        setResult({ key, state: { status: "ready", url, fromCache: r.fromCache } });
+        setResult({ key, state: { status: "ready", url, fromCache: r.fromCache }, variant: r.variant });
       })
       .catch((e: unknown) => {
-        if (!cancelled) setResult({ key, state: errorState(e) });
+        if (cancelled) return;
+        const s = errorState(e);
+        setResult({ key, state: s });
+        onError?.(s.message);
       });
     return () => {
       cancelled = true;
@@ -85,11 +99,25 @@ export function CachedImage({
 
   const state: ImageState = !source || !ctx ? { status: "idle" } : result?.key === key ? result.state : seen ? { status: "loading" } : { status: "idle" };
   return (
-    <span ref={ref} className="flex size-full items-center justify-center" aria-busy={state.status === "loading" || undefined}>
+    <span ref={ref} className={wrapperClassName} aria-busy={state.status === "loading" || undefined}>
       {state.status === "ready" ? (
         // Object URL of verified bytes; next/image cannot take blob: URLs.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={state.url} alt={alt} className={className} />
+        <img
+          ref={imgRef}
+          src={state.url}
+          alt={alt}
+          className={className}
+          draggable={false}
+          onLoad={(e) =>
+            onReady?.({
+              variant: result?.variant ?? "original",
+              fromCache: state.fromCache,
+              naturalWidth: e.currentTarget.naturalWidth,
+              naturalHeight: e.currentTarget.naturalHeight,
+            })
+          }
+        />
       ) : state.status === "error" && state.kind === "integrity" ? (
         <span role="img" aria-label={`${alt}: ${state.message}`} title={state.message} className="px-1 text-center text-[10px] font-semibold uppercase leading-tight text-danger">
           Integrity check failed
