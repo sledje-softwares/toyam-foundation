@@ -50,12 +50,12 @@ function Readiness({ items }: { items: ReadinessItem[] }) {
             <span className="sr-only">{i.ok ? " (done)" : " (to do)"}</span>
             {i.detail && <span className="block text-xs text-text-muted">{i.detail}</span>}
             {i.sectionKey && (
-              <button type="button" className="text-xs font-medium text-primary underline hover:no-underline" onClick={() => gotoSection(i.sectionKey!, { missing: true })}>
+              <button type="button" className="text-xs font-medium text-primary hover:underline" onClick={() => gotoSection(i.sectionKey!, { missing: true })}>
                 Go to the first empty field
               </button>
             )}
             {i.href && (
-              <Link href={i.href} className="text-xs font-medium text-primary underline hover:no-underline">
+              <Link href={i.href} className="text-xs font-medium text-primary hover:underline">
                 See the field tasks
               </Link>
             )}
@@ -166,7 +166,7 @@ export function ApprovalCard({
   const secondaryGenerate = editable && primary.kind !== "generate" ? genButton("secondary", "Generate new version") : null;
 
   return (
-    <section id="approval" aria-labelledby="approval-h" className="mb-6 scroll-mt-20 rounded border border-border bg-surface">
+    <section id="approval" aria-labelledby="approval-h" className="dash-card mb-6 scroll-mt-20 overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 p-4">
         <div className="min-w-0 flex-1 space-y-1">
           <h2 id="approval-h" className="flex flex-wrap items-center gap-2 text-base font-semibold">
@@ -246,7 +246,7 @@ export function ApprovalCard({
       <details open={showVersions} onToggle={(e) => setShowVersions((e.target as HTMLDetailsElement).open)} className="border-t border-border px-4 py-2">
         <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-9">Versions ({versions.length})</summary>
         {versions.length === 0 ? (
-          <p className="py-2 text-sm text-text-muted">No version yet. Generate the report to make the first one.</p>
+          <p className="py-2 text-sm text-text-muted">No version yet</p>
         ) : (
           <ul className="divide-y divide-border pb-2">
             {versions.map((v) => (
@@ -259,7 +259,7 @@ export function ApprovalCard({
                 </span>
                 <span className="flex gap-3">
                   {v.files.filter((f) => isReportFormat(f.format)).map((f) => (
-                    <a key={f.format} href={reportFileHref(v.id, f.format)} className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-8">
+                    <a key={f.format} href={reportFileHref(v.id, f.format)} className="inline-flex min-h-11 items-center text-primary hover:underline sm:min-h-8">
                       {isReportFormat(f.format) ? FORMAT_LABEL[f.format] : f.format}
                     </a>
                   ))}

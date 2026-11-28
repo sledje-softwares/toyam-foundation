@@ -135,7 +135,7 @@ export default async function ReportWorkspacePage({
           ) : undefined
         }
       />
-      <p className="-mt-4 mb-4 flex flex-wrap gap-x-2 text-sm text-text-muted">
+      <p className="-mt-4 mb-5 flex flex-wrap gap-x-2 gap-y-0.5 text-sm text-text-muted">
         <span>{c.insurer?.name ?? "Unknown insurer"}</span>
         <span aria-hidden="true">·</span>
         <span>Claim {c.insurer_claim_no}</span>
@@ -144,7 +144,7 @@ export default async function ReportWorkspacePage({
             <span aria-hidden="true">·</span>
             <span>
               {ws.template.name} v{ws.template.version}
-              {!ws.template.is_active && " (an older version: this case keeps the template it started with)"}
+              {!ws.template.is_active && " (older version)"}
             </span>
           </>
         )}
@@ -179,15 +179,14 @@ export default async function ReportWorkspacePage({
       {lock.editable && me.role !== "office" && !ownsCase && (
         <div className="mb-4">
           <InlineAlert tone="info">
-            This case belongs to {c.owner ?? "nobody yet"}. You can edit the report; your changes are recorded under your name.
+            Owner: {c.owner ?? "unassigned"} · your edits are recorded under your name.
           </InlineAlert>
         </div>
       )}
 
       {!ws.template ? (
         <InlineAlert tone="warning" title="No template">
-          This case has no template, so it has no report sections. Cases get their template at intake; ask an admin to check the
-          insurer&apos;s templates.
+          Ask an admin to check the insurer&apos;s templates.
         </InlineAlert>
       ) : (
         <>

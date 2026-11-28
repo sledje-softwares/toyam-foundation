@@ -69,7 +69,7 @@ export function EvidencePanel({
   const viewer = useViewerList(all);
   const empty = all.length === 0;
   return (
-    <div className="space-y-4 rounded border border-border bg-surface p-4">
+    <div className="dash-card space-y-4 p-4">
       <div>
         <h2 id="files-h" className="text-base font-semibold">
           Files{sectionTitle ? ` for “${sectionTitle}”` : ""}
@@ -77,20 +77,18 @@ export function EvidencePanel({
         {categories.length ? (
           <p className="mt-1.5 flex flex-wrap gap-1" aria-label="Evidence categories of this section">
             {categories.map((c) => (
-              <span key={c.id} className="rounded-full border border-border px-2 py-0.5 text-xs text-text-muted">
+              <span key={c.id} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-text-muted">
                 {c.name}
               </span>
             ))}
           </p>
         ) : (
-          <p className="mt-1 text-xs text-text-muted">This section has no evidence categories; only unlabelled files are shown.</p>
+          <p className="mt-1 text-xs text-text-muted">Unlabelled files only</p>
         )}
       </div>
       <PlannedButton piece="7.6">Choose annexures</PlannedButton>
       {empty ? (
-        <p className="rounded border border-dashed border-border-input px-3 py-6 text-center text-sm text-text-muted">
-          No files for this section yet. Field files and insurer attachments appear here once they are labelled.
-        </p>
+        <p className="rounded-xl border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">No files yet</p>
       ) : (
         <>
           {panel.matched.length > 0 && <Group title="For this section" files={panel.matched} onOpen={viewer.open} {...shared} />}

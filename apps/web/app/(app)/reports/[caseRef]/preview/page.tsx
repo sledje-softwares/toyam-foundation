@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { InlineAlert, PageHeader } from "@/components/ui";
+import { InlineAlert, PageHeader, buttonClass } from "@/components/ui";
 import { ReportPreview } from "@/components/reports/report-preview";
 
 export const metadata = { title: "Report preview" };
@@ -55,8 +55,8 @@ export default async function ReportPreviewPage({ params }: { params: Promise<{ 
         title={`Preview · ${c.case_ref}`}
         breadcrumbs={[{ label: "Reports", href: "/reports" }, { label: c.case_ref, href }, { label: "Preview" }]}
         actions={
-          <Link href={href} className="text-sm text-primary underline hover:no-underline">
-            Back to the report
+          <Link href={href} className={buttonClass("secondary")}>
+            ‹ Back to report
           </Link>
         }
       />

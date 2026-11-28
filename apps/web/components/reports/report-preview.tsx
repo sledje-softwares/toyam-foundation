@@ -64,7 +64,7 @@ export function ReportPreview({ caseId, caseRef, workspaceHref, sections }: { ca
 
   if (state.status === "loading") {
     return (
-      <div className="flex min-h-[40vh] items-center justify-center rounded border border-border bg-surface p-4 sm:p-8">
+      <div className="dash-card flex min-h-[40vh] items-center justify-center p-4 sm:p-8">
         <div className="w-full max-w-lg animate-fade-in">
           <BuildProgressView progress={state.progress} mode="preview" note="Built in this browser from the current values; nothing is saved." />
         </div>
@@ -90,7 +90,7 @@ export function ReportPreview({ caseId, caseRef, workspaceHref, sections }: { ca
   return (
     <div className="space-y-3 animate-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-text-muted">A draft of the current values. Nothing has been saved; generate the report on its page to make a version.</p>
+        <p className="text-sm text-text-muted">Draft · not saved</p>
         <div className={`flex gap-2 ${phone ? "w-full flex-col" : ""}`}>
           {download}
           <Button variant="secondary" onClick={again} className={phone ? "w-full" : ""}>
@@ -100,14 +100,14 @@ export function ReportPreview({ caseId, caseRef, workspaceHref, sections }: { ca
       </div>
       <BuildWarnings warnings={state.warnings} sections={sections} sectionHref={(k) => `${workspaceHref}${sectionSearch("", k)}`} />
       {phone && !inlineOnPhone ? (
-        <div className="rounded border border-dashed border-border-input bg-surface px-4 py-6 text-center text-sm text-text-muted">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-surface px-4 py-6 text-center text-sm text-text-muted">
           <p>PDFs read better in your phone&apos;s PDF viewer: use Download PDF above.</p>
-          <button type="button" className="mt-2 min-h-11 text-primary underline hover:no-underline" onClick={() => setInlineOnPhone(true)}>
+          <button type="button" className="mt-2 min-h-11 text-primary hover:underline" onClick={() => setInlineOnPhone(true)}>
             Show it here anyway
           </button>
         </div>
       ) : (
-        <iframe title={`Preview of the report for ${caseRef}`} src={state.url} className="h-[80vh] w-full rounded border border-border bg-white" />
+        <iframe title={`Preview of the report for ${caseRef}`} src={state.url} className="h-[80vh] w-full rounded-2xl border border-slate-200 bg-white" />
       )}
     </div>
   );

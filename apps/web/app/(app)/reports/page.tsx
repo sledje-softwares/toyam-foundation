@@ -90,9 +90,18 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   const filtered = Boolean(list.q || stage || insurer || owner);
 
   const columns: Column<Row>[] = [
-    { key: "case_ref", header: "Case", sortable: true, width: "w-40", cell: (r) => r.case_ref },
+    {
+      key: "case_ref",
+      header: "Case",
+      sortable: true,
+      cell: (r) => (
+        <span className="block">
+          <span className="block whitespace-nowrap">{r.case_ref}</span>
+          <span className="block max-w-44 truncate text-xs font-normal text-text-muted">{r.insurer_claim_no}</span>
+        </span>
+      ),
+    },
     { key: "insurer", header: "Insurer", cell: (r) => <span title={one(r.insurers)?.name}>{one(r.insurers)?.code ?? "—"}</span> },
-    { key: "claim", header: "Claim no.", cell: (r) => r.insurer_claim_no },
     {
       key: "insured",
       header: "Insured",
@@ -116,14 +125,20 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     },
     {
       key: "required",
-      header: "Required filled",
-      align: "right",
+      header: "Required",
       cell: (r) => {
         const p = progress.get(r.id);
         if (!p) return "—";
+        const done = p.requiredFilled >= p.requiredTotal;
+        const pct = p.requiredTotal ? Math.round((p.requiredFilled / p.requiredTotal) * 100) : 100;
         return (
-          <span className={`tabular-nums ${p.requiredFilled < p.requiredTotal ? "" : "text-success"}`}>
-            {p.requiredFilled} / {p.requiredTotal}
+          <span className="flex items-center gap-2" title={`${p.requiredFilled} of ${p.requiredTotal} required fields filled`}>
+            <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-100">
+              <span className={`block h-full rounded-full ${done ? "bg-green-500" : "bg-blue-500"}`} style={{ width: `${pct}%` }} />
+            </span>
+            <span className={`whitespace-nowrap text-xs tabular-nums ${done ? "font-medium text-success" : "text-text-muted"}`}>
+              {p.requiredFilled}/{p.requiredTotal}
+            </span>
           </span>
         );
       },
@@ -154,7 +169,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         );
       },
     },
-    { key: "updated_at", header: "Updated", sortable: true, cell: (r) => formatDate(r.updated_at) },
+    { key: "updated_at", header: "Updated", sortable: true, mobile: "hide", cell: (r) => <span className="whitespace-nowrap">{formatDate(r.updated_at)}</span> },
   ];
 
   return (
@@ -193,12 +208,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             list={list}
             caption="Reports by case"
             empty={
-              <EmptyState
-                filtered={filtered}
-                title="No reports yet"
-                description="Cases appear here as soon as intake creates them; their report starts pre-filled from the insurer's email."
-                action={{ label: "Go to cases", href: "/cases" }}
-              />
+              <EmptyState filtered={filtered} title="No reports yet" />
             }
           />
           <Pagination page={list.page} pageSize={list.pageSize} total={count ?? 0} basePath={BASE} searchParams={sp} />

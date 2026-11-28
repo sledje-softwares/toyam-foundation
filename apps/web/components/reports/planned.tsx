@@ -1,8 +1,13 @@
+/** Planned-feature markers are off in the office UI; flip to see where unbuilt pieces will go. */
+const SHOW_PLANNED = false;
+
 /**
  * Marks a place in the UI kept for a build piece that does not exist yet (docs/04-build-plan.md piece ids).
  * Always visibly labelled "Planned", never clickable, so nobody mistakes it for a broken feature.
  */
 export function PlannedButton({ piece, children, title }: { piece: string; children: React.ReactNode; title?: string }) {
+  // Hidden from users until the piece is built (no developer ids in the office UI).
+  if (!SHOW_PLANNED) return null;
   return (
     <span
       role="img"
@@ -17,6 +22,7 @@ export function PlannedButton({ piece, children, title }: { piece: string; child
 }
 
 export function PlannedNote({ piece, title, children }: { piece: string; title: string; children?: React.ReactNode }) {
+  if (!SHOW_PLANNED) return null;
   return (
     <div className="rounded border border-dashed border-border-input bg-slate-50 px-3 py-2 text-sm text-text-muted">
       <p className="flex flex-wrap items-center gap-2 font-medium text-text">
