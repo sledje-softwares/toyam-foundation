@@ -3,10 +3,21 @@
  * components/reports. No React, no Next, no Supabase, so they are unit-tested (lib/report-workspace.test.ts).
  */
 import type { Enums } from "@/lib/database.types";
-import type { ApprovalModel } from "./reports";
+import type { ApprovalModel, MatchOrigin } from "./reports";
 
 type CaseStatus = Enums<"case_status">;
 type UserRole = Enums<"user_role">;
+
+/** The files beside one section (ids into the workspace's file list) and their field-match scores. */
+export type SectionPanel = {
+  categories: { id: string; name: string }[];
+  matched: string[];
+  unlabelled: string[];
+  notRelevant: string[];
+  scores: Record<string, number>;
+  origins: Record<string, MatchOrigin>;
+  pendingSuggestions: number;
+};
 
 // ---------------------------------------------------------------------
 // Section progress

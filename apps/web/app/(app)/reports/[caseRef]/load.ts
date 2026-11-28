@@ -7,7 +7,6 @@ import {
   MATCH_MIN_SCORE,
   sectionEvidence,
   type PanelFile,
-  type PanelGroups,
   type VersionRow,
   type WorkspaceSection,
 } from "@/lib/reports";
@@ -16,6 +15,7 @@ import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
+import type { SectionPanel } from "@/lib/report-workspace";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -46,11 +46,15 @@ export type Workspace = {
     is_active: boolean;
   } | null;
   sections: WorkspaceSection[];
+  /** The section opened first (requested, else the first with a required field missing, else the first). */
   focused: WorkspaceSection | null;
-  focusedCategories: { id: string; name: string }[];
-  panel: PanelGroups<PanelFile>;
+  /** Every file of the case once (section-independent; match scores are per section in `sectionPanels`). */
+  files: PanelFile[];
+  /** Per section id: its categories, the ids of the files beside it, and the field-match scores for them. */
+  sectionPanels: Record<string, SectionPanel>;
   labelOptions: { id: string; name: string }[];
-  pendingSuggestions: number;
+  /** Open field tasks (pending / in progress): approval waits for them (report_approvals_guard). */
+  openTasks: number;
   versions: VersionRow[];
   lastSubmission: { submitted_at: string; channel: Enums<"submission_channel"> } | null;
   /** 8.2: report emails of the case, newest first. */
@@ -85,7 +89,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     insurer: one(c.insurers),
   };
 
-  const [sectionsRes, fieldsRes, valuesRes, sectionCatsRes, categoriesRes, evidenceRes, processingRes, reportsRes, submissionRes, sendsRes, targetRes] = await Promise.all([
+  const [sectionsRes, fieldsRes, valuesRes, sectionCatsRes, categoriesRes, evidenceRes, processingRes, reportsRes, submissionRes, sendsRes, targetRes, tasksRes] = await Promise.all([
     tpl ? supabase.from("case_template_sections").select("id, key, title, position, guidance").eq("template_id", tpl.id) : null,
     tpl
       ? supabase.from("case_template_fields").select("id, section_id, key, label, field_type, source, is_required, options, help_text, position").eq("template_id", tpl.id)
@@ -128,6 +132,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       .limit(20),
     // Raises 42501 for staff who do not manage the case: then there is simply no target.
     supabase.rpc("report_send_target", { p_case_id: c.id }),
+    supabase.from("tasks").select("id", { count: "exact", head: true }).eq("case_id", c.id).in("status", ["pending", "in_progress"]),
   ]);
   if (sectionsRes?.error || fieldsRes?.error || valuesRes.error || evidenceRes.error || reportsRes.error) return "error";
 
@@ -135,29 +140,27 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
   const focused = focusSection(sections, requestedSection);
   const catName = new Map((categoriesRes.data ?? []).map((k) => [k.id, k.name]));
   const sectionCats = [...(sectionCatsRes?.data ?? [])].sort((a, b) => a.position - b.position);
-  const focusedCatIds = focused ? sectionCats.filter((r) => r.section_id === focused.id).map((r) => r.category_id) : [];
 
-  // Field matches and suggestions only for the focused section's fields, and only for this case's files.
-  const focusedFieldIds = focused?.fields.map((f) => f.id) ?? [];
-  const [matchesRes, suggestionsRes] = focusedFieldIds.length
+  // Field matches and suggestions for every section's fields (sections switch in the browser), this case's files only.
+  const allFieldIds = sections.flatMap((s) => s.fields.map((f) => f.id));
+  const [matchesRes, suggestionsRes] = allFieldIds.length
     ? await Promise.all([
         supabase
           .from("evidence_field_matches")
-          .select("evidence_id, score, model, evidence!inner(case_id)")
+          .select("evidence_id, field_id, score, model, evidence!inner(case_id)")
           .eq("evidence.case_id", c.id)
-          .in("field_id", focusedFieldIds)
+          .in("field_id", allFieldIds)
           .gte("score", MATCH_MIN_SCORE)
-          .limit(2000),
+          .limit(5000),
         supabase
           .from("field_suggestions")
-          .select("id, evidence!inner(case_id)", { count: "exact", head: true })
+          .select("field_id, evidence!inner(case_id)")
           .eq("evidence.case_id", c.id)
-          .in("field_id", focusedFieldIds)
-          .eq("status", "pending"),
+          .in("field_id", allFieldIds)
+          .eq("status", "pending")
+          .limit(5000),
       ])
     : [null, null];
-  const scores = bestMatchScores(matchesRes?.data ?? []);
-  const origins = bestMatchOrigins(matchesRes?.data ?? []);
   const processing = new Map((processingRes.data ?? []).map((p) => [p.evidence_id, p.state]));
 
   const files: PanelFile[] = (evidenceRes.data ?? []).map((e) => {
@@ -177,14 +180,34 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       comments: toFileComments(e.comments),
       ocr: ocrDisplay(e.evidence_ocr),
       processing: processing.get(e.id) ?? null,
-      matchScore: scores.get(e.id) ?? null,
-      matchFrom: origins.get(e.id) ?? null,
+      // Per section (sectionPanels); filled in by the browser for the section shown.
+      matchScore: null,
+      matchFrom: null,
       // Thumbnails / previews load in the browser through the hash-checked file cache (no links signed per render).
       file: e.storage_path ? toCachedFile(e) : null,
     };
   });
-  const groups = sectionEvidence(files, focusedCatIds, scores);
 
+  const matches = matchesRes?.data ?? [];
+  const suggestions = suggestionsRes?.data ?? [];
+  const sectionPanels: Record<string, SectionPanel> = {};
+  for (const s of sections) {
+    const fieldIds = new Set(s.fields.map((f) => f.id));
+    const own = matches.filter((m) => fieldIds.has(m.field_id));
+    const scores = bestMatchScores(own);
+    const catIds = sectionCats.filter((r) => r.section_id === s.id).map((r) => r.category_id);
+    const groups = sectionEvidence(files, catIds, scores);
+    const ids = (l: PanelFile[]) => l.map((f) => f.id);
+    sectionPanels[s.id] = {
+      categories: catIds.map((id) => ({ id, name: catName.get(id) ?? "Unknown" })),
+      matched: ids(groups.matched),
+      unlabelled: ids(groups.unlabelled),
+      notRelevant: ids(groups.notRelevant),
+      scores: Object.fromEntries(scores),
+      origins: Object.fromEntries(bestMatchOrigins(own)),
+      pendingSuggestions: suggestions.filter((x) => fieldIds.has(x.field_id)).length,
+    };
+  }
 
   // Label choices: the template's categories first (section order), then whatever is already applied.
   const optionIds = [...new Set([...sectionCats.map((r) => r.category_id), ...files.flatMap((f) => f.categoryIds)])];
@@ -232,10 +255,10 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     template: tpl,
     sections,
     focused,
-    focusedCategories: focusedCatIds.map((id) => ({ id, name: catName.get(id) ?? "Unknown" })),
-    panel: groups,
+    files,
+    sectionPanels,
     labelOptions: optionIds.map((id) => ({ id, name: catName.get(id) ?? "Unknown" })),
-    pendingSuggestions: suggestionsRes?.count ?? 0,
+    openTasks: tasksRes.error ? 0 : (tasksRes.count ?? 0),
     versions,
     lastSubmission: submissionRes.data?.[0] ?? null,
     sends,

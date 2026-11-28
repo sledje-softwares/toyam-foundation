@@ -5,13 +5,11 @@ import { createClient } from "@/lib/supabase/server";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { SearchParams } from "@/lib/list-params";
 import { approvalModel, canManageCase, dueLabel, editLock, REPORT_STAGES, reportStage, workspaceTotals } from "@/lib/reports";
+import { isStale, lastChange, lockBanner, primaryAction, readinessChecklist } from "@/lib/report-workspace";
 import { Badge, buttonClass, ErrorState, InlineAlert, PageHeader, StatusBadge } from "@/components/ui";
 import { ApprovalCard } from "@/components/reports/approval-card";
-import { EvidencePanel } from "@/components/reports/evidence-panel";
-import { GenerateReport } from "@/components/reports/generate-report";
-import { PlannedNote } from "@/components/reports/planned";
-import { SectionEditor, SourceBadge, ValueText } from "@/components/reports/section-editor";
 import { SendCard } from "@/components/reports/send-card";
+import { ReportWorkspace } from "@/components/reports/workspace";
 import { readReportEmail, REPORT_FORMATS, reportSenderMode, sendDefaults, sendModel } from "@/lib/report-send";
 import { approveOwnReport, correctLabels, decideApproval, evidenceLink, requestApproval, saveSection, setRelevance } from "./actions";
 import { loadWorkspace } from "./load";
@@ -66,11 +64,31 @@ export default async function ReportWorkspacePage({
     versions: ws.versions,
     requiredMissing: totals.requiredTotal - totals.requiredFilled,
   });
+  const latestRow = ws.versions.find((v) => v.id === approval.latest?.id) ?? null;
+  const lastValueChangeAt = lastChange(ws.sections.map((s) => s.lastUpdatedAt));
+  const latestLite = latestRow ? { version: latestRow.version, created_at: latestRow.created_at } : null;
+  const primary = primaryAction({ editable: lock.editable, approval, stale: isStale(latestLite, lastValueChangeAt) });
+  const readiness = readinessChecklist({
+    requiredMissing: totals.requiredTotal - totals.requiredFilled,
+    firstMissingSection: ws.sections.find((s) => s.requiredFilled < s.requiredTotal)?.key ?? null,
+    openTasks: ws.openTasks,
+    tasksHref: `/cases/${encodeURIComponent(c.case_ref)}#tasks-h`,
+    latest: latestLite,
+    lastValueChangeAt,
+  });
+  const banner = lockBanner({
+    role: me.role,
+    ownsCase,
+    status: c.status,
+    approvalState: approval.state,
+    latestVersion: latestRow?.version ?? null,
+    owner: c.owner,
+  });
   const due = dueLabel(c.due_at);
   const sent = c.status === "submitted" || c.status === "closed";
 
   // 8.2 Send to insurer: the latest version, in the formats the template allows and that were generated.
-  const latestVersion = ws.versions.find((v) => v.id === approval.latest?.id) ?? null;
+  const latestVersion = latestRow;
   const generated = latestVersion?.files.map((f) => f.format) ?? [];
   const allowed = ws.template?.output_formats ?? [];
   const usableFormats = REPORT_FORMATS.filter((f) => allowed.includes(f) && generated.includes(f));
@@ -109,12 +127,10 @@ export default async function ReportWorkspacePage({
           </>
         }
         actions={
-          ws.template && lock.editable ? (
-            <GenerateReport caseId={c.id} caseRef={c.case_ref} previewHref={`${href}/preview`} />
-          ) : ws.template ? (
-            // Read-only viewers may still open the preview; generating stays with editors.
+          ws.template ? (
+            // Nothing is stored by a preview, so read-only viewers may open it too.
             <Link href={`${href}/preview`} className={buttonClass("secondary")}>
-              Preview
+              Preview PDF
             </Link>
           ) : undefined
         }
@@ -147,7 +163,15 @@ export default async function ReportWorkspacePage({
         )}
       </p>
 
-      {!lock.editable && (
+      {banner && (
+        <div className="mb-4">
+          <InlineAlert tone={c.status === "orchestrator_review" ? "info" : "warning"} title={banner.title}>
+            <p>{banner.body}</p>
+            {banner.unlock && <p className="mt-1 font-medium">{banner.unlock}</p>}
+          </InlineAlert>
+        </div>
+      )}
+      {!banner && !lock.editable && (
         <div className="mb-4">
           <InlineAlert title="Read only">{lock.reason}</InlineAlert>
         </div>
@@ -171,109 +195,48 @@ export default async function ReportWorkspacePage({
             caseId={c.id}
             caseRef={c.case_ref}
             model={approval}
+            primary={primary}
+            readiness={readiness}
             versions={ws.versions}
             outputFormats={ws.template.output_formats}
+            editable={lock.editable}
+            sections={ws.sections.map((s) => ({ key: s.key, title: s.title, fields: s.fields.map((f) => ({ key: f.key })) }))}
             actions={{ requestApproval, approveOwnReport, decideApproval }}
           />
 
-          <SendCard
-            caseId={c.id}
-            caseRef={c.case_ref}
-            role={me.role}
-            canManage={filesEditable}
-            model={send}
-            defaults={defaults}
-            usableFormats={usableFormats}
-            sends={ws.sends}
-            latestReportId={latestVersion?.id ?? null}
-            mode={senderMode}
-            actions={{ requestSend, retrySend, sendNow, settleSend }}
-          />
+          <div id="send" className="scroll-mt-20">
+            <SendCard
+              caseId={c.id}
+              caseRef={c.case_ref}
+              role={me.role}
+              canManage={filesEditable}
+              model={send}
+              defaults={defaults}
+              usableFormats={usableFormats}
+              sends={ws.sends}
+              latestReportId={latestVersion?.id ?? null}
+              mode={senderMode}
+              actions={{ requestSend, retrySend, sendNow, settleSend }}
+            />
+          </div>
 
           {ws.sections.length === 0 ? (
             <InlineAlert tone="warning" title="Nothing to fill">
               This template version has no report sections.
             </InlineAlert>
           ) : (
-            <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_25rem]">
-              <section aria-labelledby="sections-h" className="rounded border border-border bg-surface">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border px-4 py-3">
-                  <h2 id="sections-h" className="text-base font-semibold">
-                    Sections
-                  </h2>
-                  <p className="text-sm text-text-muted tabular-nums">
-                    {totals.requiredFilled} / {totals.requiredTotal} required · {totals.filled} / {totals.total} filled
-                  </p>
-                </div>
-                <ol>
-                  {ws.sections.map((s) => {
-                    const open = s.id === ws.focused?.id;
-                    const missing = s.requiredTotal - s.requiredFilled;
-                    const complete = missing === 0;
-                    return (
-                      <li key={s.id} className="border-b border-border last:border-b-0">
-                        <Link
-                          href={`${href}?section=${encodeURIComponent(s.key)}`}
-                          scroll={false}
-                          aria-current={open ? "true" : undefined}
-                          aria-expanded={open}
-                          className={`flex min-h-10 items-center gap-3 px-4 py-2 text-sm hover:bg-primary-soft ${open ? "bg-slate-50 font-semibold" : ""}`}
-                        >
-                          <span aria-hidden="true" className={`w-4 text-center ${complete ? "text-success" : "text-text-muted"}`}>
-                            {open ? "▾" : complete ? "✓" : "▸"}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                          <span className="tabular-nums text-text-muted">
-                            {s.filled}/{s.total}
-                          </span>
-                          {missing > 0 ? <Badge tone="warning">{missing} required</Badge> : <span className="sr-only">All required fields filled</span>}
-                        </Link>
-                        {open && (
-                          <div className="space-y-4 border-t border-border px-4 py-4">
-                            {s.guidance && <p className="text-sm text-text-muted">{s.guidance}</p>}
-                            {s.lastUpdatedAt && <p className="text-xs text-text-muted">Last change {formatDateTime(s.lastUpdatedAt)}</p>}
-                            {lock.editable ? (
-                              <SectionEditor key={s.id} caseId={c.id} sectionId={s.id} version={s.version} fields={s.fields} action={saveSection} />
-                            ) : (
-                              <dl className="grid gap-x-4 gap-y-3 md:grid-cols-2">
-                                {s.fields.map((f) => (
-                                  <div key={f.key} className={f.type === "long_text" ? "md:col-span-2" : undefined}>
-                                    <dt className="text-sm font-medium">
-                                      {f.label}
-                                      {f.required && <span aria-hidden="true" className="text-danger"> *</span>}
-                                    </dt>
-                                    <dd className="mt-1 text-sm">
-                                      <ValueText f={f} /> <SourceBadge f={f} />
-                                    </dd>
-                                  </div>
-                                ))}
-                              </dl>
-                            )}
-                            <PlannedNote piece="7.4" title="Suggested values">
-                              {ws.pendingSuggestions > 0
-                                ? `${ws.pendingSuggestions} ${ws.pendingSuggestions === 1 ? "suggestion is" : "suggestions are"} waiting for this section's fields. Accepting or rejecting them here comes next.`
-                                : "Values read from the files will be offered here to accept or reject, with the file they came from."}
-                            </PlannedNote>
-                          </div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </section>
-
-              <aside aria-labelledby="files-h" className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
-                <EvidencePanel
-                  sectionTitle={ws.focused?.title ?? null}
-                  categories={ws.focusedCategories}
-                  panel={ws.panel}
-                  caseRef={c.case_ref}
-                  editable={filesEditable}
-                  labelOptions={ws.labelOptions}
-                  actions={{ setRelevance, correctLabels, evidenceLink }}
-                />
-              </aside>
-            </div>
+            <ReportWorkspace
+              caseId={c.id}
+              caseRef={c.case_ref}
+              sections={ws.sections}
+              initialKey={ws.focused?.key ?? null}
+              editable={lock.editable}
+              filesEditable={filesEditable}
+              files={ws.files}
+              sectionPanels={ws.sectionPanels}
+              labelOptions={ws.labelOptions}
+              actions={{ saveSection, setRelevance, correctLabels, evidenceLink }}
+            />
           )}
         </>
       )}
