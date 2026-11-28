@@ -244,7 +244,7 @@ export function ApprovalCard({
       )}
 
       <details open={showVersions} onToggle={(e) => setShowVersions((e.target as HTMLDetailsElement).open)} className="border-t border-border px-4 py-2">
-        <summary className="flex min-h-9 cursor-pointer items-center text-sm font-medium">Versions ({versions.length})</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-9">Versions ({versions.length})</summary>
         {versions.length === 0 ? (
           <p className="py-2 text-sm text-text-muted">No version yet. Generate the report to make the first one.</p>
         ) : (
@@ -259,7 +259,7 @@ export function ApprovalCard({
                 </span>
                 <span className="flex gap-3">
                   {v.files.filter((f) => isReportFormat(f.format)).map((f) => (
-                    <a key={f.format} href={reportFileHref(v.id, f.format)} className="inline-flex min-h-8 items-center text-primary underline hover:no-underline">
+                    <a key={f.format} href={reportFileHref(v.id, f.format)} className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-8">
                       {isReportFormat(f.format) ? FORMAT_LABEL[f.format] : f.format}
                     </a>
                   ))}

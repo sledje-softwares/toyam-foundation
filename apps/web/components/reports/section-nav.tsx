@@ -80,7 +80,7 @@ export function SectionNav({
                 data-section={s.key}
                 aria-current={current ? "step" : undefined}
                 onClick={() => onSelect(s.key)}
-                className={`flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
+                className={`flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
                   current ? "bg-primary-soft font-semibold text-primary" : "text-text"
                 }`}
               >

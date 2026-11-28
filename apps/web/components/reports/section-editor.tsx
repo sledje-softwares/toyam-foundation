@@ -17,6 +17,7 @@ import {
   type WorkspaceField,
 } from "@/lib/reports";
 import { formatDateTime } from "@/lib/format";
+import { isoLocalToDmyHm, isoToDmy } from "@/lib/date-input";
 import { Badge, Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
 import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
@@ -38,12 +39,6 @@ function ConflictNote({ value, meta }: { value: string; meta?: ConflictMeta }) {
       Saved meanwhile {who}: {value ? <strong className="break-words">{value}</strong> : <em>cleared</em>}
     </p>
   );
-}
-
-/** "2026-11-12" → "12/11/2026"; anything else unchanged. */
-function isoToDmy(v: string): string {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim());
-  return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 }
 
 function Control({ f, values, error, conflict, meta }: { f: WorkspaceField; values: string[]; error?: string; conflict?: string; meta?: ConflictMeta }) {
@@ -119,7 +114,8 @@ function Control({ f, values, error, conflict, meta }: { f: WorkspaceField; valu
 export function ValueText({ f }: { f: WorkspaceField }) {
   if (!f.value.trim()) return <span className="text-text-muted">—</span>;
   if (f.type === "multi_choice") return <>{parseMulti(f.value).join(", ")}</>;
-  if (f.type === "date") return <>{isoToDmy(f.value)}</>;
+  if (f.type === "date") return <>{isoToDmy(f.value, true)}</>;
+  if (f.type === "datetime") return <>{isoLocalToDmyHm(f.value, true)}</>;
   return <span className="whitespace-pre-wrap break-words">{f.value}</span>;
 }
 

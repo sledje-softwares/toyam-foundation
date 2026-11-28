@@ -21,7 +21,7 @@ type Actions = {
 };
 
 const btn =
-  "inline-flex h-9 min-w-9 items-center justify-center gap-1 rounded border border-border-input bg-surface px-3 text-sm font-medium text-text hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded border border-border-input bg-surface px-3 text-sm font-medium text-text hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:min-w-9";
 
 /**
  * The report's sections, switched in the browser (no server round trip): `?section=` is updated with
@@ -217,7 +217,7 @@ export function ReportWorkspace({
               id="section-select"
               value={section.key}
               onChange={(e) => void go(e.target.value)}
-              className="h-9 min-w-0 flex-1 rounded border border-border-input bg-surface px-2 text-sm font-medium"
+              className="h-11 min-w-0 flex-1 rounded border border-border-input bg-surface px-2 text-base font-medium sm:h-9 sm:text-sm"
             >
               {sections.map((s, i) => {
                 const st = sectionStatus(s);
