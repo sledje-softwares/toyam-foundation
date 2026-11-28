@@ -101,7 +101,7 @@ export function CommandPalette({ role }: { role: Enums<"user_role"> }) {
   const [open, setOpen] = useState(false);
   const [shown, setShown] = useState(false); // drives the enter/exit transition
   const [query, setQuery] = useState("");
-  const [cases, setCases] = useState<PaletteItem[]>([]);
+  const [caseHits, setCases] = useState<PaletteItem[]>([]);
   const [searching, setSearching] = useState(false);
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(0);
@@ -148,14 +148,9 @@ export function CommandPalette({ role }: { role: Enums<"user_role"> }) {
     if (!open) return;
     const term = query.trim();
     const id = ++reqId.current;
-    if (term.length < 2) {
-      setCases([]);
-      setSearching(false);
-      setFailed(false);
-      return;
-    }
-    setSearching(true);
+    if (term.length < 2) return;
     const t = setTimeout(async () => {
+      setSearching(true);
       try {
         const hits = await searchCases(term);
         if (reqId.current !== id) return;
@@ -182,9 +177,10 @@ export function CommandPalette({ role }: { role: Enums<"user_role"> }) {
       return [...recents, ...commands.filter((c) => !seen.has(c.href) || c.group === "Actions")];
     }
     const cmds = rankItems(q, commands);
+    const cases = q.length >= 2 ? caseHits : [];
     const top = cmds[0] ? scoreItem(q, cmds[0]) : 0;
     return top >= 75 ? [...cmds, ...cases] : [...cases, ...cmds];
-  }, [query, commands, cases, recents]);
+  }, [query, commands, caseHits, recents]);
 
   const activeIndex = Math.min(active, Math.max(results.length - 1, 0));
   useEffect(() => {
@@ -266,7 +262,7 @@ export function CommandPalette({ role }: { role: Enums<"user_role"> }) {
             enterKeyHint="go"
             className="h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-text-muted"
           />
-          {searching && <span className="text-xs text-text-muted" role="status">Searching…</span>}
+          {searching && q.length >= 2 && <span className="text-xs text-text-muted" role="status">Searching…</span>}
           <button
             type="button"
             onClick={close}
