@@ -27,9 +27,9 @@ export default async function LoginPage({
   }
 
   return (
-    <main className="mx-auto max-w-sm px-4 py-16">
+    <main className="mx-auto max-w-sm px-4 py-8 sm:py-16">
       <h1 className="text-2xl font-semibold">Sign in</h1>
-      <p className="mt-1 text-sm text-slate-600">Claims investigation platform for office staff.</p>
+      <p className="mt-1 text-sm text-text-muted">Claims investigation platform for office staff.</p>
       <LoginForm initialError={initialError} next={next} />
       <WipeFileCacheOnMount />
     </main>

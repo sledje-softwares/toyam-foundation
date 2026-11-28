@@ -1,6 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
+import { enterNav, ErrorSummary, StickyActions } from "@/components/ux-local/enter-nav";
+import { TOUCH_FORM } from "@/lib/form-classes";
+import { useUnsavedChangesGuard } from "../checklists/unsaved-guard";
 import { Button, ButtonLink, FormField, InlineAlert, Select, SubmitButton, TextInput, Textarea, toast } from "@/components/ui";
 import {
   addDomains,
@@ -15,11 +18,12 @@ import {
 import { saveInsurerAction, type InsurerSaveState } from "./actions";
 import { TagInput } from "./tag-input";
 
+const LABELS: Record<string, string> = { name: "Name", code: "Short code", sender_domains: "Sender domains", tat_days: "Turnaround", submission_channel: "Channel", reply_to_email: "Report email", portal_url: "Portal address", notes: "Notes", aliases: "Field names" };
 const IDLE: InsurerSaveState = { error: null, fieldErrors: {}, saved: false };
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="space-y-3 rounded-lg border border-border bg-surface p-5">
+    <section className="space-y-3 rounded-lg border border-border bg-surface p-4 sm:p-5">
       <h2 className="text-base font-semibold">{title}</h2>
       {children}
     </section>
@@ -54,22 +58,18 @@ export function InsurerForm({ insurerId, initial }: { insurerId: string | null; 
     setDirty(true);
   };
 
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  useUnsavedChangesGuard(dirty);
 
   const usedFields = new Set(v.aliases.map((a) => a.field));
   const setAlias = (i: number, patch: Partial<Alias>) => set("aliases", v.aliases.map((a, j) => (j === i ? { ...a, ...patch } : a)));
 
   return (
-    <form action={action} className="max-w-3xl space-y-4" noValidate>
+    <form action={action} {...enterNav} className={`max-w-3xl space-y-4 ${TOUCH_FORM}`} noValidate>
       <input type="hidden" name="insurer_id" value={insurerId ?? ""} />
       <input type="hidden" name="sender_domains" value={JSON.stringify(v.sender_domains)} />
       <input type="hidden" name="aliases" value={JSON.stringify(v.aliases)} />
       {state.error && <InlineAlert tone="danger">{state.error}</InlineAlert>}
+      <ErrorSummary errors={e} labels={LABELS} />
 
       <Section title="Basics">
         <FormField label="Name" required error={e.name}>
@@ -115,8 +115,8 @@ export function InsurerForm({ insurerId, initial }: { insurerId: string | null; 
           </legend>
           <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
             {(["email", "portal", "other"] as const).map((c) => (
-              <label key={c} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="submission_channel" value={c} checked={v.submission_channel === c} onChange={() => set("submission_channel", c)} />
+              <label key={c} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
+                <input type="radio" className="size-5" name="submission_channel" value={c} checked={v.submission_channel === c} onChange={() => set("submission_channel", c)} />
                 {c === "email" ? "Email" : c === "portal" ? "Portal" : "Other"}
               </label>
             ))}
@@ -165,12 +165,12 @@ export function InsurerForm({ insurerId, initial }: { insurerId: string | null; 
         </div>
       </Section>
 
-      <div className="sticky bottom-0 -mx-1 flex justify-end gap-2 border-t border-border bg-bg px-1 py-3">
+      <StickyActions>
         <ButtonLink href="/admin/insurers" variant="secondary">
           Cancel
         </ButtonLink>
         <SubmitButton>Save insurer</SubmitButton>
-      </div>
+      </StickyActions>
     </form>
   );
 }

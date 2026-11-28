@@ -15,6 +15,7 @@ import { requestRetry } from "./actions";
 import { applyListParams, parseListParams, type ListConfig, type SearchParams } from "@/lib/list-params";
 import {
   Button,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   ErrorState,
@@ -94,18 +95,26 @@ const columns: Column<Row>[] = [
     cell: (r) => {
       const queued = r.status === "retry_requested";
       const noRaw = !r.raw_storage_path;
-      return (
-        <form action={requestRetry}>
-          <input type="hidden" name="email_id" value={r.id} />
-          <Button
-            type="submit"
-            variant="secondary"
-            disabled={queued || noRaw}
-            title={noRaw ? "The original message was not saved" : queued ? "Already queued" : undefined}
-          >
+      if (queued || noRaw) {
+        return (
+          <Button variant="secondary" disabled title={noRaw ? "The original message was not saved" : "Already queued"}>
             Retry
           </Button>
-        </form>
+        );
+      }
+      return (
+        <ConfirmDialog
+          trigger="Retry"
+          title="Retry this email?"
+          confirmLabel="Queue retry"
+          action={requestRetry}
+        >
+          <input type="hidden" name="email_id" value={r.id} />
+          <p>
+            The saved original is read again within 10 minutes. If it produces a case or a review item you will find it in Intake review; nothing is
+            deleted and the attempt is counted.
+          </p>
+        </ConfirmDialog>
       );
     },
   },

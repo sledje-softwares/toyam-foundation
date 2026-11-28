@@ -30,7 +30,7 @@ export function TemplateSection({ insurerId, fileName, uploadedAt }: { insurerId
   }
 
   return (
-    <section className="max-w-3xl space-y-3 rounded-lg border border-border bg-surface p-5">
+    <section className="max-w-3xl space-y-3 rounded-lg border border-border bg-surface p-4 sm:p-5 [&_button]:min-h-11 sm:[&_button]:min-h-9">
       <h2 className="text-base font-semibold">Report template</h2>
       {fileName ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -55,7 +55,7 @@ export function TemplateSection({ insurerId, fileName, uploadedAt }: { insurerId
           name="file"
           type="file"
           accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          className="text-sm"
+          className="w-full text-sm file:mr-3 file:min-h-11 file:rounded file:border file:border-border-input file:bg-surface file:px-3 sm:w-auto sm:file:min-h-9"
           onChange={(ev) => {
             const f = ev.target.files?.[0];
             setClientError(f ? checkTemplateFile({ name: f.name, size: f.size, type: f.type }) : null);
@@ -79,7 +79,7 @@ export function ActiveSection({ insurerId, name, isActive, openCases }: { insure
     if (r.done) toast(active ? `${name} reactivated.` : `${name} deactivated.`);
   };
   return (
-    <section className="max-w-3xl space-y-2 rounded-lg border border-border bg-surface p-5">
+    <section className="max-w-3xl space-y-2 rounded-lg border border-border bg-surface p-4 sm:p-5 [&_button]:min-h-11 sm:[&_button]:min-h-9">
       <h2 className="text-base font-semibold">Status</h2>
       {error && <InlineAlert tone="danger">{error}</InlineAlert>}
       {isActive ? (
