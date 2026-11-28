@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { FormField, InlineAlert, SubmitButton, toast } from "@/components/ui";
 import { enterNav, ErrorSummary } from "@/components/ux-local/enter-nav";
 import { PasswordInput } from "@/components/ux-local/password-input";
@@ -11,17 +11,17 @@ const INITIAL: PasswordState = { error: null, fieldErrors: {}, done: false };
 const LABELS = { password: "New password", confirm: "Confirm password" };
 
 export function PasswordForm() {
-  const [state, action] = useActionState(changePassword, INITIAL);
   const [values, setValues] = useState({ password: "", confirm: "" });
   const [blurred, setBlurred] = useState({ password: false, confirm: false });
-
-  useEffect(() => {
-    if (state.done) {
+  const [state, action] = useActionState(async (prev: PasswordState, fd: FormData) => {
+    const r = await changePassword(prev, fd);
+    if (r.done) {
       toast("Password changed.");
       setValues({ password: "", confirm: "" });
       setBlurred({ password: false, confirm: false });
     }
-  }, [state]);
+    return r;
+  }, INITIAL);
 
   // Local checks show on blur; the server's answer wins after a submit.
   const local = passwordErrors(values);

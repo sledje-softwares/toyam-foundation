@@ -1,28 +1,28 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { signIn, type LoginState } from "./actions";
 import { enterNav } from "@/components/ux-local/enter-nav";
 import { PasswordInput } from "@/components/ux-local/password-input";
 
 export function LoginForm({ initialError, next }: { initialError: string | null; next: string }) {
-  const [state, action, pending] = useActionState<LoginState, FormData>(signIn, {
-    error: initialError,
-  });
-  // Controlled, so a failed attempt keeps the email (React clears uncontrolled fields after an action).
   const [email, setEmail] = useState("");
   const [touched, setTouched] = useState({ email: false, password: false });
   const [password, setPassword] = useState("");
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
-
-  // After a failed attempt: clear the password and put the cursor back in it.
-  useEffect(() => {
-    if (state.error) {
-      setPassword("");
-      passwordRef.current?.focus();
-    }
-  }, [state]);
+  // After a failed attempt: clear the password and put the cursor back in it. The email stays (controlled).
+  const [state, action, pending] = useActionState<LoginState, FormData>(
+    async (prev, fd) => {
+      const r = await signIn(prev, fd);
+      if (r.error) {
+        setPassword("");
+        passwordRef.current?.focus();
+      }
+      return r;
+    },
+    { error: initialError },
+  );
 
   const emailInvalid = touched.email && !email.trim();
   const passwordInvalid = touched.password && !password;
@@ -51,7 +51,6 @@ export function LoginForm({ initialError, next }: { initialError: string | null;
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          // eslint-disable-next-line jsx-a11y/no-autofocus -- the sign-in page has one purpose
           autoFocus
           value={email}
           onChange={(e) => setEmail(e.target.value)}
