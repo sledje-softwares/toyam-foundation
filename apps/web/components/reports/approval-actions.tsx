@@ -3,9 +3,9 @@
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { MessageResult } from "@/lib/reports";
-import { buttonClass, FormField, Textarea } from "@/components/ui";
+import { buttonClass, FormField, Textarea, useConfirm } from "@/components/ui";
 import { FormDialog } from "./form-dialog";
-import { notify, useConfirmLocal } from "./ux-local";
+import { notify } from "./ux-local";
 
 type MessageAction = (fd: FormData) => Promise<MessageResult>;
 
@@ -29,7 +29,7 @@ export function RequestApprovalButton({
   action: MessageAction;
   id?: string;
 }) {
-  const { confirm, dialog } = useConfirmLocal(); // TODO(foundation): shared useConfirm()
+  const confirm = useConfirm();
   const [pending, start] = useTransition();
   const router = useRouter();
   const run = async () => {
@@ -54,7 +54,7 @@ export function RequestApprovalButton({
       try {
         const r = await action(fd);
         if (r.error) notify(r.error, "error");
-        else if (r.message) notify(r.message, "success");
+        else if (r.message) notify(r.message, r.tone ?? "success");
       } catch {
         notify("Approval could not be requested. Check your connection and try again.", "error");
         router.refresh();
@@ -62,12 +62,9 @@ export function RequestApprovalButton({
     });
   };
   return (
-    <>
-      {dialog}
-      <button id={id} type="button" disabled={pending} aria-disabled={pending} onClick={() => void run()} className={buttonClass("primary")}>
-        {pending ? "Requesting…" : "Request approval"}
-      </button>
-    </>
+    <button id={id} type="button" disabled={pending} aria-disabled={pending} onClick={() => void run()} className={buttonClass("primary")}>
+      {pending ? "Requesting…" : "Request approval"}
+    </button>
   );
 }
 

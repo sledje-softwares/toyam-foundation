@@ -346,7 +346,7 @@ export const INITIAL_SECTION_STATE: SectionState = { error: null, fieldErrors: {
 
 export type ActionResult = { error: string | null };
 /** A mutation that stays on the page (no redirect, no scroll jump): an error, or the success toast's text. */
-export type MessageResult = { error: string | null; message: string | null };
+export type MessageResult = { error: string | null; message: string | null; tone?: "success" | "warning" | "info" };
 export type LinkResult = { error: string | null; url: string | null };
 
 // ---------------------------------------------------------------------

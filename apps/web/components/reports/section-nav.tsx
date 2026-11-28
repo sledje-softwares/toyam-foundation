@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef } from "react";
 import type { WorkspaceSection } from "@/lib/reports";
 import { overallProgress, sectionStatus } from "@/lib/report-workspace";
+import { Kbd, useRovingFocus } from "@/components/ui";
 
 /** Progress bar with its text (required fields, else all fields). */
 export function ProgressBar({ percent, text, compact = false }: { percent: number; text: string; compact?: boolean }) {
@@ -46,7 +46,7 @@ export function StatusMark({ s }: { s: WorkspaceSection }) {
 
 /**
  * The section list (wide screens): one button per section with its progress; ↑ / ↓ / Home / End move focus
- * between them (roving tabindex: one tab stop), Enter / Space opens. TODO(foundation): shared roving-focus hook.
+ * between them (roving tabindex: one tab stop), Enter / Space opens.
  */
 export function SectionNav({
   sections,
@@ -60,23 +60,8 @@ export function SectionNav({
   dirtyKey: string | null;
   onSelect: (key: string) => void;
 }) {
-  const listRef = useRef<HTMLOListElement>(null);
+  const { ref: listRef, onKeyDown } = useRovingFocus<HTMLOListElement>({ targetSelector: "button[data-section]" });
   const total = overallProgress(sections);
-
-  const onKeyDown = (e: React.KeyboardEvent<HTMLOListElement>) => {
-    if (e.altKey || e.ctrlKey || e.metaKey) return;
-    const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button[data-section]") ?? [])];
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (i < 0) return;
-    let j = -1;
-    if (e.key === "ArrowDown") j = Math.min(buttons.length - 1, i + 1);
-    else if (e.key === "ArrowUp") j = Math.max(0, i - 1);
-    else if (e.key === "Home") j = 0;
-    else if (e.key === "End") j = buttons.length - 1;
-    if (j < 0) return;
-    e.preventDefault();
-    buttons[j].focus();
-  };
 
   return (
     <nav aria-label="Report sections" className="rounded border border-border bg-surface">
@@ -85,15 +70,14 @@ export function SectionNav({
         <ProgressBar percent={total.percent} text={total.text} />
       </div>
       <ol ref={listRef} onKeyDown={onKeyDown} className="py-1">
-        {sections.map((s, i) => {
+        {sections.map((s) => {
           const st = sectionStatus(s);
           const current = s.key === active;
           return (
-            <li key={s.id}>
+            <li key={s.id} data-roving-item>
               <button
                 type="button"
                 data-section={s.key}
-                tabIndex={current || (!active && i === 0) ? 0 : -1}
                 aria-current={current ? "step" : undefined}
                 onClick={() => onSelect(s.key)}
                 className={`flex min-h-10 w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${
@@ -120,8 +104,7 @@ export function SectionNav({
         })}
       </ol>
       <p className="border-t border-border px-3 py-2 text-xs text-text-muted">
-        <kbd className="font-sans">Alt</kbd>+<kbd className="font-sans">↑</kbd>/<kbd className="font-sans">↓</kbd> or <kbd className="font-sans">[</kbd> <kbd className="font-sans">]</kbd>: previous / next
-        section · <kbd className="font-sans">Alt</kbd>+<kbd className="font-sans">M</kbd>: next missing
+        <Kbd>Alt+↑</Kbd> <Kbd>Alt+↓</Kbd> or <Kbd>[</Kbd> <Kbd>]</Kbd> previous / next section · <Kbd>Alt+M</Kbd> next missing · <Kbd>?</Kbd> all keys
       </p>
     </nav>
   );

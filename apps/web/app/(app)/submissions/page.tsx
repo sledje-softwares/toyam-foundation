@@ -44,9 +44,6 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 export default async function SubmissionsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireRole(STAFF_ROLES);
   const sp = await searchParams;
-  const qs = new URLSearchParams();
-  for (const [k, v] of Object.entries(sp)) for (const x of Array.isArray(v) ? v : v ? [v] : []) qs.append(k, x);
-  const back = qs.toString() ? `${BASE}?${qs.toString()}` : BASE;
   const list = parseListParams(sp, LIST);
   const channel = isChannel(list.filters.channel) ? list.filters.channel : null;
   const insurer = list.filters.insurer && GUID.test(list.filters.insurer) ? list.filters.insurer : null;
@@ -163,11 +160,9 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
         if (!can.ack && !can.reopen && !can.close) return <span className="text-text-muted">—</span>;
         return (
           <span className="flex flex-wrap gap-2">
-            {can.ack && <AckDialog submissionId={r.id} caseRef={c.case_ref} back={back} action={recordAcknowledgement} />}
-            {can.close && (
-              <CloseDialog caseId={r.case_id} caseRef={c.case_ref} withoutAck={can.close === "without_ack"} back={back} action={closeCase} />
-            )}
-            {can.reopen && <ReopenDialog caseId={r.case_id} caseRef={c.case_ref} back={back} action={reopenCase} />}
+            {can.ack && <AckDialog submissionId={r.id} caseRef={c.case_ref} action={recordAcknowledgement} />}
+            {can.close && <CloseDialog caseId={r.case_id} caseRef={c.case_ref} withoutAck={can.close === "without_ack"} action={closeCase} />}
+            {can.reopen && <ReopenDialog caseId={r.case_id} caseRef={c.case_ref} action={reopenCase} />}
           </span>
         );
       },
@@ -183,7 +178,7 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
             <Link href="/reports" className="text-sm text-primary underline hover:no-underline">
               Reports
             </Link>
-            <ManualSubmissionDialog back={back} action={recordManualSubmission} />
+            <ManualSubmissionDialog action={recordManualSubmission} />
           </span>
         }
       />
@@ -215,7 +210,14 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
             searchParams={sp}
             list={list}
             caption="Reports sent to insurers"
-            empty={<EmptyState filtered={filtered} title="Nothing sent yet" description="Reports appear here once they are sent to the insurer." />}
+            empty={
+              <EmptyState
+                filtered={filtered}
+                title="Nothing sent yet"
+                description="Reports appear here once they are sent to the insurer. Approved reports are ready to send."
+                action={{ label: "Approved reports", href: "/reports?stage=approved" }}
+              />
+            }
           />
           <Pagination page={list.page} pageSize={list.pageSize} total={count ?? 0} basePath={BASE} searchParams={sp} />
         </>

@@ -12,13 +12,12 @@ import {
   ORIGINAL_PREFIX,
   parseMulti,
   PRESENT_PREFIX,
-  toIsoDate,
   VALUE_SOURCES,
   type SectionState,
   type WorkspaceField,
 } from "@/lib/reports";
 import { formatDateTime } from "@/lib/format";
-import { Badge, Button, Checkbox, FormField, InlineAlert, Select, Textarea, TextInput } from "@/components/ui";
+import { Badge, Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
 import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
 
@@ -47,47 +46,12 @@ function isoToDmy(v: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : v;
 }
 
-/**
- * dd/mm/yyyy text box (Indian order; the server stores ISO and accepts both). Digits typed without separators get
- * the slashes added; blur tidies a valid date to dd/mm/yyyy.
- * TODO(foundation): replace with the shared DateField once it is on main.
- */
-function DateInput(props: React.InputHTMLAttributes<HTMLInputElement> & { name: string; defaultValue: string }) {
-  const { defaultValue, onBlur, ...rest } = props;
-  const [v, setV] = useState(isoToDmy(defaultValue));
-  return (
-    <TextInput
-      {...rest}
-      value={v}
-      inputMode="numeric"
-      placeholder="dd/mm/yyyy"
-      autoComplete="off"
-      maxLength={10}
-      onChange={(e) => {
-        const raw = e.target.value;
-        const digits = raw.replace(/\D/g, "");
-        // Auto-insert slashes only while typing plain digits forward.
-        if (/^\d+$/.test(raw) && raw.length > v.replace(/\D/g, "").length && digits.length <= 8) {
-          const out = digits.length > 4 ? `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}` : digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits;
-          setV(out);
-        } else setV(raw);
-      }}
-      onBlur={(e) => {
-        const iso = toIsoDate(v);
-        if (iso) setV(isoToDmy(iso));
-        onBlur?.(e);
-      }}
-    />
-  );
-}
-
 function Control({ f, values, error, conflict, meta }: { f: WorkspaceField; values: string[]; error?: string; conflict?: string; meta?: ConflictMeta }) {
   const name = `${FIELD_PREFIX}${f.key}`;
   const value = values[0] ?? "";
   const hint =
     [
       f.asText ? `Stored as "${f.value}", which is not in the expected format. Correct it if needed.` : null,
-      f.type === "date" && !f.asText ? "dd/mm/yyyy" : null,
       f.mirrored ? "Saving also updates the case record." : null,
       f.help,
     ]
@@ -131,9 +95,9 @@ function Control({ f, values, error, conflict, meta }: { f: WorkspaceField; valu
             case "currency":
               return <TextInput {...p} name={name} defaultValue={value} inputMode="decimal" autoComplete="off" />;
             case "date":
-              return <DateInput {...p} name={name} defaultValue={value} />;
+              return <DateField {...p} name={name} defaultValue={value} />;
             case "datetime":
-              return <TextInput {...p} name={name} type="datetime-local" defaultValue={value} />;
+              return <DateTimeField {...p} name={name} defaultValue={value} />;
             case "boolean":
               return <Select {...p} name={name} defaultValue={value} placeholder="—" options={BOOLEAN_OPTIONS.map((o) => ({ value: o, label: o }))} />;
             case "choice": {
@@ -168,9 +132,9 @@ function checkField(f: WorkspaceField, submitted: string[], original: string): s
 
 const FOCUSABLE = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])';
 
-/** Focuses a field of the open section by key (the wrapper carries data-field). */
+/** Focuses a field of the open section by key (the wrapper carries data-report-field). */
 export function focusField(root: ParentNode, key: string): boolean {
-  const el = root.querySelector<HTMLElement>(`[data-field="${CSS.escape(key)}"]`)?.querySelector<HTMLElement>(FOCUSABLE);
+  const el = root.querySelector<HTMLElement>(`[data-report-field="${CSS.escape(key)}"]`)?.querySelector<HTMLElement>(FOCUSABLE);
   if (!el) return false;
   el.focus();
   el.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -206,6 +170,7 @@ export function SectionEditor({
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   const [pending, start] = useTransition();
   const [intentPending, setIntentPending] = useState<"stay" | "next" | null>(null);
   const [result, setResult] = useState<SectionState | null>(null);
@@ -294,7 +259,7 @@ export function SectionEditor({
         return;
       }
       setResult(r);
-      if (Object.keys(r.conflicts).length) notify("Someone else changed this section. Check the highlighted fields.", "error");
+      if (Object.keys(r.conflicts).length) notify("Someone else changed this section meanwhile. Check the highlighted fields.", "warning");
       else if (Object.keys(r.fieldErrors).length) {
         setSummary(true);
         requestAnimationFrame(() => summaryRef.current?.focus());
@@ -302,30 +267,28 @@ export function SectionEditor({
     });
   };
 
-  // TODO(foundation): EnterNav from components/ui once it is on main.
-  const onKeyDown = (e: React.KeyboardEvent<HTMLFormElement>) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    const t = e.target as HTMLElement;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
-      e.preventDefault();
-      submit(nextTitle ? "next" : "stay");
-      return;
-    }
-    if (e.shiftKey || e.altKey || t instanceof HTMLTextAreaElement || t instanceof HTMLButtonElement) return;
-    if (!(t instanceof HTMLInputElement || t instanceof HTMLSelectElement)) return;
-    e.preventDefault();
-    const all = [...(formRef.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])];
-    const i = all.indexOf(t);
-    const next = all[i + 1];
-    if (next) next.focus();
-    else submit(nextTitle ? "next" : "stay");
-  };
+  const buttons = (
+    <>
+      <Button variant="ghost" disabled={(!dirty && !failed) || pending} onClick={discard}>
+        Discard
+      </Button>
+      {nextTitle && (
+        <Button type="submit" variant="secondary" value="stay" disabled={pending} aria-disabled={pending}>
+          {intentPending === "stay" ? "Saving…" : "Save"}
+        </Button>
+      )}
+      <Button type="submit" value={nextTitle ? "next" : "stay"} disabled={pending} aria-disabled={pending} title={nextTitle ? `Save, then open “${nextTitle}”` : undefined}>
+        {intentPending && (intentPending === "next" || !nextTitle) ? "Saving…" : nextTitle ? "Save & next" : "Save section"}
+      </Button>
+    </>
+  );
 
   return (
     <form
       ref={formRef}
       key={`${version}:${resets}`}
       noValidate
+      data-enter-nav
       onSubmit={(e) => {
         e.preventDefault();
         const s = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
@@ -337,7 +300,6 @@ export function SectionEditor({
         const n = (e.target as unknown as HTMLInputElement).name;
         if (n?.startsWith(FIELD_PREFIX)) validateOne(n.slice(FIELD_PREFIX.length));
       }}
-      onKeyDown={onKeyDown}
       className="space-y-4"
     >
       <input type="hidden" name="case_id" value={caseId} />
@@ -385,7 +347,7 @@ export function SectionEditor({
         {fields.map((f) => {
           const wide = f.type === "long_text" || f.type === "multi_choice";
           return (
-            <div key={f.key} data-field={f.key} className={`scroll-mt-24 ${wide ? "md:col-span-2" : ""}`}>
+            <div key={f.key} data-report-field={f.key} className={`scroll-mt-32 ${wide ? "md:col-span-2" : ""}`}>
               <input type="hidden" name={`${PRESENT_PREFIX}${f.key}`} value="" />
               <input type="hidden" name={`${ORIGINAL_PREFIX}${f.key}`} value={originalOf(f)} />
               <Control
@@ -405,8 +367,7 @@ export function SectionEditor({
         })}
       </div>
 
-      {/* TODO(foundation): StickyActions from components/ui. Sticky above the phone's bottom edge. */}
-      <div className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur">
+      <div ref={row} className="flex flex-wrap items-center justify-end gap-2 border-t border-border py-3">
         <span className="mr-auto flex items-center gap-2 text-sm text-text-muted" aria-live="polite">
           {dirty ? (
             <>
@@ -414,23 +375,14 @@ export function SectionEditor({
               Unsaved changes
             </>
           ) : (
-            <span className="hidden text-xs sm:inline">
-              Enter: next field · Ctrl+Enter: {nextTitle ? "save & next" : "save"}
-            </span>
+            <span className="hidden text-xs sm:inline">Enter: next field · Ctrl+Enter: {nextTitle ? "save & next" : "save"}</span>
           )}
         </span>
-        <Button variant="ghost" disabled={(!dirty && !failed) || pending} onClick={discard}>
-          Discard
-        </Button>
-        {nextTitle && (
-          <Button type="submit" variant="secondary" value="stay" disabled={pending} aria-disabled={pending}>
-            {intentPending === "stay" ? "Saving…" : "Save"}
-          </Button>
-        )}
-        <Button type="submit" value={nextTitle ? "next" : "stay"} disabled={pending} aria-disabled={pending} title={nextTitle ? `Save, then open “${nextTitle}”` : undefined}>
-          {intentPending && (intentPending === "next" || !nextTitle) ? "Saving…" : nextTitle ? "Save & next" : "Save section"}
-        </Button>
+        {buttons}
       </div>
+      <StickyActions anchorRef={row} dirty={dirty}>
+        {buttons}
+      </StickyActions>
     </form>
   );
 }

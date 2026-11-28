@@ -9,10 +9,11 @@ import {
   type SendRow,
 } from "@/lib/report-send-core";
 import type { Enums } from "@/lib/database.types";
+import type { MessageResult } from "@/lib/reports";
 import { Badge, InlineAlert } from "@/components/ui";
 import { RetrySendButton, SendAutoRefresh, SendForm, SendNowButton, SettleSendDialog } from "./send-actions";
 
-type VoidAction = (fd: FormData) => Promise<void>;
+type VoidAction = (fd: FormData) => Promise<MessageResult>;
 
 function StatusOf({ s }: { s: SendRow }) {
   if (!isSendStatus(s.status)) return <Badge>{s.status}</Badge>;

@@ -1,11 +1,33 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { SendDefaults } from "@/lib/report-send-core";
-import { Checkbox, ConfirmDialog, FormField, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import type { MessageResult } from "@/lib/reports";
+import { Button, Checkbox, FormField, Textarea, TextInput, useConfirm } from "@/components/ui";
+import { FormDialog } from "./form-dialog";
+import { notify } from "./ux-local";
 
-type VoidAction = (fd: FormData) => Promise<void>;
+type MessageAction = (fd: FormData) => Promise<MessageResult>;
+
+/** Runs an action in a transition and toasts the outcome; `pending` for the button. */
+function useRun(action: MessageAction) {
+  const [pending, start] = useTransition();
+  const run = (fd: FormData, onOk?: () => void) =>
+    start(async () => {
+      try {
+        const r = await action(fd);
+        if (r.error) notify(r.error, "error");
+        else {
+          if (r.message) notify(r.message, r.tone ?? "success");
+          onOk?.();
+        }
+      } catch {
+        notify("That did not work. Check your connection and try again.", "error");
+      }
+    });
+  return { pending, run };
+}
 
 /** The "Send to insurer" form (request_report_send). Prefilled from the reply target and the template's patterns. */
 export function SendForm({
@@ -22,10 +44,19 @@ export function SendForm({
   usableFormats: string[];
   /** Test mode: the only address the mail goes to (shown on the button's hint). */
   testTo: string | null;
-  action: VoidAction;
+  action: MessageAction;
 }) {
+  const { pending, run } = useRun(action);
   return (
-    <form action={action} className="mt-3 space-y-3">
+    <form
+      data-enter-nav
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!e.currentTarget.reportValidity()) return;
+        run(new FormData(e.currentTarget));
+      }}
+      className="mt-3 space-y-3"
+    >
       <input type="hidden" name="case_id" value={caseId} />
       <input type="hidden" name="case_ref" value={caseRef} />
       <FormField label="To" required hint="The insurer's sender by default. Separate addresses with commas.">
@@ -56,7 +87,9 @@ export function SendForm({
         </fieldset>
       </div>
       <div className="flex flex-wrap items-center gap-3">
-        <SubmitButton pendingLabel="Queueing…">{testTo ? "Send test email" : "Send to insurer"}</SubmitButton>
+        <Button type="submit" disabled={pending} aria-disabled={pending}>
+          {pending ? "Queueing…" : testTo ? "Send test email" : "Send to insurer"}
+        </Button>
         <span className="text-xs text-text-muted">
           {testTo
             ? `Test mode: the email goes to ${testTo} only.`
@@ -67,55 +100,64 @@ export function SendForm({
   );
 }
 
-function Hidden({ sendId, caseRef }: { sendId: string; caseRef: string }) {
+function idForm(sendId: string, caseRef: string): FormData {
+  const fd = new FormData();
+  fd.set("send_id", sendId);
+  fd.set("case_ref", caseRef);
+  return fd;
+}
+
+export function RetrySendButton({ sendId, caseRef, error, action }: { sendId: string; caseRef: string; error: string | null; action: MessageAction }) {
+  const confirm = useConfirm();
+  const { pending, run } = useRun(action);
   return (
-    <>
-      <input type="hidden" name="send_id" value={sendId} />
-      <input type="hidden" name="case_ref" value={caseRef} />
-    </>
+    <Button
+      variant="secondary"
+      disabled={pending}
+      onClick={async () => {
+        const ok = await confirm({
+          title: "Send this email again?",
+          body: `Nothing was sent last time${error ? `: ${error}` : "."} The same recipients, files and message are used.`,
+          confirmLabel: "Retry",
+        });
+        if (ok) run(idForm(sendId, caseRef));
+      }}
+    >
+      {pending ? "Retrying…" : "Retry…"}
+    </Button>
   );
 }
 
-export function RetrySendButton({ sendId, caseRef, error, action }: { sendId: string; caseRef: string; error: string | null; action: VoidAction }) {
+export function SendNowButton({ sendId, caseRef, action }: { sendId: string; caseRef: string; action: MessageAction }) {
+  const { pending, run } = useRun(action);
   return (
-    <ConfirmDialog trigger="Retry…" title="Send this email again?" confirmLabel="Retry" action={action}>
-      <p>Nothing was sent last time{error ? `: ${error}` : "."} The same recipients, files and message are used.</p>
-      <Hidden sendId={sendId} caseRef={caseRef} />
-    </ConfirmDialog>
+    <Button variant="secondary" disabled={pending} onClick={() => run(idForm(sendId, caseRef))}>
+      {pending ? "Starting…" : "Send now"}
+    </Button>
   );
 }
 
-export function SendNowButton({ sendId, caseRef, action }: { sendId: string; caseRef: string; action: VoidAction }) {
+/** Settle an unknown outcome (resolve_report_send) after looking in the shared mailbox's Sent folder. */
+export function SettleSendDialog({ sendId, caseRef, subject, action }: { sendId: string; caseRef: string; subject: string; action: MessageAction }) {
   return (
-    <form action={action}>
-      <Hidden sendId={sendId} caseRef={caseRef} />
-      <SubmitButton variant="secondary" pendingLabel="Starting…">
-        Send now
-      </SubmitButton>
-    </form>
-  );
-}
-
-/** Settle an unknown outcome (resolve_report_send) after looking in the shared Gmail's Sent folder. */
-export function SettleSendDialog({ sendId, caseRef, subject, action }: { sendId: string; caseRef: string; subject: string; action: VoidAction }) {
-  return (
-    <ConfirmDialog trigger="Settle…" title="Is the email in the Sent folder?" confirmLabel="Record" tone="danger" action={action}>
+    <FormDialog trigger="Settle…" title="Is the email in the Sent folder?" confirmLabel="Record" pendingLabel="Recording…" tone="danger" action={action}>
       <p>
         The connection was lost after the email was handed to Gmail, so it may or may not have gone out. Open the shared
         Gmail&apos;s Sent folder and look for &quot;{subject}&quot; before you answer. If it is there, the submission is recorded;
         if not, the send can be retried.
       </p>
-      <Hidden sendId={sendId} caseRef={caseRef} />
+      <input type="hidden" name="send_id" value={sendId} />
+      <input type="hidden" name="case_ref" value={caseRef} />
       <fieldset className="mt-4 space-y-2 text-text">
         <legend className="text-sm font-medium">What did you find?</legend>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
           <input type="radio" name="was_sent" value="yes" required /> It is in the Sent folder (record as sent)
         </label>
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-8">
           <input type="radio" name="was_sent" value="no" required /> It is not there (record as not sent)
         </label>
       </fieldset>
-    </ConfirmDialog>
+    </FormDialog>
   );
 }
 

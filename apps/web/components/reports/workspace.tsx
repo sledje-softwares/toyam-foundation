@@ -5,13 +5,13 @@ import { useSearchParams } from "next/navigation";
 import type { ActionResult, LinkResult, PanelFile, SectionState, WorkspaceSection } from "@/lib/reports";
 import { adjacentSectionKey, nextMissingRequired, overallProgress, sectionSearch, sectionStatus, type SectionPanel } from "@/lib/report-workspace";
 import { formatDateTime } from "@/lib/format";
-import { Badge } from "@/components/ui";
+import { Badge, ModalDialog, useConfirm, useShortcut } from "@/components/ui";
 import { EvidencePanel } from "./evidence-panel";
 import { PlannedNote } from "./planned";
 import { focusField, SectionEditor, SourceBadge, ValueText } from "./section-editor";
 import { ProgressBar, SectionNav, StatusMark } from "./section-nav";
 import { GOTO_EVENT, type GotoDetail } from "./goto";
-import { isTypingTarget, useConfirmLocal, useMediaQuery } from "./ux-local";
+import { useMediaQuery } from "./ux-local";
 
 type Actions = {
   saveSection: (prev: SectionState, fd: FormData) => Promise<SectionState>;
@@ -73,12 +73,12 @@ export function ReportWorkspace({
   const dirtyKey = sections.find((s) => s.id === dirtyId)?.key ?? null;
   const currentKey = section?.key ?? null;
 
-  const { confirm, dialog } = useConfirmLocal(); // TODO(foundation): shared useConfirm()
+  const confirm = useConfirm();
   const finePointer = useMediaQuery("(pointer: fine)", true);
   const wide = useMediaQuery("(min-width: 1024px)", true);
   const contentRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const sheetRef = useRef<HTMLDialogElement>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
   // Where the cursor goes after a switch; the tick re-runs the effect that applies it.
   const pendingFocus = useRef<{ field: string | null; first: boolean } | null>(null);
   const [focusTick, setFocusTick] = useState(0);
@@ -93,7 +93,7 @@ export function ReportWorkspace({
           body: <>Your changes in “{title}” are not saved yet.</>,
           confirmLabel: "Discard and switch",
           cancelLabel: "Keep editing",
-          tone: "danger",
+          tone: "warning",
         });
         if (!ok) return;
         setDirtyId(null);
@@ -131,7 +131,7 @@ export function ReportWorkspace({
 
   // From the focused field onwards, so pressing it again walks through every empty required field.
   const jumpMissing = useCallback(() => {
-    const focused = (document.activeElement as HTMLElement | null)?.closest?.("[data-field]")?.getAttribute("data-field") ?? null;
+    const focused = (document.activeElement as HTMLElement | null)?.closest?.("[data-report-field]")?.getAttribute("data-report-field") ?? null;
     const m = nextMissingRequired(sections, currentKey, focused);
     if (m) void go(m.sectionKey, { field: m.fieldKey });
   }, [sections, currentKey, go]);
@@ -152,29 +152,22 @@ export function ReportWorkspace({
     return () => window.removeEventListener(GOTO_EVENT, onGoto);
   }, [sections, go]);
 
-  // Shortcuts: Alt+↑/↓ or [ ] = previous / next section, Alt+M or m = next missing required field.
-  // TODO(foundation): register in the shared shortcut registry (help overlay).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || document.querySelector("dialog[open]")) return;
-      const typing = isTypingTarget(e.target);
-      const cur = currentKey;
-      let target: string | null = null;
-      if (e.altKey && !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp") && !(e.target instanceof HTMLSelectElement)) {
-        target = adjacentSectionKey(sections, cur, e.key === "ArrowDown" ? 1 : -1);
-      } else if (!e.altKey && !typing && (e.key === "]" || e.key === "[")) {
-        target = adjacentSectionKey(sections, cur, e.key === "]" ? 1 : -1);
-      } else if ((e.altKey && e.code === "KeyM") || (!e.altKey && !typing && e.key === "m")) {
-        e.preventDefault();
-        jumpMissing();
-        return;
-      } else return;
-      e.preventDefault();
-      if (target) void go(target, { focusFirst: true });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [sections, currentKey, go, jumpMissing]);
+  // Shortcuts (listed in the "?" overlay). Alt+↑/↓ also work while typing, except in a select or a date field
+  // (they use Alt+↓ themselves); [ ] and m only outside text boxes.
+  const step = (dir: 1 | -1) => (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t instanceof HTMLSelectElement || t?.getAttribute?.("aria-keyshortcuts")?.includes("Alt+ArrowDown")) return;
+    e.preventDefault();
+    const k = adjacentSectionKey(sections, currentKey, dir);
+    if (k) void go(k, { focusFirst: true });
+  };
+  const SCOPE = "Report";
+  useShortcut("alt+arrowdown", step(1), { description: "Next section", scope: SCOPE, preventDefault: false });
+  useShortcut("alt+arrowup", step(-1), { description: "Previous section", scope: SCOPE, preventDefault: false });
+  useShortcut("]", step(1), { description: "Next section", scope: SCOPE, preventDefault: false });
+  useShortcut("[", step(-1), { description: "Previous section", scope: SCOPE, preventDefault: false });
+  useShortcut("alt+m", jumpMissing, { description: "Next empty required field", scope: SCOPE });
+  useShortcut("m", jumpMissing, { description: "Next empty required field", scope: SCOPE });
 
   const byId = useMemo(() => new Map(files.map((f) => [f.id, f])), [files]);
   const panelData = section ? sectionPanels[section.id] : undefined;
@@ -206,7 +199,6 @@ export function ReportWorkspace({
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6 xl:grid-cols-[15rem_minmax(0,1fr)_24rem]">
-      {dialog}
       <aside className="hidden xl:sticky xl:top-4 xl:block xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
         <SectionNav sections={sections} active={section.key} dirtyKey={dirtyKey} onSelect={(k) => void go(k)} />
       </aside>
@@ -241,7 +233,7 @@ export function ReportWorkspace({
               ›
             </button>
             {!wide && (
-              <button type="button" className={btn} onClick={() => sheetRef.current?.showModal()} aria-haspopup="dialog">
+              <button type="button" className={btn} onClick={() => setSheetOpen(true)} aria-haspopup="dialog">
                 Files <span className="tabular-nums text-text-muted">{fileCount}</span>
               </button>
             )}
@@ -276,7 +268,7 @@ export function ReportWorkspace({
           </div>
         </div>
 
-        <div ref={contentRef} key={section.key} className="ws-section-enter space-y-4 px-4 pt-4 pb-0 motion-safe:animate-[ws-in_180ms_ease-out]">
+        <div ref={contentRef} key={section.key} className="animate-fade-in space-y-4 px-4 pt-4 pb-0">
           {section.guidance && <p className="text-sm text-text-muted">{section.guidance}</p>}
           {editable ? (
             <SectionEditor
@@ -296,7 +288,7 @@ export function ReportWorkspace({
             <>
               <dl className="grid gap-x-4 gap-y-3 md:grid-cols-2">
                 {section.fields.map((f) => (
-                  <div key={f.key} data-field={f.key} className={f.type === "long_text" ? "md:col-span-2" : undefined}>
+                  <div key={f.key} data-report-field={f.key} className={f.type === "long_text" ? "md:col-span-2" : undefined}>
                     <dt className="text-sm font-medium">
                       {f.label}
                       {f.required && <span aria-hidden="true" className="text-danger"> *</span>}
@@ -332,24 +324,10 @@ export function ReportWorkspace({
           {filesPanel}
         </aside>
       ) : (
-        <dialog
-          ref={sheetRef}
-          aria-labelledby="files-h"
-          className="mx-0 mt-auto mb-0 max-h-[85dvh] w-full max-w-none overflow-y-auto rounded-t-xl border border-border bg-surface p-0 text-text shadow-xl backdrop:bg-slate-900/50 motion-safe:animate-[ws-sheet_200ms_ease-out]"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) sheetRef.current?.close();
-          }}
-        >
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-surface px-4 py-2">
-            <span aria-hidden="true" className="mx-auto h-1 w-10 rounded-full bg-slate-300" />
-            <button type="button" className="absolute right-2 inline-flex size-10 items-center justify-center text-xl" aria-label="Close files" onClick={() => sheetRef.current?.close()}>
-              ×
-            </button>
-          </div>
-          <div className="p-2">{filesPanel}</div>
-        </dialog>
+        <ModalDialog open={sheetOpen} onClose={() => setSheetOpen(false)} title={`Files for “${section.title}”`} size="lg">
+          {filesPanel}
+        </ModalDialog>
       )}
-      <style>{`@keyframes ws-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}@keyframes ws-sheet{from{transform:translateY(100%)}to{transform:none}}`}</style>
     </div>
   );
 }

@@ -26,7 +26,7 @@ export default async function ReportPreviewPage({ params }: { params: Promise<{ 
   if (!CASE_REF.test(caseRef)) notFound();
 
   const supabase = await createClient();
-  const { data: c, error } = await supabase.from("cases").select("id, case_ref").eq("case_ref", caseRef).maybeSingle();
+  const { data: c, error } = await supabase.from("cases").select("id, case_ref, template_id").eq("case_ref", caseRef).maybeSingle();
   if (error) {
     return (
       <InlineAlert tone="danger" title="The preview could not be loaded">
@@ -37,6 +37,18 @@ export default async function ReportPreviewPage({ params }: { params: Promise<{ 
   if (!c) notFound();
 
   const href = `/reports/${encodeURIComponent(c.case_ref)}`;
+  // Section titles and field keys, so each warning can link to the section that fixes it.
+  const [secRes, fieldRes] = c.template_id
+    ? await Promise.all([
+        supabase.from("case_template_sections").select("id, key, title, position").eq("template_id", c.template_id).order("position"),
+        supabase.from("case_template_fields").select("section_id, key").eq("template_id", c.template_id),
+      ])
+    : [null, null];
+  const sections = (secRes?.data ?? []).map((s) => ({
+    key: s.key,
+    title: s.title,
+    fields: (fieldRes?.data ?? []).filter((f) => f.section_id === s.id).map((f) => ({ key: f.key })),
+  }));
   return (
     <>
       <PageHeader
@@ -48,7 +60,7 @@ export default async function ReportPreviewPage({ params }: { params: Promise<{ 
           </Link>
         }
       />
-      <ReportPreview caseId={c.id} caseRef={c.case_ref} />
+      <ReportPreview caseId={c.id} caseRef={c.case_ref} workspaceHref={href} sections={sections} />
     </>
   );
 }
