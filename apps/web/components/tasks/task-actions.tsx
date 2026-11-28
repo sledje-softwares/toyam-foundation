@@ -62,12 +62,9 @@ export function ReassignTaskForm({ taskId, operators, action }: { taskId: string
   return (
     <form
       noValidate
-      className="w-full space-y-3 rounded border border-border bg-bg p-4 transition duration-200 starting:opacity-0 motion-reduce:transition-none"
+      data-enter-nav
+      className="w-full animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault();
-          e.currentTarget.requestSubmit();
-        }
         if (e.key === "Escape") setOpen(false);
       }}
       action={async (fd) => {
@@ -144,12 +141,10 @@ export function EditTaskForm({
   return (
     <form
       noValidate
-      className="w-full space-y-3 rounded border border-border bg-bg p-4 transition duration-200 starting:opacity-0 motion-reduce:transition-none"
+      data-enter-nav
+      className="w-full animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
       onKeyDown={(ev) => {
-        if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
-          ev.preventDefault();
-          ev.currentTarget.requestSubmit();
-        }
+        if (ev.key === "Escape") setOpen(false);
       }}
       action={async (fd) => {
         const res = await action(fd);

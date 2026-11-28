@@ -42,12 +42,16 @@ export function ReassignForm({
   return (
     <form
       noValidate
-      className="space-y-3 rounded border border-border bg-bg p-4"
+      data-enter-nav
+      className="animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
       action={async (fd) => {
         const res = await action(fd);
         setState(res);
         if (!res.error) {
-          toast(res.message ?? "Case reassigned.");
+          toast({ message: res.message ?? "Case reassigned.", action: { label: "View history", href: `/cases/${encodeURIComponent(caseRef)}/history` } });
           setAssignee("");
           setReason("");
           setOpen(false);
@@ -74,7 +78,8 @@ export function ReassignForm({
           </FormField>
         </>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <span className="hidden text-xs text-text-muted sm:inline">Ctrl+Enter to reassign</span>
         <Button variant="secondary" onClick={() => setOpen(false)}>
           Cancel
         </Button>
