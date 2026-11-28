@@ -155,7 +155,7 @@ export function AppShell({
       <main
         id="main"
         tabIndex={-1}
-        className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 px-4 py-5 sm:px-6 sm:py-6 lg:p-8"
+        className="mx-auto w-full min-w-0 max-w-screen-2xl flex-1 px-4 pb-[calc(5rem+var(--safe-bottom))] pt-5 sm:px-6 sm:pt-6 lg:p-8"
       >
         {children}
       </main>

@@ -37,11 +37,12 @@ function writeRecents(list: PaletteItem[]) {
 }
 
 /** Search button: opens the palette. Safe to render anywhere inside the app layout. */
-export function CommandTrigger({ className = "", compact = false }: { className?: string; compact?: boolean }) {
+export function CommandTrigger({ className = "", compact = false, style }: { className?: string; compact?: boolean; style?: React.CSSProperties }) {
   return (
     <button
       type="button"
       onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE_EVENT))}
+      style={style}
       aria-label="Search and commands"
       aria-keyshortcuts="Control+K Meta+K"
       className={`inline-flex items-center gap-2 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-primary ${

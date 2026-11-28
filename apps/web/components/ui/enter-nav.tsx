@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { describeControl, handlesPlainEnter, nextEnterTarget } from "@/lib/enter-nav";
+import { describeControl, handlesPlainEnter, nextEnterTarget, pickSubmitter } from "@/lib/enter-nav";
 
 /**
  * Keyboard data entry for forms marked `data-enter-nav`:
@@ -11,6 +11,7 @@ import { describeControl, handlesPlainEnter, nextEnterTarget } from "@/lib/enter
  *   Enter in a textarea stays a new line. Widgets that use Enter themselves (combobox, date picker) call
  *   preventDefault() or set aria-expanded="true" on the input, and are left alone. `data-enter-nav-skip` on a
  *   control (or a wrapper) removes it from the order.
+ * The submitter is the button marked `data-enter-submit`, else the first submit button.
  * Submitting uses form.requestSubmit(), so onSubmit validation and server actions run as for a click.
  */
 export function enterNavKeyDown(e: KeyboardEvent | React.KeyboardEvent) {
@@ -56,10 +57,16 @@ export function enterNavKeyDown(e: KeyboardEvent | React.KeyboardEvent) {
 }
 
 function submit(form: HTMLFormElement) {
-  const submitter = form.querySelector<HTMLElement>('button[type="submit"]:not([disabled]), input[type="submit"]:not([disabled])');
-  // A disabled submit (pending save) means: do nothing.
-  if (!submitter && form.querySelector('button[type="submit"], input[type="submit"]')) return;
-  form.requestSubmit(submitter ?? undefined);
+  const buttons = Array.from(form.querySelectorAll<HTMLElement>('button[type="submit"], input[type="submit"]'));
+  const i = pickSubmitter(
+    buttons.map((el) => ({ disabled: (el as HTMLButtonElement).disabled, preferred: el.hasAttribute("data-enter-submit") })),
+  );
+  // None, or the chosen one is disabled (pending save): do nothing.
+  if (i < 0) {
+    if (buttons.length === 0) form.requestSubmit();
+    return;
+  }
+  form.requestSubmit(buttons[i]);
 }
 
 /** Installs the document-level Enter-nav handler (mounted once by <UxProvider>). */

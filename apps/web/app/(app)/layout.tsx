@@ -64,7 +64,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <FileCacheProvider userId={profile.id}>{children}</FileCacheProvider>
       </AppShell>
       {/* Phones: the top bar has no room for search, so a floating button opens the palette. */}
-      <CommandTrigger compact className="fixed bottom-4 right-4 z-40 lg:hidden" />
+      <CommandTrigger
+        compact
+        className="fixed right-4 z-40 transition-[bottom] duration-[var(--motion-base)] lg:hidden"
+        style={{ bottom: "calc(1rem + var(--safe-bottom) + var(--sticky-actions-height, 0px))" }}
+      />
       <CommandPalette role={profile.role} />
       <Toaster />
     </UxProvider>

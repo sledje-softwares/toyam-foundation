@@ -273,7 +273,7 @@ export function SectionEditor({
           {intentPending === "stay" ? "Saving…" : "Save"}
         </Button>
       )}
-      <Button type="submit" value={nextTitle ? "next" : "stay"} disabled={pending} aria-disabled={pending} title={nextTitle ? `Save, then open “${nextTitle}”` : undefined}>
+      <Button type="submit" data-enter-submit value={nextTitle ? "next" : "stay"} disabled={pending} aria-disabled={pending} title={nextTitle ? `Save, then open “${nextTitle}”` : undefined}>
         {intentPending && (intentPending === "next" || !nextTitle) ? "Saving…" : nextTitle ? "Save & next" : "Save section"}
       </Button>
     </>

@@ -5,6 +5,7 @@
 
 import type { Tone } from "@/components/ui/badge";
 import type { Enums } from "@/lib/database.types";
+import { displayFieldValue } from "@/lib/date-input";
 
 export type CaseStatus = Enums<"case_status">;
 
@@ -286,6 +287,7 @@ export type IntakeFieldDef = {
   position: number;
   section_position: number;
   section_title: string | null;
+  field_type?: string | null;
 };
 
 export type IntakeFieldRow = { key: string; label: string; section: string | null; value: string | null; source: string | null };
@@ -300,8 +302,9 @@ export function intakeFieldRows(
     .sort((a, b) => a.section_position - b.section_position || a.position - b.position)
     .map((d) => {
       const v = byField.get(d.id);
-      const value = v?.value?.trim() ? v.value : null;
-      return { key: d.key, label: d.label, section: d.section_title, value, source: value ? (v?.source ?? null) : null };
+      const raw = v?.value?.trim() ? v.value : null;
+      const value = displayFieldValue(d.field_type, raw);
+      return { key: d.key, label: d.label, section: d.section_title, value, source: raw ? (v?.source ?? null) : null };
     });
 }
 
@@ -317,7 +320,7 @@ export const FIELD_SOURCE_LABELS: Record<Enums<"field_value_source">, string> = 
 // ---------------------------------------------------------------------
 export type StatusHistoryRow = { id: number; changed_at: string; from_status: string | null; to_status: string; note: string | null; actor: string | null };
 export type AssignmentRow = { id: number; assigned_at: string; method: string; reason: string | null; assignee: string | null; actor: string | null };
-export type FieldChangeRow = { changed_at: string; actor_name: string | null; action: string; field_key: string | null; old_value: string | null; new_value: string | null };
+export type FieldChangeRow = { changed_at: string; actor_name: string | null; action: string; field_key: string | null; old_value: string | null; new_value: string | null; field_type?: string | null };
 
 export type HistoryEntry = {
   key: string;
@@ -375,13 +378,15 @@ export function buildHistory(status: StatusHistoryRow[], assignments: Assignment
   }
   fields.forEach((f, i) => {
     const what = f.field_key ?? "field";
+    const oldV = displayFieldValue(f.field_type, f.old_value);
+    const newV = displayFieldValue(f.field_type, f.new_value);
     out.push({
       key: `f${i}`,
       at: f.changed_at,
       kind: "field",
       actor: f.actor_name,
       title: f.action === "INSERT" ? `Set ${what}` : f.action === "DELETE" ? `Cleared ${what}` : `Changed ${what}`,
-      detail: f.action === "INSERT" ? clip(f.new_value) : f.action === "DELETE" ? clip(f.old_value) : `${clip(f.old_value)} → ${clip(f.new_value)}`,
+      detail: f.action === "INSERT" ? clip(newV) : f.action === "DELETE" ? clip(oldV) : `${clip(oldV)} → ${clip(newV)}`,
     });
   });
   return out.sort((a, b) => b.at.localeCompare(a.at) || a.key.localeCompare(b.key));

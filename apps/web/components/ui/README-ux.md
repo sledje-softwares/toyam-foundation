@@ -146,6 +146,8 @@ Opt in per form with the attribute: `<form data-enter-nav …>`. Handled by a do
 - A widget that uses Enter itself (combobox, popover list) must `preventDefault()` its keydown or keep
   `aria-expanded="true"` on its input while open; Enter-nav then leaves it alone. DateField's calendar does this.
 - `data-enter-nav-skip` on a control or wrapper removes it from the order (e.g. an inline "add row" input).
+- `data-enter-submit` on one submit button makes Enter on the last field and Ctrl/Cmd+Enter submit with that button
+  as the submitter (default: the first submit button). The report section editor marks "Save & next".
 - A disabled submit button (pending save) blocks the Enter submit, so double submits do not happen.
 - For a form outside `UxProvider` (none today) call `enterNavKeyDown(e)` from its `onKeyDown`.
 

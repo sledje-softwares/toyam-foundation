@@ -231,3 +231,11 @@ dialog[open]::backdrop {
     animation: none !important;
   }
 }
+
+/* Horizontally scrolling rows (tabs, nav) without a visible scrollbar. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}

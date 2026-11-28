@@ -161,6 +161,22 @@ describe("intake fields", () => {
     expect(rows[2]).toMatchObject({ value: null, source: null });
     expect(rows[0].value).toBeNull();
   });
+
+  it("shows date and datetime values as dd/mm/yyyy", () => {
+    const rows = intakeFieldRows(
+      [
+        { id: "d", key: "date_of_loss", label: "Date of loss", position: 1, section_position: 0, section_title: null, field_type: "date" },
+        { id: "t", key: "loss_dt", label: "Loss time", position: 2, section_position: 0, section_title: null, field_type: "datetime" },
+        { id: "x", key: "note", label: "Note", position: 3, section_position: 0, section_title: null, field_type: "text" },
+      ],
+      [
+        { field_id: "d", value: "2026-11-04", source: "email_parser" },
+        { field_id: "t", value: "2026-11-04T09:05", source: "office" },
+        { field_id: "x", value: "2026-11-04", source: "office" },
+      ],
+    );
+    expect(rows.map((r) => r.value)).toEqual(["04/11/2026", "04/11/2026 09:05", "2026-11-04"]);
+  });
 });
 
 describe("history", () => {
@@ -186,5 +202,11 @@ describe("history", () => {
     ]);
     expect(h[0]).toMatchObject({ title: "Set x", detail: "v" });
     expect(h[1]).toMatchObject({ title: "Cleared field", detail: "(empty)" });
+  });
+  it("shows date field changes as dd/mm/yyyy", () => {
+    const h = buildHistory([], [], [
+      { changed_at: "2026-11-14T09:00:00Z", actor_name: null, action: "UPDATE", field_key: "Date of loss", old_value: "2026-11-04", new_value: "2026-11-05", field_type: "date" },
+    ]);
+    expect(h[0].detail).toBe("04/11/2026 → 05/11/2026");
   });
 });

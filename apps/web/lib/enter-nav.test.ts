@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextEnterTarget, type EnterNavItem } from "./enter-nav";
+import { nextEnterTarget, pickSubmitter, type EnterNavItem } from "./enter-nav";
 
 const f = (group?: string): EnterNavItem => ({ kind: "field", group });
 const skip: EnterNavItem = { kind: "skip" };
@@ -23,5 +23,19 @@ describe("nextEnterTarget", () => {
   it("ignores non-fields", () => {
     expect(nextEnterTarget([submit, f()], 0)).toEqual({ action: "none" });
     expect(nextEnterTarget([f()], 5)).toEqual({ action: "none" });
+  });
+});
+
+describe("pickSubmitter", () => {
+  const b = (preferred = false, disabled = false) => ({ preferred, disabled });
+  it("takes the first submit button by default", () => {
+    expect(pickSubmitter([b(), b()])).toBe(0);
+  });
+  it("takes the data-enter-submit button when marked", () => {
+    expect(pickSubmitter([b(), b(true)])).toBe(1);
+  });
+  it("does nothing when the chosen button is disabled or there is none", () => {
+    expect(pickSubmitter([b(), b(true, true)])).toBe(-1);
+    expect(pickSubmitter([])).toBe(-1);
   });
 });

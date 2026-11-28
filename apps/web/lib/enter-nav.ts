@@ -28,6 +28,18 @@ export function nextEnterTarget(items: EnterNavItem[], current: number): EnterNa
   return { action: "submit" };
 }
 
+export type SubmitCandidate = { disabled: boolean; preferred: boolean };
+
+/**
+ * Which submit button Enter / Ctrl+Enter presses: the one marked `data-enter-submit` when there is one, else the first.
+ * Returns its index, or -1 when it is disabled (a pending save) or there is none.
+ */
+export function pickSubmitter(buttons: SubmitCandidate[]): number {
+  if (buttons.length === 0) return -1;
+  const i = Math.max(0, buttons.findIndex((b) => b.preferred));
+  return buttons[i].disabled ? -1 : i;
+}
+
 const TEXTLIKE_SKIP_TYPES = new Set(["hidden", "button", "reset", "image", "file", "range", "color"]);
 
 /** Describes one form control (DOM helper, kept here so the rules sit next to the decision). */

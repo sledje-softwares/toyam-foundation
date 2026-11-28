@@ -68,6 +68,14 @@ export function wireToText(kind: DateKind, wire: string | null | undefined): str
   return kind === "date" ? isoToDmy(wire, true) : isoLocalToDmyHm(wire, true);
 }
 
+/** Read-only display of a stored template field value: dates as dd/mm/yyyy, datetimes as dd/mm/yyyy hh:mm. */
+export function displayFieldValue(type: string | null | undefined, value: string | null | undefined): string | null {
+  if (value == null) return null;
+  if (type === "date") return isoToDmy(value, true);
+  if (type === "datetime") return isoLocalToDmyHm(value, true);
+  return value;
+}
+
 // ---------------------------------------------------------------------------
 // Typing mask
 // ---------------------------------------------------------------------------

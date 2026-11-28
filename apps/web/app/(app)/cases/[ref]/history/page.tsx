@@ -40,13 +40,14 @@ export default async function CaseHistoryPage({ params }: { params: Promise<{ re
     // From the audit log through a staff-only function (the audit log itself stays admin-only).
     supabase.rpc("case_field_history", { p_case_id: c.id }).limit(500),
     c.template_id
-      ? supabase.from("case_template_fields").select("key, label").eq("template_id", c.template_id)
+      ? supabase.from("case_template_fields").select("key, label, field_type").eq("template_id", c.template_id)
       : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (status.error || assignments.error) return <ErrorState what="The case history" />;
 
   const labelOf = new Map((labels.data ?? []).map((f) => [f.key, f.label]));
+  const typeOf = new Map((labels.data ?? []).map((f) => [f.key, f.field_type]));
   const entries = buildHistory(
     (status.data ?? []).map((s) => ({ ...s, actor: one(s.by)?.full_name ?? null })),
     (assignments.data ?? []).map((a) => ({
@@ -57,7 +58,7 @@ export default async function CaseHistoryPage({ params }: { params: Promise<{ re
       assignee: one(a.assignee)?.full_name ?? null,
       actor: one(a.by)?.full_name ?? null,
     })),
-    (fields.data ?? []).map((f) => ({ ...f, field_key: f.field_key ? (labelOf.get(f.field_key) ?? f.field_key) : null })),
+    (fields.data ?? []).map((f) => ({ ...f, field_type: f.field_key ? typeOf.get(f.field_key) : null, field_key: f.field_key ? (labelOf.get(f.field_key) ?? f.field_key) : null })),
   );
 
   return (

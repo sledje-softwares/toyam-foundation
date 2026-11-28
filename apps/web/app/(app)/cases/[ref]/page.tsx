@@ -65,7 +65,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
     c.template_id
       ? supabase
           .from("case_template_fields")
-          .select("id, key, label, position, case_template_sections(position, title)")
+          .select("id, key, label, field_type, position, case_template_sections(position, title)")
           .eq("template_id", c.template_id)
           .eq("source", "intake")
       : Promise.resolve({ data: [], error: null }),
@@ -90,7 +90,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
   const intake = intakeFieldRows(
     (fieldDefs.data ?? []).map((f) => {
       const s = one(f.case_template_sections);
-      return { id: f.id, key: f.key, label: f.label, position: f.position, section_position: s?.position ?? 0, section_title: s?.title ?? null };
+      return { id: f.id, key: f.key, label: f.label, field_type: f.field_type, position: f.position, section_position: s?.position ?? 0, section_title: s?.title ?? null };
     }),
     values.data ?? [],
   );
