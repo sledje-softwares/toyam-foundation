@@ -38,18 +38,26 @@ function labelOf(el: Control): string {
  * aria-invalid. Without a rule a field falls back to the browser's constraint validation (required, minLength,
  * pattern, type=email, and DateField's own date check), so a plain `required` attribute is enough.
  *
- *   const v = useFormValidation({ rules: { title: (s) => (s.trim() ? null : "Enter a title.") } });
- *   <form {...v.formProps} action={…} noValidate>
- *     <ErrorSummary ref={v.summaryRef} errors={v.summary} />
- *     <FormField label="Title" error={v.errors.title ?? state.fieldErrors.title}>{(p) => <TextInput {...p} name="title" />}</FormField>
+ *   // Destructure (reading v.errors off the whole result trips the react-hooks/refs lint).
+ *   const { errors, summary, summaryRef, formProps } = useFormValidation({ rules: { title: (s) => (s.trim() ? null : "Enter a title.") } });
+ *   <form {...formProps} action={…}>
+ *     <ErrorSummary ref={summaryRef} errors={summary} />
+ *     <FormField label="Title" error={errors.title ?? state.fieldErrors.title}>{(p) => <TextInput {...p} name="title" />}</FormField>
  *
  * Server errors are merged by passing them to FormField as before; `v.clear(key)` drops a client error.
  */
 export function useFormValidation({ rules = {} }: { rules?: Record<string, FieldRule> } = {}) {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [summary, setSummary] = useState<SummaryError[]>([]);
-  const summaryRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const summaryEl = useRef<HTMLDivElement | null>(null);
+  const formEl = useRef<HTMLFormElement | null>(null);
+  // Callback refs (not ref objects) so callers can read v.errors during render without the refs lint rule firing.
+  const summaryRef = useCallback((el: HTMLDivElement | null) => {
+    summaryEl.current = el;
+  }, []);
+  const formRef = useCallback((el: HTMLFormElement | null) => {
+    formEl.current = el;
+  }, []);
   const rulesRef = useRef(rules);
   useEffect(() => {
     rulesRef.current = rules;
@@ -97,7 +105,7 @@ export function useFormValidation({ rules = {} }: { rules?: Record<string, Field
   );
 
   const validateAll = useCallback((): boolean => {
-    const form = formRef.current;
+    const form = formEl.current;
     if (!form) return true;
     const next: Record<string, string> = {};
     const list: SummaryError[] = [];
@@ -132,7 +140,7 @@ export function useFormValidation({ rules = {} }: { rules?: Record<string, Field
   );
 
   useEffect(() => {
-    if (focusSummary) summaryRef.current?.focus();
+    if (focusSummary) summaryEl.current?.focus();
   }, [focusSummary]);
 
   const clear = useCallback((key?: string) => {
@@ -151,8 +159,8 @@ export function useFormValidation({ rules = {} }: { rules?: Record<string, Field
   return {
     errors,
     summary,
+    /** Pass to <ErrorSummary ref>. */
     summaryRef,
-    formRef,
     validateAll,
     clear,
     formProps: { ref: formRef, onSubmit, onBlur, noValidate: true as const },

@@ -109,10 +109,13 @@ const { confirmLeave } = useUnsavedChangesGuard(dirty, { title: "Discard changes
 ## Form validation and error summary
 
 ```tsx
-const v = useFormValidation({ rules: { title: (s) => (s.trim().length >= 3 ? null : "Enter at least 3 characters.") } });
-<form {...v.formProps} action={formAction} data-enter-nav>
-  <ErrorSummary ref={v.summaryRef} errors={v.summary} />
-  <FormField label="Title" required error={v.errors.title ?? state.fieldErrors.title}>
+// Destructure the result: reading v.errors off the whole object trips the react-hooks/refs lint (it holds a ref).
+const { errors, summary, summaryRef, formProps } = useFormValidation({
+  rules: { title: (s) => (s.trim().length >= 3 ? null : "Enter at least 3 characters.") },
+});
+<form {...formProps} action={formAction} data-enter-nav>
+  <ErrorSummary ref={summaryRef} errors={summary} />
+  <FormField label="Title" required error={errors.title ?? state.fieldErrors.title}>
     {(p) => <TextInput {...p} name="title" required />}
   </FormField>
 ```
@@ -122,6 +125,9 @@ const v = useFormValidation({ rules: { title: (s) => (s.trim().length >= 3 ? nul
   appears and takes focus, and invalid controls get `aria-invalid`. Clicking a link focuses and scrolls to the field.
 - Fields without a rule use the browser's constraint validation: `required`, `minLength`, `pattern`, `type="email"`,
   and the date fields' own format check. Rules are keyed by the control's `name` (DateField: its hidden `name`).
+- Also returned: `validateAll()` (run the checks yourself, e.g. before a `requestSubmit` from a dialog) and
+  `clear(key?)`. `formProps` = `{ ref, onSubmit, onBlur, noValidate }`; if the form needs its own `onSubmit`,
+  call `formProps.onSubmit(e)` first and stop when `e.defaultPrevented`.
 - `data-validate-skip` on a control or wrapper excludes it. Server errors still go to `FormField error`;
   `serverErrorSummary(fieldErrors, { key: { id, label } })` turns them into summary items.
 - `formProps` sets `noValidate` (no browser bubbles) — keep it.

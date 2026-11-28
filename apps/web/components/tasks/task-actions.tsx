@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, ConfirmDialog, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import { Button, ConfirmDialog, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput, DateTimeField } from "@/components/ui";
 import type { SelectOption } from "@/components/ui";
 import { ACTION_IDLE, ACTION_REASON_MAX, COMPLETE_NOTE_MAX, type EditTaskValues, type TaskActionResult } from "@/lib/tasks-actions";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, TITLE_MAX } from "@/lib/tasks-form";
@@ -192,7 +192,7 @@ export function EditTaskForm({
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField label="Due (India time)" hint="Leave empty for no due time." error={e.due_at}>
-          {(p) => <TextInput {...p} name="due_at" type="datetime-local" value={v.due_at} onChange={set("due_at")} />}
+          {(p) => <DateTimeField {...p} name="due_at" value={v.due_at} onValueChange={(w) => setV({ ...v, due_at: w })} />}
         </FormField>
         <FormField label="Location" error={e.location}>
           {(p) => <TextInput {...p} name="location" value={v.location} onChange={set("location")} maxLength={LOCATION_MAX} autoComplete="off" />}

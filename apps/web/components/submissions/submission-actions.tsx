@@ -1,7 +1,7 @@
 "use client";
 
 import { CHANNELS, FORMATS, MANUAL_CHANNELS } from "@/lib/submissions";
-import { Checkbox, ConfirmDialog, FormField, Select, Textarea, TextInput } from "@/components/ui";
+import { Checkbox, ConfirmDialog, FormField, Select, Textarea, TextInput, DateTimeField } from "@/components/ui";
 
 type VoidAction = (fd: FormData) => Promise<void>;
 
@@ -14,7 +14,7 @@ export function AckDialog({ submissionId, caseRef, back, action }: { submissionI
       <input type="hidden" name="back" value={back} />
       <div className="mt-4 space-y-3 text-text">
         <FormField label="Acknowledged at" hint="India time. Leave empty for now.">
-          {(p) => <TextInput {...p} name="ack_at" type="datetime-local" />}
+          {(p) => <DateTimeField {...p} name="ack_at" />}
         </FormField>
         <FormField label="Insurer reference" hint="Optional, if the insurer gave one.">
           {(p) => <TextInput {...p} name="insurer_reference" maxLength={200} autoComplete="off" />}
@@ -115,7 +115,7 @@ export function ManualSubmissionDialog({ back, action }: { back: string; action:
           </div>
         </fieldset>
         <FormField label="Sent at" hint="India time. Leave empty for now.">
-          {(p) => <TextInput {...p} name="submitted_at" type="datetime-local" />}
+          {(p) => <DateTimeField {...p} name="submitted_at" />}
         </FormField>
         <FormField label="Portal reference" hint="Required for portal uploads.">
           {(p) => <TextInput {...p} name="insurer_reference" maxLength={200} autoComplete="off" />}

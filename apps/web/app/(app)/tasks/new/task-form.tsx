@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { formatDate } from "@/lib/format";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, TITLE_MAX, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
 import { plural, TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
-import { Badge, ButtonLink, FormField, InlineAlert, Select, STATUS_MAPS, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import { Badge, ButtonLink, FormField, InlineAlert, Select, STATUS_MAPS, SubmitButton, Textarea, TextInput, DateTimeField } from "@/components/ui";
 import { createFieldTaskAction, type TaskFormState } from "./actions";
 import type { CaseTask, Operator } from "./load";
 
@@ -197,7 +197,7 @@ export function TaskForm({
           hint={caseDueAt ? `Optional. The case is due ${formatDate(caseDueAt)}.` : "Optional."}
           error={e.due_at}
         >
-          {(p) => <TextInput {...p} name="due_at" type="datetime-local" defaultValue={v.due_at} />}
+          {(p) => <DateTimeField {...p} name="due_at" defaultValue={v.due_at} />}
         </FormField>
         <FormField label="Location" hint="Optional. Address or area of the visit." error={e.location}>
           {(p) => <TextInput {...p} name="location" defaultValue={v.location} maxLength={LOCATION_MAX} autoComplete="off" />}
