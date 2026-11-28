@@ -62,8 +62,7 @@ export default async function UiPreview({ searchParams }: { searchParams: Promis
     >
       <PageHeader
         title="Cases"
-        description="Cases assigned to you, newest first."
-        breadcrumbs={[{ label: "Dashboard", href: base }, { label: "Cases" }]}
+        titleHidden
         actions={
           <>
             <Button variant="secondary">Export</Button>
@@ -74,7 +73,7 @@ export default async function UiPreview({ searchParams }: { searchParams: Promis
 
       <Suspense>
         <FilterBar
-          searchLabel="Search cases"
+          searchLabel="Search ref, claim no. or insured"
           total={ROWS.length}
           filters={[
             { name: "status", label: "Status", options: [{ value: "office_review", label: "Office review" }, { value: "assigned", label: "Assigned" }] },

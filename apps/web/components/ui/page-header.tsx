@@ -2,18 +2,32 @@ import Link from "next/link";
 
 export function PageHeader({
   title,
+  titleHidden = false,
   description,
   breadcrumbs,
   badges,
   actions,
 }: {
   title: string;
+  /**
+   * Keep the title for screen readers only. For pages opened from the sidebar, where the active item already names
+   * the page; only the actions show.
+   */
+  titleHidden?: boolean;
   /** Optional one-line subtitle under the title. */
   description?: React.ReactNode;
   breadcrumbs?: { label: string; href?: string }[];
   badges?: React.ReactNode;
   actions?: React.ReactNode;
 }) {
+  if (titleHidden) {
+    return (
+      <header className={actions ? "mb-4 flex flex-wrap items-center justify-end gap-2" : ""}>
+        <h1 className="sr-only">{title}</h1>
+        {actions}
+      </header>
+    );
+  }
   return (
     <header className="mb-5 sm:mb-6">
       {breadcrumbs && breadcrumbs.length > 0 && (

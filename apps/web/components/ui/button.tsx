@@ -3,7 +3,7 @@ import Link from "next/link";
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BASE =
-  "inline-flex h-11 min-w-11 items-center justify-center gap-2 whitespace-nowrap rounded-full px-5 text-sm font-medium transition-[background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] active:scale-[0.98] sm:h-9 sm:min-w-8 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100";
+  "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-full px-5 py-1.5 text-center text-sm font-medium leading-tight transition-[background-color,border-color,box-shadow,transform] duration-[var(--motion-fast)] active:scale-[0.98] sm:min-h-9 sm:min-w-8 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100";
 const VARIANTS: Record<ButtonVariant, string> = {
   // Softer than the brand navy: blue-600 (white text 5.2:1), a light shadow.
   primary: "bg-blue-600 text-white shadow-[0_1px_2px_rgb(37_99_235/0.25)] hover:bg-blue-700",

@@ -18,7 +18,7 @@ import {
 } from "@/lib/cases";
 import { CLAIM_TYPE_LABELS, CLAIM_TYPES, isClaimType } from "@/lib/checklists";
 import { STATUS_MAPS } from "@/components/ui/badge";
-import { Badge, ButtonLink, DataTable, EmptyState, ErrorState, FilterBar, Pagination, PageHeader, StatusBadge, type Column } from "@/components/ui";
+import { Badge, ButtonLink, buttonClass, DataTable, EmptyState, ErrorState, FilterBar, Pagination, PageHeader, StatusBadge, type Column } from "@/components/ui";
 
 export const metadata = { title: "Cases" };
 
@@ -158,24 +158,22 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Cases"
+        titleHidden
         actions={
           <>
             {ownerChoice && (
               <Link
                 href={buildHref(BASE, sp, { owner: mine ? null : "me" })}
                 aria-pressed={mine}
-                className="text-sm text-primary underline hover:no-underline"
+                className={buttonClass("secondary")}
               >
-                {mine ? "Show everyone's cases" : "Show my cases"}
+                {mine ? "Everyone's cases" : "My cases"}
               </Link>
             )}
             <ButtonLink href="/cases/new">New case</ButtonLink>
           </>
         }
       />
-      {!ownerChoice && (
-        <p className="mb-4 max-w-3xl text-sm text-text-muted">Cases assigned to you. An orchestrator assigns and reassigns cases.</p>
-      )}
       <Suspense>
         <FilterBar
           searchLabel="Search ref, claim no. or insured"

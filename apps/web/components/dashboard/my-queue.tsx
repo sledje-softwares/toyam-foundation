@@ -18,7 +18,8 @@ const DOT: Record<ActionGroupKey, string> = {
 const SHOW = 5;
 
 /**
- * "My queue": cases waiting on the signed-in office user, grouped by the next step, each row a direct link.
+ * "My queue": cases waiting on the signed-in user, grouped by the next step, each row a direct link.
+ * Layout follows the card's own width (container queries), so it fits a half-width column too.
  * Up/Down (and Home/End) move between rows.
  */
 export function MyQueue({
@@ -42,7 +43,7 @@ export function MyQueue({
   ].filter(Boolean);
 
   return (
-    <section aria-labelledby="queue-h" className="dash-card flex flex-col">
+    <section aria-labelledby="queue-h" className="dash-card @container flex flex-col">
       <div className="flex items-baseline justify-between gap-2 px-5 pt-5">
         <h2 id="queue-h" className="text-base font-semibold">
           My queue
@@ -65,7 +66,6 @@ export function MyQueue({
               </svg>
             </div>
             <p className="mt-3 text-base font-medium">You&apos;re all caught up</p>
-            <p className="mt-1 text-sm text-text-muted">Nothing is waiting on you right now.</p>
           </div>
         ) : (
           <div ref={ref} onKeyDown={onKeyDown} className="space-y-5">
@@ -83,24 +83,24 @@ export function MyQueue({
                       <li key={r.caseRef} data-roving-item>
                         <Link
                           href={r.href}
-                          className="group flex min-h-12 items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 min-[380px]:gap-3 min-[380px]:px-3.5 text-sm transition-colors hover:border-primary/40 hover:bg-primary-soft/60 focus-visible:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                          className="group flex min-h-12 items-center gap-2 rounded-xl border border-slate-200/80 bg-white px-3 py-2.5 text-sm @min-[22rem]:gap-3 @min-[22rem]:px-3.5 transition-colors hover:border-primary/40 hover:bg-primary-soft/60 focus-visible:bg-primary-soft focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
                         >
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium text-text">{r.caseRef}</span>
+                            <span className="block whitespace-nowrap font-medium text-text">{r.caseRef}</span>
                             <span className="block truncate text-xs text-text-muted">Claim {r.claimNo}</span>
-                            {late && <span className="mt-0.5 block text-xs font-medium text-danger min-[420px]:hidden">Overdue</span>}
+                            {late && <span className="mt-0.5 block text-xs font-medium text-danger @min-[30rem]:hidden">Overdue</span>}
                           </span>
                           {late ? (
-                            <span className="hidden shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger min-[420px]:inline">Overdue</span>
+                            <span className="hidden shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger @min-[30rem]:inline">Overdue</span>
                           ) : (
                             r.dueAt && (
-                              <span className="hidden shrink-0 text-xs text-text-muted min-[420px]:inline">Due {DATE.format(new Date(r.dueAt))}</span>
+                              <span className="hidden shrink-0 whitespace-nowrap text-xs text-text-muted @min-[30rem]:inline">Due {DATE.format(new Date(r.dueAt))}</span>
                             )
                           )}
-                          <span className="shrink-0 whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-xs font-semibold min-[380px]:px-3 text-white transition-colors group-hover:bg-primary-hover">
-                            {/* Smallest phones: first word only ("Open", "Fix"), so the case number never gets cut. */}
-                            <span className="min-[380px]:hidden">{r.cta.split(" ")[0]}</span>
-                            <span className="hidden min-[380px]:inline">{r.cta}</span>
+                          <span className="shrink-0 whitespace-nowrap rounded-full bg-primary px-2.5 py-1 text-xs font-semibold text-white transition-colors group-hover:bg-primary-hover @min-[22rem]:px-3">
+                            {/* Narrow cards: first word only ("Open", "Fix"), so the case number never gets cut. */}
+                            <span className="@min-[22rem]:hidden">{r.cta.split(" ")[0]}</span>
+                            <span className="hidden @min-[22rem]:inline">{r.cta}</span>
                           </span>
                         </Link>
                       </li>
@@ -108,12 +108,9 @@ export function MyQueue({
                   })}
                 </ul>
                 {g.rows.length > SHOW && (
-                  <p className="mt-1.5 text-xs text-text-muted">
-                    and {g.rows.length - SHOW} more ·{" "}
-                    <Link href="/cases" className="text-primary hover:underline">
-                      open my cases
-                    </Link>
-                  </p>
+                  <Link href="/cases" className="mt-1.5 inline-block text-xs font-medium text-primary hover:underline">
+                    +{g.rows.length - SHOW} more
+                  </Link>
                 )}
               </div>
             ))}
@@ -123,7 +120,7 @@ export function MyQueue({
 
       {!failed && waitingParts.length > 0 && (
         <p className="border-t border-slate-100 px-5 py-3 text-xs text-text-muted">
-          Waiting on others: {waitingParts.join(" · ")}
+          Waiting: {waitingParts.join(" · ")}
         </p>
       )}
     </section>

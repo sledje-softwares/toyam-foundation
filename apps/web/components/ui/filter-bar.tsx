@@ -77,10 +77,10 @@ export function FilterBar({
 
   return (
     <div role="search" className="mb-4">
-      <div className="flex flex-wrap items-end gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {!noSearch && (
-          <div className="w-full sm:w-64">
-            <label htmlFor="filter-q" className="mb-1 block text-xs font-medium text-text-muted">
+          <div className="w-full sm:w-72">
+            <label htmlFor="filter-q" className="sr-only">
               {searchLabel ?? "Search"}
             </label>
             <div className="relative">
@@ -96,7 +96,7 @@ export function FilterBar({
                 value={q}
                 onChange={(e) => onSearch(e.target.value)}
                 autoComplete="off"
-                placeholder="Search…"
+                placeholder={searchLabel ? `${searchLabel}…` : "Search…"}
                 className="rounded-full! pl-9"
               />
             </div>
@@ -118,7 +118,7 @@ export function FilterBar({
         <div id="filter-selects" className={`${showFilters ? "grid" : "hidden"} w-full grid-cols-2 gap-3 sm:contents`}>
           {filters.map((f) => (
             <div key={f.name} className="min-w-0 sm:w-44">
-              <label htmlFor={`filter-${f.name}`} className="mb-1 block text-xs font-medium text-text-muted">
+              <label htmlFor={`filter-${f.name}`} className="sr-only">
                 {f.label}
               </label>
               <Select
@@ -126,7 +126,8 @@ export function FilterBar({
                 value={params.get(f.name) ?? ""}
                 onChange={(e) => go({ [f.name]: e.target.value || null })}
                 options={f.options}
-                placeholder={f.allLabel ?? "All"}
+                // The empty option names the filter, so no visible label is needed ("Status: All").
+                placeholder={f.allLabel && f.allLabel !== "All" ? f.allLabel : `${f.label}: All`}
                 className="rounded-full! pl-4"
               />
             </div>
@@ -144,7 +145,7 @@ export function FilterBar({
             Clear filters
           </button>
         )}
-        {count && <div className="ml-auto pb-2">{count}</div>}
+        {count && <div className="ml-auto">{count}</div>}
       </div>
     </div>
   );

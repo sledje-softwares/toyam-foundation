@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate } from "@/lib/format";
@@ -160,18 +159,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 
   return (
     <>
-      <PageHeader
-        title="Reports"
-        actions={
-          <Link href="/submissions" className="text-sm text-primary underline hover:no-underline">
-            Submissions
-          </Link>
-        }
-      />
-      <p className="mb-4 max-w-3xl text-sm text-text-muted">
-        One report per case, filled from the case&apos;s template. Open a case to fill its sections with the relevant files beside
-        them, then request approval and send.
-      </p>
+      <PageHeader title="Reports" titleHidden />
       <Suspense>
         <FilterBar
           searchLabel="Search case ref or claim no."

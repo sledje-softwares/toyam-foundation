@@ -161,10 +161,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader title="Tasks" />
-      <p className="mb-4 max-w-3xl text-sm text-text-muted">
-        Field work on cases. Assign new field work or a re-investigation from the case.
-      </p>
+      <PageHeader title="Tasks" titleHidden />
       <Suspense>
         <FilterBar
           searchLabel="Search task, case ref or claim no."

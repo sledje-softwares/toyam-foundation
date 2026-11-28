@@ -3,12 +3,25 @@ import { casesLink } from "@/lib/dashboard";
 import type { FieldRow, OfficeDashboardData, Stage } from "@/lib/office-dashboard";
 import { MyQueue } from "./my-queue";
 import { DueCalendar } from "./due-calendar";
+import { EscalationsCard, PartialNote, type Escalation } from "./common";
 
 /**
  * Office employee dashboard: only the user's own work. Firm-wide figures (intake, failed mail, ageing by insurer,
  * team workload, turnaround) live on the orchestrator / admin dashboard.
  */
-export function OfficeDashboard({ data, queueFailed = false }: { data: OfficeDashboardData; queueFailed?: boolean }) {
+export function OfficeDashboard({
+  data,
+  queueFailed = false,
+  escalations = [],
+  partial = false,
+}: {
+  data: OfficeDashboardData;
+  queueFailed?: boolean;
+  /** Alerts sent to this user; the card shows only when there are any (null = could not be loaded). */
+  escalations?: Escalation[] | null;
+  partial?: boolean;
+}) {
+  const now = new Date();
   const overdue = data.due.overdue;
   const summary = [
     data.queueTotal > 0 ? `${data.queueTotal} ${data.queueTotal === 1 ? "case needs" : "cases need"} you` : "Nothing waiting on you",
@@ -37,16 +50,18 @@ export function OfficeDashboard({ data, queueFailed = false }: { data: OfficeDas
         </p>
       </header>
 
+      {partial && <PartialNote />}
       <StageStrip stages={data.stages} openCount={data.openCount} />
 
       {/* grid-cols-1 + min-w-0: an implicit column would grow to the longest line and push past a phone screen. */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:gap-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3 lg:items-start lg:gap-6">
         <div className="min-w-0 lg:col-span-2">
           <MyQueue groups={data.queue} total={data.queueTotal} overdueRefs={data.overdueRefs} waiting={data.waiting} failed={queueFailed} />
         </div>
         <div className="min-w-0 space-y-5 lg:space-y-6">
           <DueCalendar data={data.calendar} />
           <FieldCard rows={data.field} />
+          {(escalations === null || escalations.length > 0) && <EscalationsCard items={escalations} now={now} />}
         </div>
       </div>
     </div>
@@ -62,7 +77,7 @@ const STAGE_COLOR: Record<Stage["key"], { bar: string; dot: string }> = {
 };
 
 /** Open cases as one segmented progress bar across the stages, framed by "Open" and "Submitted this month". */
-function StageStrip({ stages, openCount }: { stages: Stage[]; openCount: number }) {
+export function StageStrip({ stages, openCount }: { stages: Stage[]; openCount: number }) {
   const open = stages.filter((s) => s.key !== "submitted");
   const submitted = stages.find((s) => s.key === "submitted");
   const label = "text-[11px] font-semibold uppercase tracking-[0.08em]";
@@ -73,7 +88,6 @@ function StageStrip({ stages, openCount }: { stages: Stage[]; openCount: number 
         <Link href={casesLink()} className="group rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary md:pr-8 md:border-r md:border-slate-100">
           <span className={`${label} text-text-muted`}>Open</span>
           <span className="mt-1 block text-4xl font-semibold leading-none tracking-tight tabular-nums text-text group-hover:text-primary">{openCount}</span>
-          <span className="mt-1.5 block text-xs text-text-muted">in progress</span>
         </Link>
 
         {/* Submitted this month (right on desktop, beside Open on phones) */}
@@ -139,7 +153,7 @@ function FieldCard({ rows }: { rows: FieldRow[] }) {
     <section aria-labelledby="field-h" className="dash-card p-5">
       <div className="flex items-baseline justify-between gap-2">
         <h2 id="field-h" className="text-base font-semibold">
-          Field work on my cases
+          Field work
         </h2>
         <Link href="/tasks" className="text-xs font-medium text-primary hover:underline">
           All tasks

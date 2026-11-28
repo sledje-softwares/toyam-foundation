@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime } from "@/lib/format";
@@ -113,18 +112,7 @@ export default async function IntakeQueuePage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader
-        title="Intake review"
-        actions={
-          <Link href="/intake/failed" className="text-sm text-primary underline hover:no-underline">
-            Failed mail
-          </Link>
-        }
-      />
-      <p className="mb-4 max-w-3xl text-sm text-text-muted">
-        Emails the parser could not turn into a case on its own: no matching template, missing required fields, or an
-        uncertain match. Open one to check the values and create the case, or dismiss it.
-      </p>
+      <PageHeader title="Intake review" titleHidden />
       <Suspense>
         <FilterBar
           searchLabel="Search subject or claim no."

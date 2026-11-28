@@ -92,6 +92,28 @@ export function nextDays(now: Date, n: number): { key: string; weekday: string; 
   return out;
 }
 
+/** Open cases counted into the dashboard stages (New, In the field, Report, Approval) plus "Submitted this month". */
+export function stagesFor(open: { status: string }[], submittedThisMonth: number): Stage[] {
+  const n: Record<StageKey, number> = { new: 0, field: 0, report: 0, approval: 0, submitted: submittedThisMonth };
+  for (const c of open) {
+    const k = STAGE_OF[c.status];
+    if (k) n[k] += 1;
+  }
+  return [
+    { key: "new", label: "New", hint: "Received, not yet in the field", count: n.new, href: casesLink() },
+    { key: "field", label: "In the field", hint: "Field work under way", count: n.field, href: casesLink({ status: "field_in_progress" }) },
+    { key: "report", label: "Report", hint: "Being written in the office", count: n.report, href: casesLink({ status: "office_review" }) },
+    { key: "approval", label: "Approval", hint: "Waiting for approval", count: n.approval, href: casesLink({ status: "orchestrator_review" }) },
+    { key: "submitted", label: "Submitted", hint: "This month", count: n.submitted, href: "/cases?status=submitted" },
+  ];
+}
+
+/** IST midnight on the 1st of the current month, as an ISO string. */
+export function istMonthStart(now: Date): string {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit" }).format(now).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, 1) - 5.5 * HOUR).toISOString();
+}
+
 export function greetingFor(now: Date): string {
   const h = Number(new Intl.DateTimeFormat("en-GB", { timeZone: TZ, hour: "numeric", hourCycle: "h23" }).format(now));
   if (h < 12) return "Good morning";
@@ -144,19 +166,7 @@ export function buildOfficeDashboard(input: {
   const approval = mine.filter((c) => latest.get(c.id)?.decision === "pending").length;
   const field = mine.filter((c) => openTaskCases.has(c.id) && latest.get(c.id)?.decision !== "pending").length;
 
-  // Stages.
-  const stageCounts: Record<StageKey, number> = { new: 0, field: 0, report: 0, approval: 0, submitted: input.submittedThisMonth };
-  for (const c of mine) {
-    const k = STAGE_OF[c.status];
-    if (k) stageCounts[k] += 1;
-  }
-  const stages: Stage[] = [
-    { key: "new", label: "New", hint: "Received, not yet in the field", count: stageCounts.new, href: casesLink() },
-    { key: "field", label: "In the field", hint: "Field work under way", count: stageCounts.field, href: casesLink({ status: "field_in_progress" }) },
-    { key: "report", label: "Report", hint: "Being written in the office", count: stageCounts.report, href: casesLink({ status: "office_review" }) },
-    { key: "approval", label: "Approval", hint: "Waiting for approval", count: stageCounts.approval, href: casesLink({ status: "orchestrator_review" }) },
-    { key: "submitted", label: "Submitted", hint: "This month", count: stageCounts.submitted, href: "/cases?status=submitted" },
-  ];
+  const stages = stagesFor(mine, input.submittedThisMonth);
 
   // Due dates (same windows as the case list's `due` filter).
   const due: DueSummary = {

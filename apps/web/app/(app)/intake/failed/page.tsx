@@ -151,7 +151,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Failed mail" breadcrumbs={[{ label: "Intake", href: "/intake" }, { label: "Failed mail" }]} />
+      <PageHeader title="Failed mail" titleHidden />
       {stuck && (
         <InlineAlert tone="danger" title="Retry stuck">
           A retry has not gone through after 1 hour. The intake worker may be down; tell the developer.

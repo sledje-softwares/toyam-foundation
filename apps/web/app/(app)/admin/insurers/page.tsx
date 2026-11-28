@@ -31,7 +31,7 @@ export default async function InsurersPage({ searchParams }: { searchParams: Pro
   if (error) {
     return (
       <>
-        <PageHeader title="Insurers" breadcrumbs={[{ label: "Admin" }, { label: "Insurers" }]} />
+        <PageHeader title="Insurers" titleHidden />
         <ErrorState what="Insurers" />
       </>
     );
@@ -82,7 +82,7 @@ export default async function InsurersPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageHeader title="Insurers" breadcrumbs={[{ label: "Admin" }, { label: "Insurers" }]} actions={<ButtonLink href="/admin/insurers/new">Add insurer</ButtonLink>} />
+      <PageHeader title="Insurers" titleHidden actions={<ButtonLink href="/admin/insurers/new">Add insurer</ButtonLink>} />
       <Suspense>
         <FilterBar
           searchLabel="Search name, code or domain"
