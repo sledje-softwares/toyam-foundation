@@ -7,10 +7,11 @@
 // Variants (`w384` / `w1600`): the shrunk copy's key is read from `evidence_derivatives` with the
 // caller's client, only for evidence rows the caller can already see, and is signed only when it
 // matches the strict key scheme AND names that row's case, original hash, the requested width and the
-// copy's own recorded hash. The request never carries a key or path.
+// copy's own recorded hash. The request never carries a key or path. Originals on R2 are signed only
+// when the key names the row's own case_id and sha256 (SEC-API-2).
 import {
-  canInline, cleanSha256, contentDisposition, type DbErrorLike, derivedKeyMatches, type Disposition, type Failure, fail,
-  type FileErrorCode, type FileKind, isR2EvidenceKey, isStoragePath, keyExt, mapDbError, parseRequest, type RateLimit,
+  canInline, cleanSha256, contentDisposition, type DbErrorLike, derivedKeyMatches, type Disposition, evidenceKeyMatches, type Failure, fail,
+  type FileErrorCode, type FileKind, isStoragePath, keyExt, mapDbError, parseRequest, type RateLimit,
   safeFileName, serveType, SUPABASE_EVIDENCE_BUCKET, type Variant, variantWidth, VIEW_EXPIRES_SECONDS,
 } from './logic.ts';
 import { presignEvidenceGet, type R2Config } from '../r2/presign.ts';
@@ -120,7 +121,12 @@ function evidenceTarget(r: EvidenceRow): Target | FileErrorCode {
     fileName: safeFileName(r.original_filename, fallback),
     variant: 'original' as const, sha256: cleanSha256(r.sha256), sizeBytes: r.size_bytes ?? null, width: null,
   };
-  if (r.storage_backend === 'r2') return isR2EvidenceKey(r.storage_path) ? { ...base, store: 'r2' } : 'unavailable';
+  if (r.storage_backend === 'r2') {
+    // SEC-API-2: the key must name this row's case and hash, not merely look like an evidence key
+    return typeof r.case_id === 'string' && evidenceKeyMatches(r.storage_path, { caseId: r.case_id, sha256: cleanSha256(r.sha256) })
+      ? { ...base, store: 'r2' }
+      : 'unavailable';
+  }
   if (r.storage_backend === 'supabase') return isStoragePath(r.storage_path) ? { ...base, store: 'supabase' } : 'unavailable';
   return 'unavailable';
 }

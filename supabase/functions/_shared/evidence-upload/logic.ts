@@ -63,6 +63,50 @@ export function normaliseMime(v: string): string {
   return v.split(';')[0].trim().toLowerCase();
 }
 
+/**
+ * One file's type and size against the allow-list and the per-type cap (shared with field-drain, SEC-EF-1).
+ * Returns the normalised type and the object extension taken from the allow-list (never from the client).
+ */
+export type FileCheck =
+  | { ok: true; mime: string; ext: string; size: number }
+  | { ok: false; status: 400 | 413; code: 'invalid_input' | 'unsupported_type' | 'file_too_large'; message: string; field: string };
+export function checkUploadFile(at: string, rawMime: unknown, size: unknown): FileCheck {
+  if (typeof rawMime !== 'string') return { ok: false, status: 400, code: 'invalid_input', message: 'mime is required.', field: `${at}.mime` };
+  const mime = normaliseMime(rawMime);
+  const ext = Object.prototype.hasOwnProperty.call(MIME_EXT, mime) ? MIME_EXT[mime] : undefined;
+  if (!ext) return { ok: false, status: 400, code: 'unsupported_type', message: 'This file type cannot be uploaded.', field: `${at}.mime` };
+  if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) {
+    return { ok: false, status: 400, code: 'invalid_input', message: 'size must be a positive whole number of bytes.', field: `${at}.size` };
+  }
+  if (size > maxBytesFor(mime)) {
+    return { ok: false, status: 413, code: 'file_too_large', message: `This file is larger than ${maxBytesFor(mime) / MB} MB.`, field: `${at}.size` };
+  }
+  return { ok: true, mime, ext, size };
+}
+
+/**
+ * The bearer token of a request that claims to be a signed-in user, or null (SEC-EF-4): missing or
+ * malformed header, the project's public anon / publishable key, or a JWT whose (unverified) payload is
+ * not an `authenticated` user token. A cheap pre-check before any parsing; auth.getUser still decides.
+ */
+export function userBearer(authorization: string | null | undefined, publicKeys: readonly (string | undefined)[]): string | null {
+  const m = /^Bearer\s+(\S+)$/i.exec(authorization ?? '');
+  if (!m) return null;
+  const token = m[1];
+  if (publicKeys.some((k) => !!k && k === token)) return null;
+  if (token.startsWith('sb_publishable_') || token.startsWith('sb_secret_')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4))) as Record<string, unknown>;
+    if (payload.role !== 'authenticated' || typeof payload.sub !== 'string' || payload.sub === '') return null;
+  } catch {
+    return null;
+  }
+  return token;
+}
+
 export interface UploadFile {
   sha256: string;
   size: number;
@@ -128,21 +172,14 @@ export function parseRequest(body: unknown): Parsed {
     if (typeof f.sha256 !== 'string' || !HEX64.test(f.sha256)) return bad(`${at}.sha256`, 'sha256 must be 64 lower-case hex characters.');
     if (seen.has(f.sha256)) return bad(`${at}.sha256`, 'The same file is listed twice.');
     seen.add(f.sha256);
-    if (typeof f.mime !== 'string') return bad(`${at}.mime`, 'mime is required.');
-    const mime = normaliseMime(f.mime);
-    const ext = MIME_EXT[mime];
-    if (!ext) return bad(`${at}.mime`, 'This file type cannot be uploaded.', 400, 'unsupported_type');
-    if (typeof f.size !== 'number' || !Number.isInteger(f.size) || f.size <= 0) {
-      return bad(`${at}.size`, 'size must be a positive whole number of bytes.');
-    }
-    if (f.size > maxBytesFor(mime)) {
-      return bad(`${at}.size`, `This file is larger than ${maxBytesFor(mime) / MB} MB.`, 413, 'file_too_large');
-    }
+    const chk = checkUploadFile(at, f.mime, f.size);
+    if (!chk.ok) return bad(chk.field, chk.message, chk.status, chk.code);
+    const { mime, ext } = chk;
     const t = f.device_captured_at;
     if (typeof t !== 'string' || !ISO.test(t) || Number.isNaN(Date.parse(t))) {
       return bad(`${at}.device_captured_at`, 'device_captured_at must be an ISO 8601 time.');
     }
-    files.push({ sha256: f.sha256, size: f.size, mime, ext, device_captured_at: t });
+    files.push({ sha256: f.sha256, size: chk.size, mime, ext, device_captured_at: t });
   }
   const derivatives: DerivativeFile[] = [];
   const seenD = new Set<string>();

@@ -306,6 +306,8 @@ select results_eq($$select list from public.field_case_list()$$, array['complete
 set local request.jwt.claims to '{"sub":"17000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
 select is((select status::text from public.cases where id = '37000000-0000-4000-8000-000000000001'), 'office_review',
           'all field work done: case moves to office review');
+-- report rows and annexures are written by RPCs only since 20261129000000 (SEC-DB-2/3): fixture as owner
+reset role;
 insert into public.reports (id, case_id, version, storage_path, uploaded_by, origin)
 values ('57000000-0000-4000-8000-000000000001', '37000000-0000-4000-8000-000000000001', 1,
         'cases/37000000-0000-4000-8000-000000000001/report-v1.pdf', '17000000-0000-4000-8000-0000000000b1', 'uploaded');
@@ -316,6 +318,7 @@ select throws_ok($$insert into public.report_annexures (report_id, evidence_id, 
 select lives_ok($$insert into public.report_annexures (report_id, evidence_id, position)
                   values ('57000000-0000-4000-8000-000000000001', (select id from public.evidence where sha256 = repeat('b1', 32)), 1)$$,
     'evidence annexed to the report');
+set local role authenticated;
 select throws_ok($$insert into public.submissions (case_id, report_id, channel, submitted_by, formats)
                    values ('37000000-0000-4000-8000-000000000001', '57000000-0000-4000-8000-000000000001', 'email', '17000000-0000-4000-8000-0000000000b1', '{pdf}')$$,
     '42501', null::text, 'report cannot be sent before approval');

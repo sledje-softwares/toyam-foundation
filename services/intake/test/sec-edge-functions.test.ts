@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import { type Gateway as AdminGateway, handleAdminUsers, MAX_BODY_CHARS as ADMIN_MAX } from '../../../supabase/functions/_shared/admin-users/handler.ts';
 import { mapAuthError, parseFieldSignIn } from '../../../supabase/functions/_shared/admin-users/logic.ts';
 import { type Gateway as UploadGateway, handleEvidenceUpload } from '../../../supabase/functions/_shared/evidence-upload/handler.ts';
-import { MAX_BYTES, mapDbError as uploadDbError } from '../../../supabase/functions/_shared/evidence-upload/logic.ts';
+import { MAX_BYTES, mapDbError as uploadDbError, userBearer } from '../../../supabase/functions/_shared/evidence-upload/logic.ts';
 import { type Gateway as ViewGateway, handleEvidenceView } from '../../../supabase/functions/_shared/evidence-view/handler.ts';
 import { canInline, contentDisposition, createRateLimit, serveType } from '../../../supabase/functions/_shared/evidence-view/logic.ts';
 import { type Gateway as DrainGateway, handleFieldDrain } from '../../../supabase/functions/_shared/field-drain/handler.ts';
@@ -138,18 +138,31 @@ describe('SEC evidence-upload: presign tampering', () => {
     assert.equal(r.status, 401);
     assert.deepEqual(calls, ['verify']);
   });
-  it('body is validated before the caller is verified (SEC-EF-4: pre-auth input handling)', { todo: 'SEC-EF-4 verify the caller before parsing / config checks' }, async () => {
+  it('the caller is verified before the body is parsed or the config revealed (SEC-EF-4, fixed)', async () => {
     const { gw, calls } = uploadGw(okRpc, null);
     const r = await handleEvidenceUpload('POST', true, '{"task_id":"x"}', gw, null, NOW);
     assert.equal(r.status, 401, 'an unauthenticated caller should get 401, not a validation or 503 storage_not_configured reply');
     assert.deepEqual(calls, ['verify']);
+  });
+  it('the anon / publishable key and non-user tokens are not treated as a session (SEC-EF-4, fixed)', () => {
+    const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const jwt = (p: Record<string, unknown>) => `${b64({ alg: 'ES256', typ: 'JWT' })}.${b64(p)}.sig`;
+    const ANON = jwt({ role: 'anon', iss: 'supabase' });
+    const USER = jwt({ role: 'authenticated', sub: UID });
+    assert.equal(userBearer(`Bearer ${USER}`, [ANON]), USER);
+    for (const h of [null, '', 'Bearer', `Basic ${USER}`, `Bearer ${USER} x`, `Bearer ${ANON}`, 'Bearer sb_publishable_abc', 'Bearer sb_secret_abc',
+      `Bearer ${jwt({ role: 'service_role' })}`, `Bearer ${jwt({ role: 'authenticated' })}`, 'Bearer a.b.c', 'Bearer abc']) {
+      assert.equal(userBearer(h, [ANON]), null, String(h));
+    }
+    // a key listed as public is refused even if its payload looked like a user's
+    assert.equal(userBearer(`Bearer ${USER}`, [USER]), null);
   });
   it('size above the per-type cap: 413 before any rpc', async () => {
     for (const [mime, cap] of [['image/jpeg', MAX_BYTES.image], ['application/pdf', MAX_BYTES.application], ['audio/mpeg', MAX_BYTES.audio], ['video/mp4', MAX_BYTES.video]] as const) {
       const { gw, calls } = uploadGw(okRpc);
       const r = await handleEvidenceUpload('POST', true, upBody({ files: [file({ mime, size: cap + 1 })] }), gw, R2, NOW);
       assert.equal(r.status, 413, mime);
-      assert.deepEqual(calls, []);
+      assert.deepEqual(calls, ['verify'], 'only the caller check (SEC-EF-4), no rpc');
     }
     const { gw } = uploadGw(okRpc);
     for (const size of [-1, 0, 1.5, '100', 1e308, Number.MAX_SAFE_INTEGER + 2]) {
@@ -194,15 +207,17 @@ describe('SEC evidence-upload: presign tampering', () => {
     const r = await handleEvidenceUpload('POST', true, upBody(), gw, R2, NOW);
     const f = (r.body.files as { url: string }[])[0];
     const u = new URL(f.url);
-    assert.equal(u.searchParams.get('X-Amz-SignedHeaders'), 'content-length;host;x-amz-content-sha256');
+    assert.equal(u.searchParams.get('X-Amz-SignedHeaders'), 'content-length;content-type;host;x-amz-content-sha256');
     assert.equal(u.searchParams.get('X-Amz-Expires'), '600');
     assert.ok(!JSON.stringify(r.body).includes(R2.secretAccessKey));
   });
-  it('the PUT also fixes the stored Content-Type (SEC-EF-3)', { todo: 'SEC-EF-3 content-type is not a signed header: the uploader chooses the stored object type' }, async () => {
+  it('the PUT also fixes the stored Content-Type (SEC-EF-3, fixed)', async () => {
     const { gw } = uploadGw(okRpc);
-    const r = await handleEvidenceUpload('POST', true, upBody(), gw, R2, NOW);
-    const u = new URL((r.body.files as { url: string }[])[0].url);
+    const r = await handleEvidenceUpload('POST', true, upBody({ files: [file({ mime: 'IMAGE/JPEG; x=y' })] }), gw, R2, NOW);
+    const f = (r.body.files as { url: string; headers: Record<string, string> }[])[0];
+    const u = new URL(f.url);
     assert.match(u.searchParams.get('X-Amz-SignedHeaders') ?? '', /content-type/);
+    assert.equal(f.headers['content-type'], 'image/jpeg', 'the client is told the exact signed type to send');
   });
   it('replay: the same request twice yields URLs for the same content-addressed key only (no new object names)', async () => {
     const { gw } = uploadGw(okRpc);
@@ -226,7 +241,8 @@ describe('SEC evidence-upload: presign tampering', () => {
     assert.equal((await handleEvidenceUpload('POST', true, '{"task_id":', gw, R2, NOW)).status, 400);
     assert.equal((await handleEvidenceUpload('POST', true, 'null', gw, R2, NOW)).status, 400);
     assert.equal((await handleEvidenceUpload('POST', true, JSON.stringify({ task_id: TASK, case_id: CASE, files: Array(31).fill(file()) }), gw, R2, NOW)).status, 400);
-    assert.deepEqual(calls, []);
+    assert.ok(calls.every((c) => c === 'verify'), 'only the caller check runs (SEC-EF-4), no rpc');
+    assert.equal(calls.length, 3, 'the oversized body is refused before the caller check');
   });
 });
 
@@ -306,6 +322,27 @@ describe('SEC evidence-view: IDOR, inline types, rate limit', () => {
       assert.equal(signed.length, 0);
     }
   });
+  it('an R2 key is signed only when it names the row\'s own case and hash (SEC-API-2, fixed)', async () => {
+    const OTHER_TASK = '3e600000-0000-4000-8000-000000000099';
+    const OTHER_SHA = 'b2'.repeat(32);
+    for (const storage_path of [
+      `cases/${OTHER_CASE}/tasks/${TASK}/${SHA}.jpg`, // another case's object
+      `cases/${OTHER_CASE}/files/${SHA}.jpg`,
+      `cases/${CASE}/tasks/${TASK}/${OTHER_SHA}.jpg`, // another file of the same case
+    ]) {
+      const { gw } = viewGw([evRow({ storage_path })]);
+      const r = await view(gw, { evidence_ids: [EV] });
+      assert.deepEqual(r.body.files, [{ kind: 'evidence', id: EV, error: 'unavailable' }], storage_path);
+    }
+    const noSha = viewGw([evRow({ sha256: null })]);
+    assert.deepEqual((await view(noSha.gw, { evidence_ids: [EV] })).body.files, [{ kind: 'evidence', id: EV, error: 'unavailable' }]);
+    // the row's own key, under any task folder of its case, still opens
+    for (const storage_path of [`cases/${CASE}/tasks/${TASK}/${SHA}.jpg`, `cases/${CASE}/tasks/${OTHER_TASK}/${SHA}.pdf`, `cases/${CASE}/files/${SHA}.jpg`]) {
+      const { gw } = viewGw([evRow({ storage_path })]);
+      const f = (await view(gw, { evidence_ids: [EV] })).body.files as { url?: string }[];
+      assert.ok(f[0].url, storage_path);
+    }
+  });
   it('file names cannot inject header content', () => {
     const cd = contentDisposition('attachment', 'a"\r\nSet-Cookie: x=1;.pdf');
     assert.doesNotMatch(cd, /[\r\n]/);
@@ -363,7 +400,7 @@ describe('SEC field-drain: device secret and presign', () => {
   });
   it('wrong secret / another user\'s device: 401 device_unknown and nothing else runs', async () => {
     const { gw, calls } = drainGw({ data: [{ result: 'device_unknown' }], error: null });
-    const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-20T10:00:00Z' });
+    const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-20T10:00:00Z' });
     assert.equal(r.status, 401);
     assert.deepEqual(calls, ['drain_check']);
   });
@@ -382,7 +419,7 @@ describe('SEC field-drain: device secret and presign', () => {
   });
   it('reuse after the 7-day window: 410 drain_window_closed', async () => {
     const { gw } = drainGw(okCheck, { drain_authorize_upload: { data: null, error: { code: '42501', hint: 'drain_window_closed', message: 'closed' } } });
-    const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-20T10:00:00Z' });
+    const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-20T10:00:00Z' });
     assert.equal(r.status, 410);
   });
   it('the secret is never logged', async () => {
@@ -390,18 +427,35 @@ describe('SEC field-drain: device secret and presign', () => {
     await drain(gw, { action: 'status', device_id: DEV, secret: DSECRET });
     assert.ok(logs.length > 0 && logs.every((l) => !l.includes(DSECRET)));
   });
-  it('the drained PUT is bound to a size (SEC-EF-1)', { todo: 'SEC-EF-1 field-drain presigns without content-length: any size up to the R2 single-PUT limit' }, async () => {
-    const { gw } = drainGw(okCheck, { drain_authorize_upload: { data: CASE, error: null } });
-    const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-20T10:00:00Z' });
-    assert.equal(r.status, 200);
-    assert.match(new URL(r.body.url as string).searchParams.get('X-Amz-SignedHeaders') ?? '', /content-length/);
+  const drainPresign = (o: Record<string, unknown> = {}) => ({
+    action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 800_000,
+    device_captured_at: '2026-11-20T10:00:00Z', ...o,
   });
-  it('the drained file extension is allow-listed like evidence-upload (SEC-EF-1)', { todo: 'SEC-EF-1 field-drain accepts any 1-8 character extension (html, svg, exe …)' }, async () => {
+  it('the drained PUT is bound to a size and type, capped like evidence-upload (SEC-EF-1, fixed)', async () => {
     const { gw } = drainGw(okCheck, { drain_authorize_upload: { data: CASE, error: null } });
-    for (const ext of ['html', 'svg', 'exe', 'js']) {
-      const r = await drain(gw, { action: 'presign', device_id: DEV, secret: DSECRET, task_id: TASK, sha256: SHA, ext, device_captured_at: '2026-11-20T10:00:00Z' });
-      assert.equal(r.status, 400, ext);
+    const r = await drain(gw, drainPresign());
+    assert.equal(r.status, 200);
+    assert.equal(new URL(r.body.url as string).searchParams.get('X-Amz-SignedHeaders'), 'content-length;content-type;host;x-amz-content-sha256');
+    assert.deepEqual(r.body.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': SHA });
+    for (const [mime, cap] of [['image/jpeg', MAX_BYTES.image], ['application/pdf', MAX_BYTES.application], ['audio/mpeg', MAX_BYTES.audio], ['video/mp4', MAX_BYTES.video]] as const) {
+      const big = drainGw(okCheck, { drain_authorize_upload: { data: CASE, error: null } });
+      const t = await drain(big.gw, drainPresign({ mime, size: cap + 1 }));
+      assert.equal(t.status, 413, mime);
+      assert.deepEqual(big.calls, [], 'refused before the database');
     }
+    for (const size of [undefined, 0, -1, 1.5, '100', 1e308]) {
+      assert.equal((await drain(gw, drainPresign({ size }))).status, 400, String(size));
+    }
+  });
+  it('the drained file type is allow-listed like evidence-upload; the extension never comes from the client (SEC-EF-1, fixed)', async () => {
+    const { gw } = drainGw(okCheck, { drain_authorize_upload: { data: CASE, error: null } });
+    for (const mime of [undefined, 'text/html', 'image/svg+xml', 'application/x-msdownload', 'application/javascript', 'constructor', '__proto__']) {
+      const r = await drain(gw, drainPresign({ mime, ext: 'html' }));
+      assert.equal(r.status, 400, String(mime));
+    }
+    const r = await drain(gw, drainPresign({ ext: 'html' }));
+    assert.equal(r.status, 200);
+    assert.equal(r.body.storage_path, `cases/${CASE}/tasks/${TASK}/${SHA}.jpg`);
   });
   it('drain body limit and malformed JSON', async () => {
     const { gw, calls } = drainGw(okCheck);
@@ -482,7 +536,7 @@ describe('SEC report-send: test-mode switch and callers', () => {
     assert.equal(r2.status, 401);
     assert.deepEqual(claims, []);
   });
-  it('sweep without the secret should not reveal whether sending is configured (SEC-EF-7)', { todo: 'SEC-EF-7 not_configured (503) is answered before the secret check' }, async () => {
+  it('sweep without the secret does not reveal whether sending is configured (SEC-EF-7, fixed)', async () => {
     const { gw } = sendGw();
     const r = await handleReportSend({ method: 'POST', authorization: null, sendSecret: null, body: '{"action":"sweep"}' }, readSendConfig(env({})), { gw, mailer: noMail }, () => {});
     assert.equal(r.status, 401);

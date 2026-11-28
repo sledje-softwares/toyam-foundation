@@ -48,7 +48,9 @@ Order of work, all **with the caller's JWT** (no service-role key):
    `not_found` — the reply never tells the two apart.
 4. For each visible row with a file:
    - `storage_backend = 'r2'`: a presigned **GET** for the object key (checked against
-     `cases/{case_id}/(tasks/{task_id}|files)/{sha256}.{ext}`), valid 300 s, with signed
+     `cases/{case_id}/(tasks/{task_id}|files)/{sha256}.{ext}` **where `case_id` and `sha256` are the
+     row's own**, SEC-API-2: a row pointing at another case's object or another file is `unavailable`,
+     whoever wrote it), valid 300 s, with signed
      `response-content-type` (the database's mime type) and `response-content-disposition` overrides.
    - `storage_backend = 'supabase'` and attachments (bucket `email-raw`): `createSignedUrl(path, 300)`
      made with the caller's client, so the `email_raw_staff_select` storage policy applies too.

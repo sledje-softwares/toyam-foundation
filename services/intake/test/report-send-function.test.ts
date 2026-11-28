@@ -339,7 +339,7 @@ describe('handleReportSend', () => {
   });
 
   it('refuses to start when the configuration is inconsistent: nothing is claimed', async () => {
-    const bad = readSendConfig(env({ ...SMTP, SEND_MODE: 'live', SEND_TEST_TO: TEST_TO }));
+    const bad = readSendConfig(env({ ...SMTP, SEND_MODE: 'live', SEND_TEST_TO: TEST_TO, SEND_SECRET: 's3cret' }));
     const g = await standard();
     const r = await handleReportSend(post({ action: 'send', id: SEND }, user), bad, { gw: g.gw, mailer: fakeSmtp().mailer }, () => assert.fail());
     assert.equal(r.status, 503);

@@ -121,7 +121,7 @@ Principle: the phone is a safe place for files. Nothing the operator captured is
 | `action` | Extra fields | Reply |
 |---|---|---|
 | `status` | — | `{state: 'drain' \| 'active' \| 'closed', deactivated_at, drain_until}` |
-| `presign` | `task_id, sha256, ext, device_captured_at` | `{case_id, storage_path, method: 'PUT', url, headers: {'x-amz-content-sha256'}, expires_in: 600}` — PUT the file to `url` with those headers |
+| `presign` | `task_id, sha256, ext, mime, size, device_captured_at` | `{case_id, storage_path, method: 'PUT', url, headers: {'x-amz-content-sha256', 'content-type'}, expires_in: 600}` — PUT the file to `url` with exactly those headers (the signed `content-type` and size are enforced; `unsupported_type` / `file_too_large` are permanent refusals) |
 | `post` | `case_id, client_message_id, kind ('media' \| 'voice'), body?, task_id?, reply_to?, items[]` (same items as `post_thread_message`, each with `device_captured_at`) | `{message_id}`; a retry with the same `client_message_id` returns the same id, even after the window |
 | `outbox` | `pending_count, pending_bytes, oldest_pending_at?` | `{}` |
 | `finish` | `discarded_count?` | `{wipe: true}` — the device id is retired; wipe now |

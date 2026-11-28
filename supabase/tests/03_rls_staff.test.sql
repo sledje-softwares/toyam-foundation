@@ -129,7 +129,13 @@ select throws_ok($$insert into public.insurers (name, code) values ('Rogue', 'RG
 select throws_ok($$insert into public.checklist_template_items (template_id, position, description)
                    select id, 99, 'x' from public.checklist_templates limit 1$$, '42501', null::text, 'orchestrator cannot add template items');
 update public.checklist_template_items set is_mandatory = not is_mandatory;
-select lives_ok($$update public.cases set status = 'office_review' where id = '30000000-0000-4000-8000-000000000002'$$, 'orchestrator can move case status');
+-- SEC-DB-4 (20261129000000): case status moves only through the RPCs / triggers, for orchestrators too
+select throws_ok($$update public.cases set status = 'office_review' where id = '30000000-0000-4000-8000-000000000002'$$,
+    '42501', null::text, 'orchestrator cannot move case status with a direct update');
+-- a trusted writer (RPC / trigger) moves it while the orchestrator is signed in: history records the actor
+reset role;
+update public.cases set status = 'office_review' where id = '30000000-0000-4000-8000-000000000002';
+set local role authenticated;
 
 -- =====================================================================
 -- Admin

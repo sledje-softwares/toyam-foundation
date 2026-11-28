@@ -9,6 +9,7 @@
 // Secrets: R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (as field-drain).
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleEvidenceUpload } from '../_shared/evidence-upload/handler.ts';
+import { userBearer } from '../_shared/evidence-upload/logic.ts';
 import { readR2Config } from '../_shared/r2/presign.ts';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
@@ -36,7 +37,8 @@ function gateway(authHeader: string): Gateway {
 
 Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization') ?? '';
-  const hasAuth = /^Bearer\s+\S+/i.test(auth);
+  // SEC-EF-4: the public anon / publishable key (which the gateway's verify_jwt accepts) is not a user.
+  const hasAuth = userBearer(auth, [ANON_KEY, Deno.env.get('SUPABASE_PUBLISHABLE_KEY')]) !== null;
   let reply;
   try {
     const body = req.method === 'POST' ? await req.text() : '';

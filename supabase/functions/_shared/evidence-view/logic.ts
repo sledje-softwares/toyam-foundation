@@ -133,9 +133,19 @@ export function keyExt(path: string): string {
 }
 
 /** R2 evidence keys (docs/05; also enforced by evidence_validate). */
-const R2_KEY = /^cases\/[0-9a-f-]{36}\/(tasks\/[0-9a-f-]{36}|files)\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
+const R2_KEY = /^cases\/([0-9a-f-]{36})\/(tasks\/[0-9a-f-]{36}|files)\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/;
 export function isR2EvidenceKey(path: string): boolean {
   return R2_KEY.test(path);
+}
+/**
+ * SEC-API-2: an original's key is signed only when it matches the scheme AND names this row's own case
+ * and SHA-256 (both from the database). A row whose storage_path points at another case's object, or at
+ * another file of the same case, is not signed, whoever wrote the row.
+ */
+export function evidenceKeyMatches(path: string, want: { caseId: string; sha256: string | null }): boolean {
+  const m = R2_KEY.exec(path);
+  if (!m || !want.sha256) return false;
+  return m[1] === want.caseId.toLowerCase() && m[3] === want.sha256;
 }
 /**
  * Keys of shrunk copies (private.derivative_path): derived/{case_id}/{original_sha256}/w{384|1600}-{copy_sha256}.jpg.

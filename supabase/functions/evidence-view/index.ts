@@ -12,6 +12,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleEvidenceView, type Reply } from '../_shared/evidence-view/handler.ts';
 import { createRateLimit, DEFAULT_LIMITS, publicStorageUrl, readViewR2Config } from '../_shared/evidence-view/logic.ts';
+import { userBearer } from '../_shared/evidence-upload/logic.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const ANON_KEY = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -62,7 +63,8 @@ function gateway(authHeader: string): Gateway {
 
 Deno.serve(async (req) => {
   const auth = req.headers.get('Authorization') ?? '';
-  const hasAuth = /^Bearer\s+\S+/i.test(auth);
+  // SEC-EF-4: the public anon / publishable key (which the gateway's verify_jwt accepts) is not a user.
+  const hasAuth = userBearer(auth, [ANON_KEY, Deno.env.get('SUPABASE_PUBLISHABLE_KEY')]) !== null;
   let reply: Reply;
   try {
     const body = req.method === 'POST' ? await req.text() : '';

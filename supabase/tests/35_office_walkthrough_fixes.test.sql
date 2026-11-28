@@ -125,15 +125,20 @@ select is((select pg_temp.idate(case_id) from t_intake), '2026-08-07'::date,
 -- =====================================================================
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"35000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
+-- since 20261129000000 (SEC-DB-4) signed-in users hold no UPDATE on cases at all; cases_mirror_guard stays
+-- as a second line for any future invoker writer
 select throws_ok($$update public.cases set incident_date = '2026-01-01' where id = '35200000-0000-4000-8000-000000000001'$$,
-    '42501', 'Change the date of loss in the report workspace', 'incident date cannot be changed directly (date_of_loss template)');
+    '42501', null::text, 'incident date cannot be changed directly (date_of_loss template)');
 select throws_ok($$update public.cases set incident_date = '2026-01-01' where id = '35200000-0000-4000-8000-000000000002'$$,
-    '42501', 'Change the date of loss in the report workspace', 'nor on a loss_datetime template');
-select lives_ok($$update public.cases set incident_date = '2026-01-01' where id = '35200000-0000-4000-8000-000000000003'$$,
-    'a template without a loss-date field keeps the column editable');
-select is(pg_temp.idate('35200000-0000-4000-8000-000000000003'), '2026-01-01'::date, 'direct value stored');
-select lives_ok($$update public.cases set suspicion_summary = 'Check the garage' where id = '35200000-0000-4000-8000-000000000001'$$,
-    'other case columns still update');
+    '42501', null::text, 'nor on a loss_datetime template');
+select throws_ok($$update public.cases set incident_date = '2026-01-01' where id = '35200000-0000-4000-8000-000000000003'$$,
+    '42501', null::text, 'nor on a template without a loss-date field (no direct case writes)');
+reset role;
+update public.cases set incident_date = '2026-01-01' where id = '35200000-0000-4000-8000-000000000003';
+set local role authenticated;
+select is(pg_temp.idate('35200000-0000-4000-8000-000000000003'), '2026-01-01'::date, 'a trusted writer stores the value');
+select throws_ok($$update public.cases set suspicion_summary = 'Check the garage' where id = '35200000-0000-4000-8000-000000000001'$$,
+    '42501', null::text, 'other case columns are not written directly either');
 
 -- =====================================================================
 -- A4. Backfill

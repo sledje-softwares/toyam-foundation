@@ -96,6 +96,9 @@ select e.id, 1, 'mlkit_device', 'MH12 AB 1234', '[]' from public.evidence e wher
 insert into public.evidence_comments (evidence_id, case_id, author_id, body, client_comment_id)
 select e.id, e.case_id, e.captured_by, 'PF comment', gen_random_uuid()
   from public.evidence e where e.message_id is not null and e.captured_by is not null;
+-- fixture only: seeded versions already carry approvals / submissions (locked since 20261129000000)
+alter table public.report_files disable trigger trg_report_files_locked_guard;
+alter table public.report_annexures disable trigger trg_report_annexures_locked_guard;
 insert into public.report_files (report_id, format, storage_path)
 select r.id, 'pdf', r.case_id || '/' || r.id || '/report.pdf' from public.reports r;
 insert into public.report_annexures (report_id, evidence_id, section_key, position)
@@ -104,6 +107,8 @@ select r.id, (select e.id from public.evidence e where e.case_id = r.case_id and
   from public.reports r
  where exists (select 1 from public.evidence e where e.case_id = r.case_id and e.withdrawn_at is null
                  and e.relevance <> 'not_relevant' and e.evidence_type = 'photo');
+alter table public.report_files enable trigger trg_report_files_locked_guard;
+alter table public.report_annexures enable trigger trg_report_annexures_locked_guard;
 insert into public.entities (id, entity_type, name) values ('34500000-0000-4000-8000-000000000001', 'garage', 'PF Garage');
 insert into public.case_entities (case_id, entity_id) select c.id, '34500000-0000-4000-8000-000000000001' from public.cases c;
 insert into public.case_thread_reads (case_id, user_id, last_read_at)
@@ -326,7 +331,7 @@ alter policy p_ctpl_admin on public.case_templates using (is_admin()) with check
 alter policy p_ctpl_read on public.case_templates using (is_staff());
 alter policy p_reads_own on public.case_thread_reads using ((user_id = ( SELECT auth.uid() AS uid))) with check (((user_id = ( SELECT auth.uid() AS uid)) AND (private.can_manage_case(case_id) OR (is_field() AND private.field_can_see_case(case_id)))));
 alter policy p_cases_field on public.cases using ((is_field() AND private.field_can_see_case(id)));
-alter policy p_cases_staff on public.cases using (private.can_manage_case(id)) with check (private.can_manage_case_owner(office_owner_id));
+alter policy p_cases_staff on public.cases using (private.can_manage_case(id));
 alter policy p_tpli_admin on public.checklist_template_items using (is_admin()) with check (is_admin());
 alter policy p_tpli_read on public.checklist_template_items using (is_staff());
 alter policy p_tpl_admin on public.checklist_templates using (is_admin()) with check (is_admin());
@@ -334,8 +339,8 @@ alter policy p_tpl_read on public.checklist_templates using (is_staff());
 alter policy p_outbox_own_r on public.device_outbox_status using ((is_field() AND (profile_id = ( SELECT auth.uid() AS uid))));
 alter policy p_outbox_staff_r on public.device_outbox_status using (private.can_see_operator_outbox(profile_id));
 alter policy p_tokens_own on public.device_tokens using ((user_id = ( SELECT auth.uid() AS uid))) with check (((user_id = ( SELECT auth.uid() AS uid)) AND (private.current_user_role() IS NOT NULL)));
-alter policy p_attach_staff on public.email_attachments using (private.can_manage_email(email_id)) with check (private.can_manage_email(email_id));
-alter policy p_emails_staff on public.emails using (private.can_manage_intake(case_id)) with check (private.can_manage_intake(case_id));
+alter policy p_attach_staff on public.email_attachments using (private.can_manage_email(email_id));
+alter policy p_emails_staff on public.emails using (private.can_manage_intake(case_id));
 alter policy p_entities_staff on public.entities using (is_staff()) with check (is_staff());
 alter policy p_evidence_field_r on public.evidence using ((is_field() AND ((captured_by = ( SELECT auth.uid() AS uid)) OR ((message_id IS NOT NULL) AND (withdrawn_at IS NULL) AND private.field_can_see_case(case_id) AND (EXISTS ( SELECT 1
    FROM case_messages m
@@ -367,7 +372,7 @@ alter policy p_suggest_staff on public.field_suggestions using (private.can_mana
 alter policy p_suggest_staff_u on public.field_suggestions using (private.can_manage_evidence(evidence_id)) with check (private.can_manage_evidence(evidence_id));
 alter policy p_insurers_admin on public.insurers using (is_admin()) with check (is_admin());
 alter policy p_insurers_read on public.insurers using ((is_staff() OR is_field()));
-alter policy p_extract_staff on public.intake_extractions using (private.can_manage_intake(case_id)) with check (private.can_manage_intake(case_id));
+alter policy p_extract_staff on public.intake_extractions using (private.can_manage_intake(case_id));
 alter policy p_parties_field on public.parties using ((is_field() AND private.field_can_see_case(case_id)));
 alter policy p_parties_staff on public.parties using (private.can_manage_case(case_id)) with check (private.can_manage_case(case_id));
 alter policy p_jobs_read on public.processing_jobs using ((private.can_manage_evidence(evidence_id) OR (is_field() AND (EXISTS ( SELECT 1
@@ -375,13 +380,13 @@ alter policy p_jobs_read on public.processing_jobs using ((private.can_manage_ev
   WHERE (e.id = processing_jobs.evidence_id))))));
 alter policy p_profiles_admin on public.profiles using (is_admin()) with check (is_admin());
 alter policy p_profiles_self on public.profiles using (((id = ( SELECT auth.uid() AS uid)) OR is_staff()));
-alter policy p_rannex_staff on public.report_annexures using (private.can_manage_report(report_id)) with check (private.can_manage_report(report_id));
+alter policy p_rannex_staff on public.report_annexures using (private.can_manage_report(report_id));
 alter policy p_approvals_i on public.report_approvals with check ((private.can_manage_case(case_id) AND (requested_by = ( SELECT auth.uid() AS uid))));
 alter policy p_approvals_r on public.report_approvals using (private.can_manage_case(case_id));
 alter policy p_approvals_u on public.report_approvals using ((private.current_user_role() = ANY (ARRAY['orchestrator'::user_role, 'admin'::user_role]))) with check ((private.current_user_role() = ANY (ARRAY['orchestrator'::user_role, 'admin'::user_role])));
-alter policy p_rfiles_staff on public.report_files using (private.can_manage_report(report_id)) with check (private.can_manage_report(report_id));
+alter policy p_rfiles_staff on public.report_files using (private.can_manage_report(report_id));
 alter policy p_rsends_staff_r on public.report_sends using ((is_staff() AND private.can_manage_case(case_id)));
-alter policy p_reports_staff on public.reports using (private.can_manage_case(case_id)) with check (private.can_manage_case(case_id));
+alter policy p_reports_staff on public.reports using (private.can_manage_case(case_id));
 alter policy p_subs_staff_i on public.submissions with check ((is_staff() AND (submitted_by = ( SELECT auth.uid() AS uid)) AND private.can_manage_case(case_id)));
 alter policy p_subs_staff_r on public.submissions using (private.can_manage_case(case_id));
 alter policy p_check_field_r on public.task_checklist_items using ((is_field() AND (EXISTS ( SELECT 1

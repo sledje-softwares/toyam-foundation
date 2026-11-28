@@ -1,11 +1,16 @@
 // Pure logic of the `field-drain` function (D43): request validation, DB error mapping and the
-// AWS SigV4 presigned PUT for R2. No I/O, no npm imports: runs in Deno (edge function) and in
+// AWS SigV4 presigned PUT for R2. File type and size use the same allow-list and caps as
+// `evidence-upload` (SEC-EF-1, ../evidence-upload/logic.ts checkUploadFile). No I/O, no npm imports: runs in Deno (edge function) and in
 // Node's type stripping (services/intake/test/field-drain.test.ts). Uses WebCrypto (crypto.subtle).
+
+import { checkUploadFile } from '../evidence-upload/logic.ts';
 
 export type ErrorCode =
   | 'method_not_allowed'
   | 'invalid_body'
   | 'invalid_input'
+  | 'unsupported_type'
+  | 'file_too_large'
   | 'device_unknown'
   | 'device_locked'
   | 'rate_limited'
@@ -36,7 +41,10 @@ export type DrainRequest =
     action: 'presign';
     task_id: string;
     sha256: string;
+    /** Normalised, from the evidence-upload allow-list; the object extension comes from it. */
+    mime: string;
     ext: string;
+    size: number;
     device_captured_at: string;
   })
   | (Device & {
@@ -54,7 +62,6 @@ export type DrainRequest =
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX64 = /^[0-9a-f]{64}$/;
-const EXT = /^[a-z0-9]{1,8}$/;
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:?\d{2})$/;
 export const MAX_ITEMS = 30;
 
@@ -88,11 +95,17 @@ export function parseRequest(body: unknown): Parsed {
       const task = optUuid(b.task_id);
       if (!task) return bad('task_id', 'task_id must be a UUID.');
       if (typeof b.sha256 !== 'string' || !HEX64.test(b.sha256)) return bad('sha256', 'sha256 must be 64 lower-case hex characters.');
-      if (typeof b.ext !== 'string' || !EXT.test(b.ext)) return bad('ext', 'ext must be 1-8 lower-case letters or digits.');
+      // SEC-EF-1: type and size are checked like evidence-upload; a client `ext` is ignored (the key's
+      // extension comes from the allow-list) and the PUT is bound to the size and type.
+      const chk = checkUploadFile('file', b.mime, b.size);
+      if (!chk.ok) return { ok: false, failure: fail(chk.status, chk.code, chk.message, chk.field.replace(/^file\./, '')) };
       if (!isTime(b.device_captured_at)) return bad('device_captured_at', 'device_captured_at must be an ISO 8601 time.');
       return {
         ok: true,
-        value: { ...dev, action: 'presign', task_id: task, sha256: b.sha256, ext: b.ext, device_captured_at: b.device_captured_at },
+        value: {
+          ...dev, action: 'presign', task_id: task, sha256: b.sha256, mime: chk.mime, ext: chk.ext, size: chk.size,
+          device_captured_at: b.device_captured_at,
+        },
       };
     }
     case 'post': {
