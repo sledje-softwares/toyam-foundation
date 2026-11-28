@@ -239,3 +239,52 @@ dialog[open]::backdrop {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Login: system (San Francisco on Apple devices) type on an off-white to soft-grey backdrop. */
+.login-root {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  background:
+    radial-gradient(70% 55% at 50% 0%, rgb(255 255 255 / 0.95), transparent 70%),
+    linear-gradient(180deg, #fbfbfd 0%, #f3f4f6 55%, #e9ebef 100%);
+}
+/* Warm glow in the letterhead orange: rises faintly at the bottom centre and gathers towards the
+ * bottom-right corner. Anchored to the page bottom, so short screens that scroll still fade cleanly. */
+.login-root::before,
+.login-root::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.login-root::before {
+  inset: auto 0 0 0;
+  height: min(60vh, 100%);
+  background:
+    radial-gradient(55% 70% at 100% 100%, rgb(227 108 10 / 0.16), transparent 70%),
+    radial-gradient(45% 55% at 72% 100%, rgb(251 146 60 / 0.12), transparent 72%),
+    radial-gradient(40% 45% at 50% 100%, rgb(253 186 116 / 0.10), transparent 75%);
+}
+.login-root::after {
+  right: -10vw;
+  bottom: -18vh;
+  width: min(70vw, 900px);
+  aspect-ratio: 1.6;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, rgb(249 115 22 / 0.14), rgb(251 146 60 / 0.06) 55%, transparent);
+  filter: blur(40px);
+  animation: login-glow-drift 18s var(--ease-in-out) infinite alternate;
+}
+@keyframes login-glow-drift {
+  from { translate: 0 0; scale: 1; }
+  to { translate: -6vw -2vh; scale: 1.08; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .login-root::after { animation: none; }
+}
+/* Letterhead wordmark: Arial bold, as in the reports. */
+.login-wordmark {
+  font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+}
