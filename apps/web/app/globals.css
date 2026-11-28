@@ -40,3 +40,194 @@ table {
 dialog::backdrop {
   background: rgb(15 23 42 / 0.5);
 }
+
+/* ---------------------------------------------------------------------------
+ * Motion (components/ui/README-ux.md "Motion"). Every animation below is switched off by the
+ * prefers-reduced-motion block at the end of this file.
+ * ------------------------------------------------------------------------- */
+:root {
+  --motion-fast: 120ms; /* hover, press, small fades */
+  --motion-base: 180ms; /* dialogs, toasts, popovers */
+  --motion-slow: 260ms; /* drawers, sheets, expand/collapse */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* entering */
+  --ease-in: cubic-bezier(0.4, 0, 1, 1); /* leaving */
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@keyframes ux-fade-in {
+  from { opacity: 0; }
+}
+@keyframes ux-fade-out {
+  to { opacity: 0; }
+}
+@keyframes ux-slide-up {
+  from { opacity: 0; translate: 0 8px; }
+}
+@keyframes ux-slide-down-out {
+  to { opacity: 0; translate: 0 8px; }
+}
+@keyframes ux-scale-in {
+  from { opacity: 0; scale: 0.96; }
+}
+@keyframes ux-toast-in {
+  from { opacity: 0; translate: 0 12px; scale: 0.98; }
+}
+@keyframes ux-toast-out {
+  to { opacity: 0; translate: 16px 0; }
+}
+@keyframes ux-shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+
+@utility animate-fade-in {
+  animation: ux-fade-in var(--motion-base) var(--ease-out) both;
+}
+@utility animate-slide-up {
+  animation: ux-slide-up var(--motion-base) var(--ease-out) both;
+}
+@utility animate-scale-in {
+  animation: ux-scale-in var(--motion-base) var(--ease-out) both;
+}
+@utility animate-toast-in {
+  animation: ux-toast-in var(--motion-base) var(--ease-out) both;
+}
+@utility animate-toast-out {
+  animation: ux-toast-out var(--motion-fast) var(--ease-in) both;
+}
+
+/* Skeleton placeholder with a soft shimmer: <div class="skeleton h-4 w-40" />. */
+@utility skeleton {
+  border-radius: 0.25rem;
+  background-color: #e2e8f0;
+  background-image: linear-gradient(90deg, #e2e8f0 0%, #f1f5f9 50%, #e2e8f0 100%);
+  background-size: 200% 100%;
+  animation: ux-shimmer 1.4s linear infinite;
+}
+
+/* Expand / collapse without measuring: <div class="collapsible" data-open="true|false"><div>…</div></div>. */
+.collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-slow) var(--ease-in-out), visibility var(--motion-slow);
+  visibility: hidden;
+}
+.collapsible[data-open="true"] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.collapsible > * {
+  min-height: 0;
+  overflow: hidden;
+}
+/* <details class="details-animated">: the content slides in when opened. */
+.details-animated[open] > :not(summary) {
+  animation: ux-slide-up var(--motion-base) var(--ease-out) both;
+}
+
+/* Native <dialog>: fade + scale in and out (exit needs allow-discrete; browsers without it just close). */
+dialog {
+  opacity: 0;
+  scale: 0.96;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    scale var(--motion-base) var(--ease-out),
+    translate var(--motion-slow) var(--ease-out),
+    overlay var(--motion-base) allow-discrete,
+    display var(--motion-base) allow-discrete;
+}
+dialog[open] {
+  opacity: 1;
+  scale: 1;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+dialog::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--motion-base) var(--ease-out),
+    overlay var(--motion-base) allow-discrete,
+    display var(--motion-base) allow-discrete;
+}
+dialog[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+/* Phones: modal dialogs are bottom sheets (full width, from the bottom, above the safe area). */
+@media (max-width: 639.98px) {
+  dialog:not([data-dialog="center"]) {
+    margin: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 90dvh;
+    border-radius: 0.75rem 0.75rem 0 0;
+    padding-bottom: var(--safe-bottom);
+    scale: 1;
+    translate: 0 100%;
+  }
+  dialog:not([data-dialog="center"])[open] {
+    translate: 0 0;
+  }
+  @starting-style {
+    dialog:not([data-dialog="center"])[open] {
+      translate: 0 100%;
+    }
+  }
+}
+
+/* Route changes (components/ui/route-transition.tsx): a short cross-fade of the main content only. */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(.page-fade) {
+  animation: ux-fade-out var(--motion-fast) var(--ease-in) both;
+}
+::view-transition-new(.page-fade) {
+  animation: ux-slide-up var(--motion-base) var(--ease-out) both;
+}
+
+/* Inputs: 16px on phones so iOS Safari does not zoom on focus. */
+@media (max-width: 639.98px) {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Keyboard-navigable tables (RovingRows): the focused row is highlighted. */
+[data-roving-item]:focus-within {
+  background-color: var(--color-primary-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
+  .skeleton {
+    animation: none !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
