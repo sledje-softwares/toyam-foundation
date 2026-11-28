@@ -1,8 +1,9 @@
-// What the field app shows about a file it can see (D54): active labels (category + description) and the
-// file's comments. Pure mapping of the two extra reads in cache/fetch.ts; tested in info.test.ts.
+// What the field app shows about a file it can see (D54): active labels (category, description, transcript) and
+// the file's comments. Pure mapping of the two extra reads in cache/fetch.ts; tested in ui-logic/fileInfo.test.ts.
 //
-// Rule 4: only category code / name, source and description are read (from v_field_evidence_labels, D56).
-// Confidence, model, pipeline version, transcript and OCR are not in that view, so they cannot reach the screen.
+// Rule 4: only category code / name, source, description and transcript are read (from v_field_evidence_labels,
+// D56 as amended 2026-11-28). Confidence, model, pipeline version and OCR are not in that view, so they cannot
+// reach the screen.
 import type { FileLabel, ServerComment, ServerFile } from './model';
 
 /** One `evidence` row with its embedded labels (`labels:evidence_labels(...)`, category embedded as one row). */
@@ -12,18 +13,21 @@ export interface LabelRow {
     is_active?: boolean | null;
     source?: string | null;
     description?: string | null;
+    transcript?: string | null;
     category?: { code?: string | null; name?: string | null } | { code?: string | null; name?: string | null }[] | null;
   }[] | null;
 }
 
 /**
  * One `v_field_evidence_labels` row (D56): field users read their files' active labels through this view, which
- * leaves out the transcript, confidence and model (rule 4); evidence_labels itself is staff-only since then.
+ * carries the description and transcript but leaves out confidence, model and OCR (rule 4); evidence_labels itself
+ * is staff-only.
  */
 export interface FieldLabelViewRow {
   evidence_id: string;
   source?: string | null;
   description?: string | null;
+  transcript?: string | null;
   category_code?: string | null;
   category_name?: string | null;
 }
@@ -34,7 +38,7 @@ export function labelRowsFromView(rows: readonly FieldLabelViewRow[]): LabelRow[
   for (const r of rows) {
     const k = String(r.evidence_id);
     const list = by.get(k) ?? [];
-    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
+    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
     by.set(k, list);
   }
   return [...by].map(([id, labels]) => ({ id, labels }));
@@ -63,11 +67,22 @@ export function labelsByEvidence(rows: readonly LabelRow[]): Map<string, FileLab
       const name = cat?.name?.trim();
       if (!name) continue;
       const d = l.description?.trim();
-      list.push({ code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null });
+      const t = cleanTranscript(l.transcript);
+      list.push({ code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null, ...(t ? { transcript: t } : {}) });
     }
     out.set(String(r.id), list);
   }
   return out;
+}
+
+/**
+ * Transcript as shown: CRLF → LF, trailing spaces per line and runs of blank lines collapsed (paragraphs kept),
+ * trimmed; null when empty.
+ */
+export function cleanTranscript(t: string | null | undefined): string | null {
+  if (!t) return null;
+  const s = t.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  return s === '' ? null : s;
 }
 
 /** Comments per evidence id, oldest first (blank bodies dropped). */

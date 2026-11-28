@@ -32,13 +32,15 @@ export interface ServerFile {
   comments?: ServerComment[];
 }
 
-/** One active evidence_labels row as the operator sees it (no confidence, model or pipeline version). */
+/** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
 export interface FileLabel {
   code: string | null;
   name: string;
   /** label_source: operator | filename_rule | text_rule | model | llm | human */
   source: string;
   description: string | null;
+  /** D56: verbatim transcript of a written statement (first row of an LLM answer). Only set when there is one; absent in old caches. */
+  transcript?: string;
 }
 
 /** One evidence_comments row (part of the file, not a thread message). */

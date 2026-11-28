@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentSnapshot } from '../comments/queue';
 import type { PendingComment } from '../comments/types';
-import { attachInfo, commentsByEvidence, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
+import { attachInfo, cleanTranscript, commentsByEvidence, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
 import { mergeThread, type ServerFile, type ThreadFile } from '../thread/model';
 import {
-  COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, newlySentComments,
-  NOT_SENT_COMMENT_TEXT,
+  COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, labelTranscript, newlySentComments,
+  NOT_SENT_COMMENT_TEXT, transcriptCollapsible, TRANSCRIPT_LINES,
 } from './fileInfo';
 
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -58,7 +58,23 @@ describe('info mapping (thread/info)', () => {
     expect(m.has('e2')).toBe(false);
   });
 
-  it('labelRowsFromView: view rows (D56, no transcript) grouped per file for labelsByEvidence', () => {
+  it('labelRowsFromView: the transcript (D56, visible to operators) is mapped, paragraphs kept, only where present', () => {
+    const m = labelsByEvidence(labelRowsFromView([
+      { evidence_id: 'e1', source: 'llm', description: 'Statement', transcript: '  मैं राम कुमार।\r\n\r\n\r\n\r\nOn 12 Nov   \nthe car was hit.  ',
+        category_code: 'written_statement', category_name: 'Written statement' },
+      { evidence_id: 'e1', source: 'llm', description: null, transcript: null, category_code: 'other', category_name: 'Other' },
+      { evidence_id: 'e2', source: 'llm', description: null, transcript: '  \n ', category_code: 'spot_photo', category_name: 'Spot photo' },
+    ]));
+    expect(m.get('e1')).toEqual([
+      { code: 'written_statement', name: 'Written statement', source: 'llm', description: 'Statement', transcript: 'मैं राम कुमार।\n\nOn 12 Nov\nthe car was hit.' },
+      { code: 'other', name: 'Other', source: 'llm', description: null },
+    ]);
+    expect('transcript' in (m.get('e1')?.[1] ?? {})).toBe(false);
+    expect('transcript' in (m.get('e2')?.[0] ?? {})).toBe(false);
+    expect([cleanTranscript(null), cleanTranscript(''), cleanTranscript(' \n\n ')]).toEqual([null, null, null]);
+  });
+
+  it('labelRowsFromView: view rows (D56) grouped per file for labelsByEvidence', () => {
     const rows = labelRowsFromView([
       { evidence_id: 'e1', source: 'llm', description: 'Handwritten statement; transcript below.', category_code: 'written_statement', category_name: 'Written statement' },
       { evidence_id: 'e2', source: 'operator', description: null, category_code: 'spot_photo', category_name: 'Spot photo' },
@@ -132,6 +148,23 @@ describe('fileInfoView', () => {
     expect(fileInfoView(tf({ processing: 'pending', labels: answered }), snap(), ME, NOW).generating).toBe(false);
     const found = fileInfoView(tf({ processing: 'pending', labels: [{ code: 'rc', name: 'RC book', source: 'llm', description: 'RC of the car' }] }), snap(), ME, NOW);
     expect([found.generating, found.description]).toEqual([false, 'RC of the car']);
+  });
+
+  it('transcript under the description: LLM label first, none while generating, collapsible only when long', () => {
+    const short = 'I was driving home.\n\nThe truck hit us.';
+    const v = fileInfoView(tf({ processing: 'done', labels: [
+      { code: 'tag', name: 'Statement', source: 'operator', description: null },
+      { code: 'ws', name: 'Written statement', source: 'llm', description: 'Statement of the insured', transcript: short },
+    ] }), snap(), ME, NOW);
+    expect([v.description, v.transcript, v.transcriptCollapsible]).toEqual(['Statement of the insured', short, false]);
+    expect(fileInfoView(tf({ processing: 'done', labels: [{ code: 'a', name: 'A', source: 'llm', description: 'x' }] }), snap(), ME, NOW).transcript).toBeNull();
+    // still being generated: nothing extra (an operator tag cannot carry one anyway; the view never sends one there)
+    const gen = fileInfoView(tf({ processing: 'pending', labels: [{ code: 'tag', name: 'T', source: 'operator', description: null, transcript: 'x' }] }), snap(), ME, NOW);
+    expect([gen.generating, gen.transcript, gen.transcriptCollapsible]).toEqual([true, null, false]);
+    const many = Array.from({ length: TRANSCRIPT_LINES + 1 }, (_, i) => `line ${i}`).join('\n');
+    expect([transcriptCollapsible(many), transcriptCollapsible('a'.repeat(281)), transcriptCollapsible('a'.repeat(280)), transcriptCollapsible(null)])
+      .toEqual([true, true, false, false]);
+    expect(labelTranscript([{ code: 'h', name: 'H', source: 'human', description: null, transcript: 'h' }, { code: 'l', name: 'L', source: 'llm', description: null, transcript: 'l' }])).toBe('l');
   });
 
   it('comments do not wait for any label or description: a file on the server takes them at once', () => {
