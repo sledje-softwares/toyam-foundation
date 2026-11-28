@@ -163,7 +163,7 @@ function CaseFieldsForm({
   const [state, formAction] = useActionState(createCaseAction, NEW_CASE_IDLE);
   const attempt = state.attempt ?? 0;
   const v = (key: string) => state.values[key] ?? [];
-  const { errors: clientErrors, summary, summaryRef, formRef, formProps } = useFormValidation({ rules: rulesFor(fields) });
+  const { errors: clientErrors, summary, summaryRef, formProps } = useFormValidation({ rules: rulesFor(fields) });
   const { onSubmit, onBlur } = formProps;
   const row = useRef<HTMLDivElement>(null);
   const required = fields.filter((f) => f.required).length;
@@ -196,7 +196,7 @@ function CaseFieldsForm({
   return (
     <form
       key={attempt}
-      ref={formRef}
+      ref={formProps.ref}
       onSubmit={onSubmit}
       onBlur={onBlur}
       noValidate

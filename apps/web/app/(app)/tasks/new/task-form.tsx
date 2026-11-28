@@ -95,7 +95,7 @@ export function TaskForm({
   useUnsavedChangesGuard(dirty);
   const operatorIds = new Set(operators.map((o) => o.id));
   const row = useRef<HTMLDivElement>(null);
-  const { errors: clientErrors, summary, summaryRef, formRef, formProps } = useFormValidation({
+  const { errors: clientErrors, summary, summaryRef, formProps } = useFormValidation({
     rules: {
       title: (s) => (s.trim().length >= TITLE_MIN ? null : `Enter a title of ${TITLE_MIN} to ${TITLE_MAX} characters.`),
       ...(reinv ? { instructions: (s: string) => (s.trim().length >= REQUEST_MIN ? null : `Describe what is needed (at least ${REQUEST_MIN} characters).`) } : {}),
@@ -118,7 +118,7 @@ export function TaskForm({
 
   return (
     <form
-      ref={formRef}
+      ref={formProps.ref}
       onSubmit={formProps.onSubmit}
       onBlur={formProps.onBlur}
       noValidate
