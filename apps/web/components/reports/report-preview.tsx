@@ -3,23 +3,32 @@
 import { useEffect, useState } from "react";
 import { useFileCache } from "@/components/file-cache/provider";
 import { Button, buttonClass, InlineAlert } from "@/components/ui";
-import { previewFileName, progressText, splitWarnings, userMessage, type Progress } from "@/lib/report-build/ui";
+import { previewFileName, userMessage, type Progress } from "@/lib/report-build/ui";
+import { sectionSearch } from "@/lib/report-workspace";
+import { BuildProgressView, BuildWarnings } from "./build-progress";
+import { useMediaQuery } from "./ux-local";
 
 type State =
   | { status: "loading"; progress: Progress }
   | { status: "ready"; url: string; size: number; warnings: string[] }
   | { status: "error"; message: string };
 
+type SectionRef = { key: string; title: string; fields: { key: string }[] };
+
 /**
  * The report PDF as Generate would write it now, built in this browser (7.7, D51) from prepare_report_preview (any
  * case status; nothing is stored or recorded), the 384 px / 1600 px photo copies from the file cache and the writers
- * in the worker. Shown from a blob: URL in an iframe without `sandbox` (Chrome refuses its PDF viewer in a sandboxed
- * frame; the PDF is our own output, made from bytes, and pdfmake fetches nothing). The URL is revoked on unmount.
+ * in the worker. Progress shows the real stages (values → images x/y → PDF). Shown from a blob: URL in an iframe
+ * without `sandbox` (Chrome refuses its PDF viewer in a sandboxed frame; the PDF is our own output, made from bytes,
+ * and pdfmake fetches nothing). Phones get "Download PDF" first (inline PDF viewers are poor there); the frame is
+ * offered on request. The URL is revoked on unmount.
  */
-export function ReportPreview({ caseId, caseRef }: { caseId: string; caseRef: string }) {
+export function ReportPreview({ caseId, caseRef, workspaceHref, sections }: { caseId: string; caseRef: string; workspaceHref: string; sections: SectionRef[] }) {
   const files = useFileCache();
   const [run, setRun] = useState(0);
   const [state, setState] = useState<State>({ status: "loading", progress: { phase: "preparing" } });
+  const phone = useMediaQuery("(max-width: 767.98px)", false);
+  const [inlineOnPhone, setInlineOnPhone] = useState(false);
 
   useEffect(() => {
     if (!files) return;
@@ -55,10 +64,10 @@ export function ReportPreview({ caseId, caseRef }: { caseId: string; caseRef: st
 
   if (state.status === "loading") {
     return (
-      <div role="status" aria-live="polite" className="flex h-[60vh] items-center justify-center rounded border border-border bg-surface text-sm text-text-muted">
-        <span>
-          <span className="font-medium text-text">{progressText(state.progress)}</span> Building the PDF in this browser.
-        </span>
+      <div className="flex min-h-[40vh] items-center justify-center rounded border border-border bg-surface p-4 sm:p-8">
+        <div className="w-full max-w-lg animate-fade-in">
+          <BuildProgressView progress={state.progress} mode="preview" note="Built in this browser from the current values; nothing is saved." />
+        </div>
       </div>
     );
   }
@@ -72,45 +81,34 @@ export function ReportPreview({ caseId, caseRef }: { caseId: string; caseRef: st
       </InlineAlert>
     );
   }
-  const { masking, other } = splitWarnings(state.warnings);
+  const mb = (state.size / (1024 * 1024)).toFixed(1);
+  const download = (
+    <a href={state.url} download={previewFileName(caseRef)} className={buttonClass(phone ? "primary" : "secondary", phone ? "w-full" : "")}>
+      Download PDF ({mb} MB)
+    </a>
+  );
   return (
-    <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-text-muted">
-          This is a draft of the current values ({(state.size / (1024 * 1024)).toFixed(1)} MB). Nothing has been saved; use Generate report to make a version.
-        </p>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={again}>
+    <div className="space-y-3 animate-fade-in">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-text-muted">A draft of the current values. Nothing has been saved; generate the report on its page to make a version.</p>
+        <div className={`flex gap-2 ${phone ? "w-full flex-col" : ""}`}>
+          {download}
+          <Button variant="secondary" onClick={again} className={phone ? "w-full" : ""}>
             Refresh
           </Button>
-          <a href={state.url} download={previewFileName(caseRef)} className={buttonClass("secondary")}>
-            Download PDF
-          </a>
         </div>
       </div>
-      {masking.length > 0 && (
-        <div className="mb-3">
-          <InlineAlert tone="warning" title="Aadhaar numbers that were not masked">
-            <ul className="list-disc pl-5">
-              {masking.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </InlineAlert>
+      <BuildWarnings warnings={state.warnings} sections={sections} sectionHref={(k) => `${workspaceHref}${sectionSearch("", k)}`} />
+      {phone && !inlineOnPhone ? (
+        <div className="rounded border border-dashed border-border-input bg-surface px-4 py-6 text-center text-sm text-text-muted">
+          <p>PDFs read better in your phone&apos;s PDF viewer: use Download PDF above.</p>
+          <button type="button" className="mt-2 min-h-11 text-primary underline hover:no-underline" onClick={() => setInlineOnPhone(true)}>
+            Show it here anyway
+          </button>
         </div>
+      ) : (
+        <iframe title={`Preview of the report for ${caseRef}`} src={state.url} className="h-[80vh] w-full rounded border border-border bg-white" />
       )}
-      {other.length > 0 && (
-        <div className="mb-3">
-          <InlineAlert tone="warning" title="Check before generating">
-            <ul className="list-disc pl-5">
-              {other.map((w, i) => (
-                <li key={i}>{w}</li>
-              ))}
-            </ul>
-          </InlineAlert>
-        </div>
-      )}
-      <iframe title={`Preview of the report for ${caseRef}`} src={state.url} className="h-[80vh] w-full rounded border border-border bg-white" />
-    </>
+    </div>
   );
 }

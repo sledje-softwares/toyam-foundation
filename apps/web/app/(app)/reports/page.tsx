@@ -209,6 +209,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
                 filtered={filtered}
                 title="No reports yet"
                 description="Cases appear here as soon as intake creates them; their report starts pre-filled from the insurer's email."
+                action={{ label: "Go to cases", href: "/cases" }}
               />
             }
           />

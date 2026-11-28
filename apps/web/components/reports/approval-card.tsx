@@ -1,53 +1,181 @@
-import { formatDateTime } from "@/lib/format";
-import { APPROVAL_DECISIONS, type ApprovalModel, type VersionRow } from "@/lib/reports";
-import { FORMAT_LABEL, isReportFormat, reportFileHref } from "@/lib/report-generate-core";
-import { Badge, InlineAlert } from "@/components/ui";
-import { ApproveReportButton, DecideApproval, RequestApprovalButton } from "./approval-actions";
+"use client";
 
-type VoidAction = (fd: FormData) => Promise<void>;
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { formatDateTime } from "@/lib/format";
+import { APPROVAL_DECISIONS, type ApprovalModel, type MessageResult, type VersionRow } from "@/lib/reports";
+import { generatedToast, type PrimaryAction, type ReadinessItem } from "@/lib/report-workspace";
+import { FORMAT_LABEL, isReportFormat, reportFileHref } from "@/lib/report-generate-core";
+import { Badge, buttonClass, InlineAlert } from "@/components/ui";
+import { ApproveReportButton, DecideApproval, RequestApprovalButton } from "./approval-actions";
+import { BuildProgressView, BuildWarnings } from "./build-progress";
+import { useGenerate } from "./generate-report";
+import { gotoSection } from "./goto";
+import { notify } from "./ux-local";
+
+type MessageAction = (fd: FormData) => Promise<MessageResult>;
+type SectionRef = { key: string; title: string; fields: { key: string }[] };
 
 const STATE_TEXT: Record<ApprovalModel["state"], string> = {
   not_required: "This template does not require approval; the report can be sent once it is generated.",
-  no_version: "No version generated yet. Approval is required by this template.",
-  not_requested: "The latest version has not been approved yet.",
+  no_version: "No version generated yet.",
+  not_requested: "The latest version has not been sent for approval yet.",
   pending: "The latest version is waiting for an orchestrator.",
   approved: "The latest version is approved and can be sent.",
   changes_requested: "Changes were requested on the latest version.",
 };
 
-/** Versions (7.7 output) and approval (8.1) of the case's report. */
+const PRIMARY_ID = "report-primary";
+
+function focusPrimary() {
+  const el = document.getElementById(PRIMARY_ID);
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.focus({ preventScroll: true });
+}
+
+function Readiness({ items }: { items: ReadinessItem[] }) {
+  return (
+    <ul aria-label="Ready for approval?" className="space-y-1.5 text-sm">
+      {items.map((i) => (
+        <li key={i.id} className="flex items-start gap-2">
+          <span
+            aria-hidden="true"
+            className={`mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${i.ok ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}
+          >
+            {i.ok ? "✓" : "!"}
+          </span>
+          <span className="min-w-0">
+            <span className={i.ok ? "text-text" : "font-medium text-text"}>{i.label}</span>
+            <span className="sr-only">{i.ok ? " (done)" : " (to do)"}</span>
+            {i.detail && <span className="block text-xs text-text-muted">{i.detail}</span>}
+            {i.sectionKey && (
+              <button type="button" className="text-xs font-medium text-primary underline hover:no-underline" onClick={() => gotoSection(i.sectionKey!, { missing: true })}>
+                Go to the first empty field
+              </button>
+            )}
+            {i.href && (
+              <Link href={i.href} className="text-xs font-medium text-primary underline hover:no-underline">
+                See the field tasks
+              </Link>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Versions (7.7 output) and approval (8.1): readiness, the one next step, the version history. */
 export function ApprovalCard({
   caseId,
   caseRef,
   model,
+  primary,
+  readiness,
   versions,
   outputFormats,
+  editable,
+  sections,
   actions,
 }: {
   caseId: string;
   caseRef: string;
   model: ApprovalModel;
+  primary: PrimaryAction;
+  readiness: ReadinessItem[];
   versions: VersionRow[];
   outputFormats: string[];
-  actions: {
-    requestApproval: VoidAction;
-    approveOwnReport: VoidAction;
-    decideApproval: VoidAction;
-  };
+  /** The values can be edited (and so a version generated) by this user now. */
+  editable: boolean;
+  sections: SectionRef[];
+  actions: { requestApproval: MessageAction; approveOwnReport: MessageAction; decideApproval: MessageAction };
 }) {
   const latest = versions.find((v) => v.id === model.latest?.id) ?? null;
   const detail = latest?.approvalDetail ?? null;
+  const [justGenerated, setJustGenerated] = useState<number | null>(null);
+  const [showVersions, setShowVersions] = useState(false);
+  const gen = useGenerate(caseId, caseRef, (version) => {
+    setJustGenerated(version);
+    setShowVersions(true);
+  });
+
+  // When the refreshed page shows the new version, say so and offer the next step (toast + focus).
+  const arrived = justGenerated !== null && latest?.version === justGenerated;
+  const announced = useRef<number | null>(null);
+  useEffect(() => {
+    if (!arrived || announced.current === justGenerated) return;
+    announced.current = justGenerated;
+    const t = generatedToast(justGenerated!, primary.kind);
+    notify(t.action ? `${t.message} · Next: ${t.action}` : `${t.message}.`, "success", t.action ? { label: t.action, onClick: focusPrimary } : undefined);
+    if (t.action) requestAnimationFrame(focusPrimary);
+  }, [arrived, justGenerated, primary.kind]);
+
+  const showReadiness = editable || model.state === "not_requested" || model.state === "no_version" || model.state === "changes_requested";
+  const genButton = (variant: "primary" | "secondary", label?: string) => (
+    <button
+      type="button"
+      id={variant === "primary" ? PRIMARY_ID : undefined}
+      onClick={() => void gen.generate()}
+      disabled={gen.button.disabled}
+      aria-busy={gen.busy}
+      className={buttonClass(variant)}
+    >
+      {gen.busy || gen.ui.status === "error" ? gen.button.label : (label ?? gen.button.label)}
+    </button>
+  );
+
+  let main: React.ReactNode = null;
+  switch (primary.kind) {
+    case "generate":
+      main = genButton("primary", primary.label);
+      break;
+    case "request":
+      main = latest && <RequestApprovalButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.requestApproval} />;
+      break;
+    case "approve_own":
+      main = latest && <ApproveReportButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.approveOwnReport} />;
+      break;
+    case "decide":
+      main = latest?.approval && <DecideApproval id={PRIMARY_ID} approvalId={latest.approval.id} caseRef={caseRef} version={latest.version} action={actions.decideApproval} />;
+      break;
+    case "waiting":
+      main = (
+        <span className="inline-flex h-9 items-center gap-2 rounded-full bg-warning-soft px-4 text-sm font-medium text-warning">
+          <span aria-hidden="true" className="size-2 animate-pulse rounded-full bg-warning motion-reduce:animate-none" />
+          Waiting for approval
+        </span>
+      );
+      break;
+    case "send":
+      main = (
+        <a id={PRIMARY_ID} href="#send" className={buttonClass("primary")}>
+          Send to insurer ↓
+        </a>
+      );
+      break;
+    case "blocked":
+      main = (
+        <button type="button" disabled aria-describedby="primary-why" className={buttonClass("primary")}>
+          {primary.label}
+        </button>
+      );
+      break;
+  }
+  // Regenerating stays possible while the values are editable, next to whatever the main step is.
+  const secondaryGenerate = editable && primary.kind !== "generate" ? genButton("secondary", "Generate new version") : null;
+
   return (
-    <section aria-labelledby="approval-h" className="mb-6 rounded border border-border bg-surface p-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
+    <section id="approval" aria-labelledby="approval-h" className="mb-6 scroll-mt-20 rounded border border-border bg-surface">
+      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
+        <div className="min-w-0 flex-1 space-y-1">
           <h2 id="approval-h" className="flex flex-wrap items-center gap-2 text-base font-semibold">
             Report versions and approval
             {latest && <Badge>v{latest.version}</Badge>}
             {latest?.approval && <Badge tone={APPROVAL_DECISIONS[latest.approval.decision].tone}>{APPROVAL_DECISIONS[latest.approval.decision].label}</Badge>}
           </h2>
           <p className="text-sm text-text-muted">
-            {STATE_TEXT[model.state]} Formats allowed: {outputFormats.map((f) => f.toUpperCase()).join(", ")}.
+            {STATE_TEXT[model.state]} Formats: {outputFormats.map((f) => f.toUpperCase()).join(", ")}.
           </p>
           {detail && (
             <p className="text-sm text-text-muted">
@@ -55,90 +183,95 @@ export function ApprovalCard({
               {detail.requester && <> by {detail.requester}</>}
               {detail.decided_at && (
                 <>
-                  {" "}· decided {formatDateTime(detail.decided_at)}
+                  {" "}
+                  · decided {formatDateTime(detail.decided_at)}
                   {detail.decider && <> by {detail.decider}</>}
                 </>
               )}
             </p>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {model.canDecide && latest?.approval && (
-            <DecideApproval approvalId={latest.approval.id} caseRef={caseRef} version={latest.version} action={actions.decideApproval} />
-          )}
-          {model.canRequest && latest && model.oneStep && (
-            <ApproveReportButton caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.approveOwnReport} />
-          )}
-          {model.canRequest && latest && !model.oneStep && (
-            <RequestApprovalButton caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.requestApproval} />
-          )}
-          {!model.canRequest && model.requestBlocked && (
-            <span className="flex flex-wrap items-center gap-2">
-              <button type="button" disabled className="inline-flex h-9 items-center rounded border border-border-input px-4 text-sm font-medium opacity-60" aria-describedby="request-why">
-                {model.oneStep ? "Approve report" : "Request approval"}
-              </button>
-              <span id="request-why" className="max-w-64 text-xs text-text-muted">
-                {model.requestBlocked}
-              </span>
-            </span>
+        <div className="flex w-full flex-col gap-1 sm:w-auto sm:items-end">
+          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+            {secondaryGenerate}
+            {main}
+          </div>
+          {primary.hint && (
+            <p id="primary-why" className="max-w-80 text-xs text-text-muted sm:text-right">
+              {primary.hint}
+            </p>
           )}
         </div>
       </div>
 
+      {(gen.busy || gen.ui.status === "error" || (gen.ui.status === "done" && arrived)) && (
+        <div className="space-y-2 border-t border-border px-4 py-3">
+          {gen.ui.status === "running" && <BuildProgressView progress={gen.ui.progress} mode="generate" note="Built in this browser: keep this page open." />}
+          {gen.ui.status === "done" && (
+            <p className="text-sm font-medium text-success" role="status">
+              ✓ Version {gen.ui.version} generated.
+              {primary.kind === "request" || primary.kind === "approve_own" ? (
+                <>
+                  {" "}
+                  Next:{" "}
+                  <button type="button" className="underline hover:no-underline" onClick={focusPrimary}>
+                    {primary.label}
+                  </button>
+                </>
+              ) : null}
+            </p>
+          )}
+          {gen.ui.status === "error" && <InlineAlert tone="danger" title="Not generated">{gen.ui.message}</InlineAlert>}
+          {(gen.ui.status === "done" || gen.ui.status === "error") && gen.ui.warnings.length > 0 && (
+            <BuildWarnings warnings={gen.ui.warnings} sections={sections} onSection={(k) => gotoSection(k)} />
+          )}
+        </div>
+      )}
+
+      {showReadiness && (
+        <div className="border-t border-border px-4 py-3">
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">Ready for approval?</h3>
+          <Readiness items={readiness} />
+        </div>
+      )}
+
       {detail?.comments && (
-        <div className="mt-3">
+        <div className="border-t border-border px-4 py-3">
           <InlineAlert tone={latest?.approval?.decision === "changes_requested" ? "warning" : "info"} title="Orchestrator's comment">
             <span className="whitespace-pre-wrap">{detail.comments}</span>
           </InlineAlert>
         </div>
       )}
 
-      <details className="mt-3">
-        <summary className="min-h-8 cursor-pointer text-sm font-medium">Versions ({versions.length})</summary>
+      <details open={showVersions} onToggle={(e) => setShowVersions((e.target as HTMLDetailsElement).open)} className="border-t border-border px-4 py-2">
+        <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-9">Versions ({versions.length})</summary>
         {versions.length === 0 ? (
-          <p className="mt-2 text-sm text-text-muted">No version yet. Use Generate report above to make the first one.</p>
+          <p className="py-2 text-sm text-text-muted">No version yet. Generate the report to make the first one.</p>
         ) : (
-          <div className="mt-2 overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <caption className="sr-only">Report versions</caption>
-              <thead className="bg-slate-100 text-left text-xs uppercase tracking-wide text-text-muted">
-                <tr>
-                  <th scope="col" className="px-3 py-2 font-medium">Version</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Created</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Origin</th>
-                  <th scope="col" className="px-3 py-2 font-medium">By</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Notes</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Files</th>
-                  <th scope="col" className="px-3 py-2 font-medium">Approval</th>
-                </tr>
-              </thead>
-              <tbody>
-                {versions.map((v) => (
-                  <tr key={v.id} className="border-t border-border">
-                    <td className="px-3 py-2 tabular-nums">v{v.version}</td>
-                    <td className="px-3 py-2">{formatDateTime(v.created_at)}</td>
-                    <td className="px-3 py-2">{v.origin === "generated" ? "Generated" : "Uploaded"}</td>
-                    <td className="px-3 py-2">{v.creator ?? "—"}</td>
-                    <td className="max-w-64 px-3 py-2 whitespace-pre-wrap break-words">{v.notes ?? "—"}</td>
-                    <td className="px-3 py-2">
-                      <span className="flex gap-3">
-                        {v.files.length
-                          ? v.files.filter((f) => isReportFormat(f.format)).map((f) => (
-                              <a key={f.format} href={reportFileHref(v.id, f.format)} className="min-h-8 text-sm text-primary underline hover:no-underline">
-                                {isReportFormat(f.format) ? FORMAT_LABEL[f.format] : f.format}
-                              </a>
-                            ))
-                          : "—"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2">
-                      {v.approval ? <Badge tone={APPROVAL_DECISIONS[v.approval.decision].tone}>{APPROVAL_DECISIONS[v.approval.decision].label}</Badge> : <span className="text-text-muted">Not requested</span>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-border pb-2">
+            {versions.map((v) => (
+              <li key={v.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 py-2 text-sm ${v.version === justGenerated ? "animate-slide-up" : ""}`}>
+                <span className="w-10 font-semibold tabular-nums">v{v.version}</span>
+                <span className="min-w-0 flex-1 text-text-muted">
+                  {formatDateTime(v.created_at)} · {v.origin === "generated" ? "Generated" : "Uploaded"}
+                  {v.creator && <> by {v.creator}</>}
+                  {v.notes && <span className="block whitespace-pre-wrap break-words text-text">{v.notes}</span>}
+                </span>
+                <span className="flex gap-3">
+                  {v.files.filter((f) => isReportFormat(f.format)).map((f) => (
+                    <a key={f.format} href={reportFileHref(v.id, f.format)} className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-8">
+                      {isReportFormat(f.format) ? FORMAT_LABEL[f.format] : f.format}
+                    </a>
+                  ))}
+                </span>
+                {v.approval ? (
+                  <Badge tone={APPROVAL_DECISIONS[v.approval.decision].tone}>{APPROVAL_DECISIONS[v.approval.decision].label}</Badge>
+                ) : (
+                  <span className="text-xs text-text-muted">Not sent for approval</span>
+                )}
+              </li>
+            ))}
+          </ul>
         )}
       </details>
     </section>

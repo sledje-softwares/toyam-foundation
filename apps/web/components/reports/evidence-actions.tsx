@@ -61,6 +61,20 @@ export function RelevanceButton({
           fd.set("relevance", notRelevant ? "relevant" : "not_relevant");
           const r = await action(fd);
           if (r.error) toast(r.error, "error");
+          else
+            toast({
+              kind: "info",
+              message: notRelevant ? "Marked relevant." : "Marked not relevant: moved to the folded list.",
+              undo: {
+                onUndo: () => {
+                  const back = new FormData();
+                  back.set("evidence_id", evidenceId);
+                  back.set("case_ref", caseRef);
+                  back.set("relevance", notRelevant ? "not_relevant" : "relevant");
+                  void action(back).then((u) => u.error && toast(u.error, "error"));
+                },
+              },
+            });
         })
       }
     >

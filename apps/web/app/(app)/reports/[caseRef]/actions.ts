@@ -1,11 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { getFileLinks, linkErrorMessage, linkKey } from "@/lib/evidence-view";
-import { setFlash } from "@/lib/flash-server";
 import { createClient } from "@/lib/supabase/server";
 import {
   approvalModel,
@@ -20,6 +18,7 @@ import {
   REQUESTER_ROLES,
   type ActionResult,
   type LinkResult,
+  type MessageResult,
   type SectionState,
 } from "@/lib/reports";
 import { mapDbError } from "@/lib/validation/db-errors";
@@ -184,24 +183,20 @@ type RequestData = z.infer<typeof RequestInput>;
 
 /**
  * The approval model for the version the form names, with the same rules the page shows (report_approvals_guard
- * checks owner, status and required fields again, G5). Redirects with a flash when the request is not allowed.
+ * checks owner, status and required fields again, G5). Returns why the request is not allowed, or null.
  */
 async function checkRequest(
   supabase: Awaited<ReturnType<typeof createClient>>,
   me: { id: string; role: Parameters<typeof approvalModel>[0]["role"] },
   data: RequestData,
   oneStep: boolean,
-): Promise<void> {
-  const back = workspacePath(data.case_ref);
+): Promise<string | null> {
   const [c, versions, progress] = await Promise.all([
     supabase.from("cases").select("status, office_owner_id, case_templates(requires_approval)").eq("id", data.case_id).maybeSingle(),
     supabase.from("reports").select("id, version, report_approvals(id, decision, requested_by, requested_at)").eq("case_id", data.case_id),
     supabase.from("v_report_progress").select("required_total, required_filled").eq("case_id", data.case_id),
   ]);
-  if (!c.data || versions.error || progress.error) {
-    await setFlash(RELOAD, "error");
-    redirect(back);
-  }
+  if (!c.data || versions.error || progress.error) return RELOAD;
   const model = approvalModel({
     role: me.role,
     ownsCase: c.data.office_owner_id === me.id,
@@ -212,31 +207,30 @@ async function checkRequest(
   });
   if (!model.canRequest || model.oneStep !== oneStep || model.latest?.id !== data.report_id) {
     const fallback = oneStep ? "This version cannot be approved. Reload the page." : "Approval cannot be requested for this version. Reload the page.";
-    await setFlash(model.requestBlocked ?? fallback, "error");
-    redirect(back);
+    return model.requestBlocked ?? fallback;
   }
+  return null;
 }
 
-/** insert report_approvals: report_approvals_guard moves the case to orchestrator_review and notifies orchestrators. */
-export async function requestApproval(fd: FormData): Promise<void> {
+const fail = (error: string): MessageResult => ({ error, message: null });
+const ok = (message: string): MessageResult => ({ error: null, message });
+
+/**
+ * insert report_approvals: report_approvals_guard moves the case to orchestrator_review and notifies orchestrators.
+ * Returns the outcome (the page refreshes in place through revalidatePath; no redirect).
+ */
+export async function requestApproval(fd: FormData): Promise<MessageResult> {
   const me = await requireRole(REQUESTER_ROLES);
   const parsed = RequestInput.safeParse({ case_id: fd.get("case_id"), report_id: fd.get("report_id"), case_ref: fd.get("case_ref") });
-  if (!parsed.success) {
-    await setFlash(RELOAD, "error");
-    redirect("/reports");
-  }
-  const back = workspacePath(parsed.data.case_ref);
+  if (!parsed.success) return fail(RELOAD);
   const supabase = await createClient();
-  await checkRequest(supabase, me, parsed.data, false);
+  const blocked = await checkRequest(supabase, me, parsed.data, false);
+  if (blocked) return fail(blocked);
 
   const { error } = await supabase.from("report_approvals").insert({ case_id: parsed.data.case_id, report_id: parsed.data.report_id });
-  if (error) {
-    await setFlash(error.code === "23505" ? "Approval was already requested for this version." : mapDbError(error).message, "error");
-    redirect(back);
-  }
+  if (error) return fail(error.code === "23505" ? "Approval was already requested for this version." : mapDbError(error).message);
   revalidateReports(parsed.data.case_ref);
-  await setFlash("Approval requested. The orchestrators have been notified.");
-  redirect(back);
+  return ok("Approval requested. The orchestrators have been notified; the values are locked until they decide.");
 }
 
 const ApproveOwnInput = RequestInput.extend({
@@ -248,7 +242,7 @@ const ApproveOwnInput = RequestInput.extend({
  * public.approve_own_report(p_report_id, p_comment): request + approval by the same person in one transaction,
  * under the report_approvals_guard rules; no orchestrator notification; the case owner is told if someone else.
  */
-export async function approveOwnReport(fd: FormData): Promise<void> {
+export async function approveOwnReport(fd: FormData): Promise<MessageResult> {
   const me = await requireRole(APPROVER_ROLES);
   const parsed = ApproveOwnInput.safeParse({
     case_id: fd.get("case_id"),
@@ -256,23 +250,15 @@ export async function approveOwnReport(fd: FormData): Promise<void> {
     case_ref: fd.get("case_ref"),
     comments: String(fd.get("comments") ?? ""),
   });
-  if (!parsed.success) {
-    const caseRef = CaseRef.safeParse(fd.get("case_ref"));
-    await setFlash(parsed.error.issues[0]?.path[0] === "comments" ? parsed.error.issues[0].message : RELOAD, "error");
-    redirect(caseRef.success ? workspacePath(caseRef.data) : "/reports");
-  }
-  const back = workspacePath(parsed.data.case_ref);
+  if (!parsed.success) return fail(parsed.error.issues[0]?.path[0] === "comments" ? parsed.error.issues[0].message : RELOAD);
   const supabase = await createClient();
-  await checkRequest(supabase, me, parsed.data, true);
+  const blocked = await checkRequest(supabase, me, parsed.data, true);
+  if (blocked) return fail(blocked);
 
   const { error } = await supabase.rpc("approve_own_report", { p_report_id: parsed.data.report_id, p_comment: parsed.data.comments || undefined });
-  if (error) {
-    await setFlash(mapDbError(error).message, "error");
-    redirect(back);
-  }
+  if (error) return fail(mapDbError(error).message);
   revalidateReports(parsed.data.case_ref);
-  await setFlash("Report approved. It can now be sent to the insurer.");
-  redirect(back);
+  return ok("Report approved. It can now be sent to the insurer.");
 }
 
 const DecideInput = z
@@ -283,12 +269,12 @@ const DecideInput = z
     comments: z.string().trim().max(2000, { message: "Keep the comment under 2000 characters." }),
   })
   .refine((v) => v.decision !== "changes_requested" || v.comments.length >= 3, {
-    message: "Say what needs to change.",
+    message: "Say what needs to change (at least 3 characters).",
     path: ["comments"],
   });
 
 /** update report_approvals.decision (orchestrator / admin; decided once; changes → office_review + requester notified). */
-export async function decideApproval(fd: FormData): Promise<void> {
+export async function decideApproval(fd: FormData): Promise<MessageResult> {
   await requireRole(APPROVER_ROLES);
   const parsed = DecideInput.safeParse({
     approval_id: fd.get("approval_id"),
@@ -296,12 +282,7 @@ export async function decideApproval(fd: FormData): Promise<void> {
     decision: fd.get("decision"),
     comments: String(fd.get("comments") ?? ""),
   });
-  const caseRef = CaseRef.safeParse(fd.get("case_ref"));
-  const back = caseRef.success ? workspacePath(caseRef.data) : "/reports";
-  if (!parsed.success) {
-    await setFlash(parsed.error.issues[0]?.path[0] === "comments" ? parsed.error.issues[0].message : RELOAD, "error");
-    redirect(back);
-  }
+  if (!parsed.success) return fail(parsed.error.issues[0]?.path[0] === "comments" ? parsed.error.issues[0].message : RELOAD);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("report_approvals")
@@ -309,13 +290,9 @@ export async function decideApproval(fd: FormData): Promise<void> {
     .eq("id", parsed.data.approval_id)
     .eq("decision", "pending")
     .select("id");
-  if (error || data?.length !== 1) {
-    await setFlash(error ? mapDbError(error).message : "This approval was already decided. Reload to see the decision.", "error");
-    redirect(back);
-  }
+  if (error || data?.length !== 1) return fail(error ? mapDbError(error).message : "This approval was already decided. Reload to see the decision.");
   revalidateReports(parsed.data.case_ref);
-  await setFlash(parsed.data.decision === "approved" ? "Report approved." : "Changes requested. The office has been notified.");
-  redirect(back);
+  return ok(parsed.data.decision === "approved" ? "Report approved. It can now be sent to the insurer." : "Changes requested. The office has been notified and the values are unlocked.");
 }
 
 // ---------------------------------------------------------------------
