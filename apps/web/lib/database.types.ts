@@ -953,14 +953,14 @@ isOneToOne: false
                   ]
                 },"evidence_labels": {
                   Row: {
-                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"]
+                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"]
+                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null
                   }
                   Update: {
-                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"]
+                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null
                   }
                   Relationships: [
                     {

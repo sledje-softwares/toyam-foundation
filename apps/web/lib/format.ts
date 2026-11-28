@@ -65,6 +65,14 @@ export function formatDateTime(v: DateInput): string {
   return `${p.day} ${p.month} ${p.year}, ${p.hour}:${p.minute}`;
 }
 
+/** "12/11/2026 14:05" in IST (24 h). */
+export function formatDmyHm(v: DateInput): string {
+  const d = toDate(v);
+  if (!d) return EMPTY;
+  const p = istParts(d);
+  return `${formatDmy(d)} ${p.hour}:${p.minute}`;
+}
+
 function istDayKey(d: Date): number {
   const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" })
     .format(d)

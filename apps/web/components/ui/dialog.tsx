@@ -20,6 +20,9 @@ export function ModalDialog({
   closeOnBackdrop = true,
   initialFocus,
   center = false,
+  bare = false,
+  onKeyDown,
+  className = "",
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,7 +31,16 @@ export function ModalDialog({
   children?: React.ReactNode;
   /** Buttons row, right-aligned (stacked full width on phones). */
   footer?: React.ReactNode;
-  size?: "sm" | "md" | "lg";
+  /** xl: wide viewer-sized box (evidence viewer). */
+  size?: "sm" | "md" | "lg" | "xl";
+  /**
+   * The children draw the whole box (own header, no padding); the title stays as the dialog's accessible name in a
+   * visually hidden heading. description / footer are ignored.
+   */
+  bare?: boolean;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
+  /** Extra classes on the <dialog> (e.g. a height for a bare layout). */
+  className?: string;
   closeOnBackdrop?: boolean;
   /** CSS selector inside the dialog to focus on open (default: the browser's choice / autoFocus). */
   initialFocus?: string;
@@ -52,13 +64,14 @@ export function ModalDialog({
     }
   }, [open, initialFocus]);
 
-  const width = size === "sm" ? "sm:max-w-sm" : size === "lg" ? "sm:max-w-2xl" : "sm:max-w-md";
+  const width = size === "sm" ? "sm:max-w-sm" : size === "lg" ? "sm:max-w-2xl" : size === "xl" ? "sm:max-w-6xl" : "sm:max-w-md";
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      aria-describedby={description ? descId : undefined}
+      aria-describedby={description && !bare ? descId : undefined}
       data-dialog={center ? "center" : undefined}
+      onKeyDown={onKeyDown}
       onClose={() => {
         onClose();
         const el = returnTo.current;
@@ -68,20 +81,29 @@ export function ModalDialog({
         // A click on the ::backdrop targets the dialog itself.
         if (closeOnBackdrop && e.target === e.currentTarget) e.currentTarget.close();
       }}
-      className={`m-auto w-full max-w-[calc(100%-2rem)] rounded-lg border border-border bg-surface p-0 text-text shadow-xl ${width}`}
+      className={`m-auto w-full max-w-[calc(100%-2rem)] rounded-lg border border-border bg-surface p-0 text-text shadow-xl ${width} ${className}`.trim()}
     >
-      <div className="p-5 sm:p-6">
-        <h2 id={titleId} className="text-lg font-semibold sm:text-xl">
-          {title}
-        </h2>
-        {description && (
-          <div id={descId} className="mt-2 text-sm text-text-muted">
-            {description}
-          </div>
-        )}
-        {children && <div className="mt-3">{children}</div>}
-        {footer && <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{footer}</div>}
-      </div>
+      {bare ? (
+        <>
+          <h2 id={titleId} className="sr-only">
+            {title}
+          </h2>
+          {children}
+        </>
+      ) : (
+        <div className="p-5 sm:p-6">
+          <h2 id={titleId} className="text-lg font-semibold sm:text-xl">
+            {title}
+          </h2>
+          {description && (
+            <div id={descId} className="mt-2 text-sm text-text-muted">
+              {description}
+            </div>
+          )}
+          {children && <div className="mt-3">{children}</div>}
+          {footer && <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">{footer}</div>}
+        </div>
+      )}
     </dialog>
   );
 }

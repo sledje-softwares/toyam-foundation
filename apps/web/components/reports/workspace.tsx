@@ -17,7 +17,8 @@ type Actions = {
   saveSection: (prev: SectionState, fd: FormData) => Promise<SectionState>;
   setRelevance: (fd: FormData) => Promise<ActionResult>;
   correctLabels: (fd: FormData) => Promise<ActionResult>;
-  evidenceLink: (id: string) => Promise<LinkResult>;
+  /** Kept for callers; files open through the same-origin /files/... redirect now. */
+  evidenceLink?: (id: string) => Promise<LinkResult>;
 };
 
 const btn =
@@ -193,7 +194,7 @@ export function ReportWorkspace({
       caseRef={caseRef}
       editable={filesEditable}
       labelOptions={labelOptions}
-      actions={{ setRelevance: actions.setRelevance, correctLabels: actions.correctLabels, evidenceLink: actions.evidenceLink }}
+      actions={{ setRelevance: actions.setRelevance, correctLabels: actions.correctLabels }}
     />
   );
 
