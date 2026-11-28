@@ -19,6 +19,8 @@ import {
   workload,
 } from "@/lib/dashboard";
 import { Badge, PageHeader, STATUS_MAPS } from "@/components/ui";
+import { NextActions } from "@/components/dashboard/next-actions";
+import { groupNextActions, totalActions } from "@/lib/next-actions";
 import { Empty, Section, SectionError, StatTile, WorkloadList } from "@/components/dashboard/blocks";
 
 export const metadata = { title: "Dashboard" };
@@ -47,8 +49,10 @@ export default async function DashboardPage() {
     insurers,
     history,
     escalations,
+    actionTasks,
+    actionApprovals,
   ] = await Promise.all([
-    supabase.from("cases").select("id, insurer_id, due_at, office_owner_id").not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
+    supabase.from("cases").select("id, case_ref, insurer_claim_no, status, insurer_id, due_at, office_owner_id").not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
     supabase.from("intake_extractions").select("id", head).eq("status", "pending_review"),
     supabase.from("emails").select("id", head).in("status", ["failed", "retry_requested"]),
     supabase.from("report_approvals").select("id", head).eq("decision", "pending"),
@@ -68,6 +72,8 @@ export default async function DashboardPage() {
       .in("kind", [...ESCALATION_KINDS])
       .order("created_at", { ascending: false })
       .limit(8),
+    supabase.from("tasks").select("case_id, status").in("status", ["pending", "in_progress", "completed"]).limit(ROW_CAP),
+    supabase.from("report_approvals").select("case_id, decision, requested_at").limit(ROW_CAP),
   ]);
 
   const cases = openCases.data ?? [];
@@ -84,16 +90,29 @@ export default async function DashboardPage() {
   const partial =
     cases.length >= ROW_CAP || (openTasks.data?.length ?? 0) >= ROW_CAP || (history.data?.length ?? 0) >= ROW_CAP;
 
+  const actionsFailed = !!(openCases.error || actionTasks.error || actionApprovals.error);
+  const groups = actionsFailed
+    ? []
+    : groupNextActions({
+        me: me.id,
+        canApprove: me.role !== "office",
+        cases,
+        tasks: actionTasks.data ?? [],
+        approvals: actionApprovals.data ?? [],
+        now,
+      });
+
   return (
     <>
       <PageHeader title="Dashboard" />
+      <NextActions groups={groups} total={totalActions(groups)} failed={actionsFailed} />
       {partial && (
         <p role="status" className="mb-4 rounded border border-amber-300 bg-warning-soft px-3 py-2 text-sm text-warning">
           Some figures are partial: a read reached {ROW_CAP.toLocaleString("en-IN")} rows.
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
         <StatTile label={own ? "My open cases" : "Open cases"} count={openCases.error ? null : cases.length} href={casesLink()} />
         <StatTile
           label="Awaiting intake review"
@@ -158,7 +177,12 @@ export default async function DashboardPage() {
         {openCases.error ? (
           <SectionError what="Ageing" />
         ) : ageing.length === 0 ? (
-          <Empty>No open cases.</Empty>
+          <div className="text-sm text-text-muted">
+            No open cases.{" "}
+            <Link href="/cases/new" className="text-primary underline hover:no-underline">
+              Create a case
+            </Link>
+          </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
