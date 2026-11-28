@@ -10,7 +10,7 @@ export function CaseTabs({ tabs }: { tabs: CaseTab[] }) {
   const pathname = usePathname();
   const root = tabs[0]?.href;
   return (
-    <nav aria-label="Case sections" className="no-scrollbar -mx-4 mb-6 overflow-x-auto overflow-y-hidden border-b border-border px-4 sm:mx-0 sm:px-0">
+    <nav aria-label="Case sections" className="no-scrollbar -mx-4 mb-6 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-4 sm:mx-0 sm:px-0">
       <ul className="flex gap-1">
         {tabs.map((t) => {
           const active = t.href === root ? pathname === root : pathname === t.href || pathname.startsWith(t.href + "/");
@@ -20,12 +20,12 @@ export function CaseTabs({ tabs }: { tabs: CaseTab[] }) {
                 href={t.href}
                 aria-current={active ? "page" : undefined}
                 className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 px-3 text-sm focus-visible:outline-offset-[-2px] ${
-                  active ? "border-primary font-medium text-primary" : "border-transparent text-text-muted hover:text-text"
+                  active ? "border-blue-600 font-semibold text-blue-700" : "border-transparent font-medium text-text-muted hover:border-slate-300 hover:text-text"
                 }`}
               >
                 {t.label}
                 {t.count !== undefined && (
-                  <span className="rounded-full bg-slate-100 px-2 text-xs text-text-muted">{t.count > 999 ? "999+" : t.count}</span>
+                  <span className={`rounded-full px-2 text-xs tabular-nums ${active ? "bg-primary-soft text-blue-700" : "bg-slate-100 text-text-muted"}`}>{t.count > 999 ? "999+" : t.count}</span>
                 )}
               </Link>
             </li>

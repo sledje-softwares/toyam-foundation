@@ -38,12 +38,22 @@ const ROWS: Row[] = [
 ];
 
 const COLUMNS: Column<Row>[] = [
-  { key: "ref", header: "Case", sortable: true },
-  { key: "claim", header: "Claim no." },
-  { key: "insurer", header: "Insurer", sortable: true },
+  {
+    key: "ref",
+    header: "Case",
+    sortable: true,
+    cell: (r) => (
+      <span className="block">
+        <span className="block whitespace-nowrap">{r.ref}</span>
+        <span className="block text-xs font-normal text-text-muted">{r.claim}</span>
+      </span>
+    ),
+  },
+  { key: "insurer", header: "Insurer", cell: (r) => <span className="whitespace-nowrap">{r.insurer.startsWith("ICICI") ? "ICL" : "IGI"}<span className="text-text-muted"> · Motor</span></span> },
+  { key: "insured", header: "Insured", cell: (r) => (r.owner === "Rohit Jain" ? "Test Insured A" : "Test Insured B") },
   { key: "status", header: "Status", mobile: "badge", cell: (r) => <StatusBadge kind="case_status" value={r.status} /> },
   { key: "owner", header: "Owner" },
-  { key: "due", header: "Due", sortable: true, align: "right" },
+  { key: "due", header: "Due", sortable: true },
 ];
 
 export default async function UiPreview({ searchParams }: { searchParams: Promise<SearchParams> }) {

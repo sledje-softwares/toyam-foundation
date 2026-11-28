@@ -120,23 +120,29 @@ export default async function CaseEvidencePage({
                 { value: "email", label: "Insurer email" },
               ],
             },
-            { name: "flagged", label: "Flagged", allLabel: "Any", options: [{ value: "1", label: "Flagged only" }] },
+            { name: "flagged", label: "Flagged", allLabel: "Flagged: any", options: [{ value: "1", label: "Flagged only" }] },
             { name: "group", label: "Group", allLabel: "No grouping", options: [{ value: "label", label: "By label" }] },
           ]}
         />
       </Suspense>
       {items.length > 0 && (
-        <p className="-mt-2 mb-3 text-sm text-text-muted">
-          Sorted {newestFirst ? "newest" : "oldest"} first ·{" "}
-          <Link href={sortHref} className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-0">
-            Show {newestFirst ? "oldest" : "newest"} first
+        <p className="-mt-1 mb-3">
+          <Link
+            href={sortHref}
+            aria-label={`Sorted ${newestFirst ? "newest" : "oldest"} first. Show ${newestFirst ? "oldest" : "newest"} first`}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-surface px-3 text-[13px] font-medium text-slate-700 hover:border-slate-300"
+          >
+            {newestFirst ? "Newest first" : "Oldest first"}
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M5 3v10M2.5 10.5L5 13l2.5-2.5M11 13V3M8.5 5.5L11 3l2.5 2.5" />
+            </svg>
           </Link>
         </p>
       )}
       {error ? (
         <ErrorState what="The evidence list" />
       ) : items.length === 0 ? (
-        <EmptyState filtered={Boolean(source || flagged)} title="No files yet" description="Insurer attachments and files from the field app appear here." />
+        <EmptyState filtered={Boolean(source || flagged)} title="No files yet" />
       ) : (
         <>
           <h2 className="sr-only">Files of case {c.case_ref}</h2>

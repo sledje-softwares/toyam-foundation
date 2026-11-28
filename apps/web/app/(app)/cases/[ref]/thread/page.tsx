@@ -61,13 +61,13 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
       {error ? (
         <ErrorState what="The thread" />
       ) : messages.length === 0 ? (
-        <EmptyState title="No messages yet" description="System events, requests, field uploads and notes appear here. Write the first note below." />
+        <EmptyState title="No messages yet" />
       ) : (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted">
-            <span>{messages.length >= THREAD_LIMIT ? `Showing the latest ${THREAD_LIMIT} messages.` : `${messages.length} messages, oldest first.`}</span>
-            <a href="#composer" className="inline-flex min-h-11 items-center text-primary underline hover:no-underline lg:hidden">
-              Jump to latest ↓
+            <span>{messages.length >= THREAD_LIMIT ? `Latest ${THREAD_LIMIT}` : `${messages.length} ${messages.length === 1 ? "message" : "messages"}`}</span>
+            <a href="#composer" className="inline-flex min-h-11 items-center rounded-full px-3 font-medium text-primary hover:bg-primary-soft lg:hidden">
+              Latest ↓
             </a>
           </div>
           <ThreadView messages={messages} />

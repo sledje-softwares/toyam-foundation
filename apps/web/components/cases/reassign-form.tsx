@@ -43,7 +43,7 @@ export function ReassignForm({
     <form
       noValidate
       data-enter-nav
-      className="animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
+      className="animate-slide-up space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4"
       onKeyDown={(e) => {
         if (e.key === "Escape") setOpen(false);
       }}

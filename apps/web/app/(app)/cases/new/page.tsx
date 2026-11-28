@@ -49,9 +49,6 @@ export default async function NewCasePage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader title="New case" breadcrumbs={crumbs} />
-      <p className="mb-5 max-w-3xl text-sm text-text-muted">
-        For a case that did not arrive by email. Cases from insurer emails are created automatically or in Intake review.
-      </p>
       <NewCaseForm insurers={insurers} fields={fields} owners={owners} initial={initial} cancelHref="/cases" />
     </>
   );

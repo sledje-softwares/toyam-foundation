@@ -49,7 +49,7 @@ export default async function CaseLayout({ children, params }: { children: React
       value: (
         <>
           {formatDate(c.due_at)}
-          {c.insurers && <span className="text-text-muted"> (TAT {c.insurers.tat_days} d)</span>}
+          {c.insurers && <span className="font-normal text-text-muted"> · TAT {c.insurers.tat_days} d</span>}
         </>
       ),
     },
@@ -58,7 +58,7 @@ export default async function CaseLayout({ children, params }: { children: React
       value: c.owner ? (
         <>
           {c.owner.full_name}
-          {!c.owner.is_active && <span className="text-text-muted"> (inactive)</span>}
+          {!c.owner.is_active && <span className="font-normal text-text-muted"> (inactive)</span>}
         </>
       ) : (
         <span className="font-medium text-warning">Unassigned</span>
@@ -97,19 +97,21 @@ export default async function CaseLayout({ children, params }: { children: React
           ) : null
         }
       />
-      <StatusStepper status={c.status} latestDecision={flow.latestDecision} />
-      {/* Phones: the essentials on one line; the rest is on the Overview tab. */}
-      <p className="-mt-1 mb-4 text-sm text-text-muted sm:hidden">
-        {[c.insurers?.code, c.insurer_claim_no, c.owner?.full_name ?? "Unassigned"].filter(Boolean).join(" · ")}
-      </p>
-      <dl className="-mt-1 mb-5 hidden flex-wrap gap-x-6 gap-y-1 text-sm sm:flex">
-        {facts.map((f) => (
-          <div key={f.label} className="flex gap-1">
-            <dt className="text-text-muted">{f.label}:</dt>
-            <dd>{f.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="dash-card mb-5 p-4 sm:p-5 [&>nav]:mb-0">
+        {/* Phones: the essentials on one line; the rest is on the Overview tab. */}
+        <p className="mb-3 text-sm text-text-muted sm:hidden">
+          {[c.insurers?.code, c.insurer_claim_no, c.owner?.full_name ?? "Unassigned"].filter(Boolean).join(" · ")}
+        </p>
+        <dl className="mb-5 hidden grid-cols-3 gap-x-6 gap-y-3 sm:grid xl:grid-cols-6">
+          {facts.map((f) => (
+            <div key={f.label} className="min-w-0">
+              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">{f.label}</dt>
+              <dd className="mt-0.5 truncate text-sm font-medium">{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+        <StatusStepper status={c.status} latestDecision={flow.latestDecision} />
+      </div>
       <CaseTabs
         tabs={[
           { href: base, label: "Overview" },

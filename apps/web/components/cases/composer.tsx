@@ -140,7 +140,7 @@ export function Composer({ caseId, caseRef, action, maxLength }: { caseId: strin
               send();
             }
           }}
-          className="max-h-60 min-h-11 w-full flex-1 resize-y rounded border border-border-input bg-surface px-3 py-2 text-base text-text placeholder:text-text-muted aria-[invalid=true]:border-danger sm:text-sm"
+          className="max-h-60 min-h-11 w-full flex-1 resize-y rounded-xl border border-slate-300 bg-surface px-3 py-2 text-base text-text placeholder:text-text-muted aria-[invalid=true]:border-danger sm:text-sm"
         />
         <Button
           type="submit"
