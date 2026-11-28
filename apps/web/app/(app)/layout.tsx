@@ -10,6 +10,7 @@ import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
 import { SignOutForm } from "@/components/file-cache/sign-out-form";
 import { AppShell } from "@/components/app-shell";
+import { CommandPalette, CommandTrigger } from "@/components/command/command-palette";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const profile = await getCurrentProfile();
@@ -42,6 +43,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         }
         sidebar={
           <>
+            <div className="mb-3 px-1">
+              <CommandTrigger />
+            </div>
             <NavLinks items={items} badges={badges} />
             <div className="mt-6 border-t border-border px-3 pt-4 text-sm">
               <p className="font-medium">{profile.full_name}</p>
@@ -59,6 +63,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       >
         <FileCacheProvider userId={profile.id}>{children}</FileCacheProvider>
       </AppShell>
+      {/* Phones: the top bar has no room for search, so a floating button opens the palette. */}
+      <CommandTrigger compact className="fixed bottom-4 right-4 z-40 lg:hidden" />
+      <CommandPalette role={profile.role} />
       <Toaster />
     </UxProvider>
   );

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { ConfirmProvider } from "./confirm";
 import { EnterNavListener } from "./enter-nav";
+import { OPEN_PALETTE_EVENT } from "@/components/command/command-palette";
 import { ShortcutOverlay, useShortcut } from "./shortcuts";
 
 /** Focuses the page's search / filter box: [data-page-search], else the first visible input[type=search]. */
@@ -24,7 +25,10 @@ function GlobalShortcuts() {
   useShortcut("g c", () => router.push("/cases"), { ...go, description: "Cases" });
   useShortcut("g t", () => router.push("/tasks"), { ...go, description: "Tasks" });
   useShortcut("g r", () => router.push("/reports"), { ...go, description: "Reports" });
-  useShortcut("/", () => void focusPageSearch(), { scope: "This page", description: "Search / filter this list" });
+  // "/" focuses the page's search box; a page without one opens the command palette instead.
+  useShortcut("/", () => {
+    if (!focusPageSearch()) window.dispatchEvent(new Event(OPEN_PALETTE_EVENT));
+  }, { scope: "This page", description: "Search / filter this list (or open search)" });
   return null;
 }
 

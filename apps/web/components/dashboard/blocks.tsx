@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/ui";
+import { AnimatedNumber } from "./animated-number";
 
 /** Big number that links to the matching list. `count` null means the read failed. */
 export function StatTile({
@@ -20,12 +21,12 @@ export function StatTile({
   return (
     <Link
       href={href}
-      className={`block rounded border bg-surface p-4 hover:border-primary focus-visible:outline-2 focus-visible:outline-primary ${
+      className={`group block rounded border bg-surface p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-primary hover:shadow focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-4 ${
         alert ? "border-red-300" : "border-slate-200"
       }`}
     >
       <p className="text-sm text-text-muted">{label}</p>
-      <p className={`mt-1 text-3xl font-semibold ${alert ? "text-danger" : ""}`}>{count ?? "—"}</p>
+      <p className={`mt-1 text-3xl font-semibold ${alert ? "text-danger" : ""}`}>{count === null ? "—" : <AnimatedNumber value={count} />}</p>
       {count === null ? (
         <p className="mt-1 text-xs text-danger">Could not be loaded</p>
       ) : (
