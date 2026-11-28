@@ -1,5 +1,6 @@
 // Builds the outbox `NewItem`s for one press of Send (pure). The outbox adds the client_message_id.
 import type { CaptureSource, Gps, NewItem } from '../outbox/types';
+import { safeName } from '../lib/safeText';
 
 export type PreparedFile = NewItem['files'][number];
 
@@ -66,8 +67,8 @@ export function scanName(capturedAtIso: string, page: number): string {
 
 /** Original name for the office: the picker's name, or a readable one for camera shots. */
 export function originalName(source: CaptureSource, pickedName: string | null | undefined, capturedAtIso: string, ext: string): string | null {
-  const n = pickedName?.trim();
-  if (n) return n.slice(0, 200);
+  const n = pickedName ? safeName(pickedName, 200) : '';
+  if (n) return n;
   if (source !== 'camera') return null;
   const stamp = capturedAtIso.replace(/\.\d+Z$/, 'Z').replace(/[-:]/g, '').replace('T', '_');
   return `IMG_${stamp}.${ext}`;

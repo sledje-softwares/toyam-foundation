@@ -20,6 +20,7 @@ export async function middleware(request: NextRequest) {
   const { url, anonKey } = supabaseEnv();
 
   const supabase = createServerClient<Database>(url, anonKey, {
+    cookieOptions: { secure: process.env.NODE_ENV === "production" },
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll(list) {

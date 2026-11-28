@@ -9,6 +9,7 @@
     "userInterfaceStyle": "light",
     "platforms": ["android"],
     "android": {
+      "allowBackup": false,
       "package": "in.toyaminvestigation.field",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",

@@ -9,7 +9,7 @@
 // item. The service-role key is read from the platform env and never returned or logged; the
 // device secret is never logged.
 // Secrets: R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (presign only).
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleFieldDrain, type Reply } from '../_shared/field-drain/handler.ts';
 import { readR2Config } from '../_shared/r2/presign.ts';
 

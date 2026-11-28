@@ -23,11 +23,11 @@ export async function signIn(_prev: LoginState, formData: FormData): Promise<Log
     .maybeSingle();
 
   if (!profile || !profile.is_active) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" }); // local: keep the user's phone sessions (SEC-WEB-8)
     return { error: "This account is not active. Contact an administrator." };
   }
   if (!STAFF_ROLES.includes(profile.role)) {
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: "local" });
     return { error: "Field staff use the Android app. This web app is for office staff." };
   }
   // Back to the page the user asked for before signing in (form field from ?next=); unsafe values go to /dashboard.

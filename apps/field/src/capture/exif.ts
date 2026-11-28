@@ -2,6 +2,8 @@
 // time; camera captures use the device clock at the shutter. All times are device-side and untrusted
 // (the server only accepts them inside its own window, D43).
 
+import { safeClip, safeText } from '../lib/safeText';
+
 const EXIF_TIME = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/;
 const OFFSET = /^([+-])(\d{2}):?(\d{2})$/;
 const DAY_MS = 86_400_000;
@@ -68,7 +70,7 @@ export function cleanExif(exif: Record<string, unknown> | null | undefined): Rec
     if (n >= MAX_KEYS) break;
     if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
     else if (typeof v === 'boolean') out[k] = v;
-    else if (typeof v === 'string' && v.length <= MAX_STRING) out[k] = v;
+    else if (typeof v === 'string' && v.length <= MAX_STRING) out[safeClip(k, 64)] = safeText(v);
     else continue;
     n++;
   }

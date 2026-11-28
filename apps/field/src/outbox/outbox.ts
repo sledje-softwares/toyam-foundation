@@ -1,6 +1,7 @@
 // The outbox engine: queue → upload files → post the message, with the same client_message_id on
 // every retry (rule 6). Pure TypeScript with injected store / server / transport / clock.
 import { backoffDelay } from './backoff';
+import { safeClip } from '../lib/safeText';
 import { emptyBatch, allSentEvent, outboxTotals, type SendBatch } from './selectors';
 import { type PostMessage, type Server, ServerError, type Transport } from './server';
 import { assertTransition, tickRank } from './stateMachine';
@@ -844,9 +845,24 @@ export function toPostMessage(it: OutboxItem): PostMessage {
       gps_accuracy_m: f.gps?.accuracy_m ?? null,
       checklist_item_id: f.checklist_item_id,
       category_code: it.category_code,
-      ...(f.device_info ? { device_info: f.device_info } : {}),
+      ...(f.device_info ? { device_info: cleanDeviceInfo(f.device_info) } : {}),
       ...(f.exif ? { exif: f.exif } : {}),
       // device OCR goes separately through record_device_ocr (checked), never in p_items
     })),
   };
+}
+
+/** device_info goes into jsonb: primitives only, well-formed text, bounded (SEC-IN-10). */
+function cleanDeviceInfo(info: Record<string, unknown>): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {};
+  let n = 0;
+  for (const [k, v] of Object.entries(info)) {
+    if (n >= 40) break;
+    if (typeof v === 'string') out[safeClip(k, 64)] = safeClip(v, 256);
+    else if (typeof v === 'number' && Number.isFinite(v)) out[safeClip(k, 64)] = v;
+    else if (typeof v === 'boolean') out[safeClip(k, 64)] = v;
+    else continue;
+    n++;
+  }
+  return out;
 }

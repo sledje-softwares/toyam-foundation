@@ -10,7 +10,7 @@
 // Secrets: R2_ACCOUNT_ID, R2_BUCKET, R2_READ_ACCESS_KEY_ID / R2_READ_SECRET_ACCESS_KEY,
 // CF_ACCOUNT_ID, CF_BROWSER_RENDERING_TOKEN, optional CF_BROWSER_MIN_INTERVAL_S (default 10).
 // Tokens and signed URLs are never logged.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleReportGenerate, type Reply } from '../_shared/report-generate/handler.ts';
 import type { OcrRowLike } from '../_shared/report/aadhaar.ts';
 import {

@@ -22,9 +22,10 @@ export function meaningful(line: string): boolean {
   return alnum >= 3 && alnum / t.replace(/\s/g, '').length >= 0.6;
 }
 
+
 function clip(s: string, max: number): string {
-  if (s.length <= max) return s;
-  const cut = s.slice(0, max - 1);
+  if (s.length <= max) return safeText(s);
+  const cut = safeClip(s, max - 1);
   const sp = cut.lastIndexOf(' ');
   return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).trimEnd()}…`;
 }

@@ -46,6 +46,16 @@ export function createSharpResizer(): ImageResizer {
 }
 
 /** Group pdf.js text items into lines and blocks in top-left page coordinates (points at scale 1). */
+const MAX_PAGE_BLOCKS = 5000;
+const MAX_PAGE_CHARS = 200_000;
+const MAX_BLOCK_CHARS = 2000;
+
+/** No NUL / other C0 controls, no lone surrogates, bounded: evidence_ocr (jsonb / text) rejects the rest (SEC-IN-4). */
+function cleanPdfText(s: string): string {
+  const t = s.length > MAX_BLOCK_CHARS ? s.slice(0, MAX_BLOCK_CHARS) : s;
+  return t.toWellFormed().replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+}
+
 export function textItemsToPage(items: Array<{ str: string; transform: number[]; width: number; height: number; hasEOL?: boolean }>,
                                 pageHeight: number, pageNo: number): PdfPageText {
   const blocks: OcrBlock[] = [];
@@ -53,8 +63,10 @@ export function textItemsToPage(items: Array<{ str: string; transform: number[];
   let current: string[] = [];
   let line = 1;
   let lastY: number | null = null;
+  let chars = 0;
   for (const it of items) {
-    const str = it.str ?? '';
+    if (blocks.length >= MAX_PAGE_BLOCKS || chars >= MAX_PAGE_CHARS) break;
+    const str = cleanPdfText(it.str ?? '');
     const h = Math.abs(it.height || it.transform[3] || 0);
     const y = pageHeight - it.transform[5] - h;
     if (lastY !== null && Math.abs(y - lastY) > Math.max(h, 1) / 2 && current.length) {
@@ -64,6 +76,7 @@ export function textItemsToPage(items: Array<{ str: string; transform: number[];
     }
     lastY = y;
     if (str.trim() !== '') {
+      chars += str.length;
       blocks.push({ text: str.trim(), bbox: [round(it.transform[4]), round(y), round(it.width), round(h)], conf: 1, line });
       current.push(str.trim());
     }

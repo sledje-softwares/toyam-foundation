@@ -9,7 +9,7 @@
 // platform env and never returned or logged; temporary passwords are returned once and never logged.
 // Secrets: FIELD_SIGN_IN (mobile_password | mobile_otp | email_password; default mobile_password).
 // SUPABASE_URL / SUPABASE_ANON_KEY / SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleAdminUsers } from '../_shared/admin-users/handler.ts';
 import { parseFieldSignIn } from '../_shared/admin-users/logic.ts';
 

@@ -1,6 +1,6 @@
 // expo-sqlite Store (thin adapter, untested). One row per message, the item as JSON; survives restarts.
 import type { SQLiteDatabase } from 'expo-sqlite';
-import type { Store } from './store';
+import { parseRows, type Store } from './store';
 import type { OutboxItem } from './types';
 
 export async function openSqliteStore(open: () => Promise<SQLiteDatabase>): Promise<Store> {
@@ -24,7 +24,7 @@ export async function openSqliteStore(open: () => Promise<SQLiteDatabase>): Prom
   return {
     async load() {
       const rows = await db.getAllAsync<{ data: string }>('select data from outbox_items order by created_at');
-      return rows.map((r) => JSON.parse(r.data) as OutboxItem);
+      return parseRows(rows.map((r) => r.data), (why) => console.warn(`outbox: skipped a row (${why}); kept in the table`));
     },
     async put(i) {
       await put(i);

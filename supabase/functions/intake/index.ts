@@ -16,7 +16,7 @@
 // Idempotent: the same message can be posted any number of times.
 // Secrets: INTAKE_SECRET (shared with the Worker). SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY are provided by the platform.
 import PostalMime from 'npm:postal-mime@4.2.1';
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { mapLimit } from '../_shared/concurrency.ts';
 import { processEmail } from '../_shared/intake/index.ts';
 import { bytesOf, fromPostalMime, sha256Hex } from '../_shared/intake/mime.ts';

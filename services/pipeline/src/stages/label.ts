@@ -89,7 +89,9 @@ export function ocrExcerpt(rows: OcrRow[], max: number): string | null {
 // Operator comments on the file (D54) are never sent here: they are for the office and the report drafting step.
 function withOcr(instruction: string, rows: OcrRow[], max: number): string {
   const ex = ocrExcerpt(rows, max);
-  return ex ? `${instruction}\nText read from this file by OCR (excerpt, may contain errors):\n<ocr_text>\n${ex}\n</ocr_text>` : instruction;
+  // the text is data: a closing (or opening) tag inside it must not end or nest the block (SEC-IN-6)
+  const safe = ex?.replace(/<\s*(\/?)\s*ocr_text\b[^>]*>?/gi, '[$1ocr_text]');
+  return safe ? `${instruction}\nText read from this file by OCR (excerpt, may contain errors):\n<ocr_text>\n${safe}\n</ocr_text>` : instruction;
 }
 
 /**

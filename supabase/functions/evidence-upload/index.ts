@@ -7,7 +7,7 @@
 // Every check runs with the caller's own JWT (can_upload_evidence_at, evidence_upload_target); no
 // service-role key is used. The R2 secret signs URLs only and is never returned or logged.
 // Secrets: R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (as field-drain).
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleEvidenceUpload } from '../_shared/evidence-upload/handler.ts';
 import { readR2Config } from '../_shared/r2/presign.ts';
 

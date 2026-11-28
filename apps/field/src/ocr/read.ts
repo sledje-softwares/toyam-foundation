@@ -7,6 +7,7 @@
 import type { OutboxCopy, OutboxFile, OutboxOcr } from '../outbox/types';
 import { mergeReadings, type NativeOcrResult } from './blocks';
 import { describePhoto } from './describe';
+import { safeClip } from '../lib/safeText';
 
 /** Same limits as record_device_ocr (20261119600000). */
 export const OCR_MAX_TEXT = 20_000;
@@ -35,12 +36,12 @@ export async function readPhoto(engine: OcrEngine, f: OutboxFile, categoryName: 
   }
   try {
     const read = mergeReadings(raw);
-    const blocks = read.blocks.slice(0, OCR_MAX_BLOCKS).map((b) => ({ ...b, text: b.text.slice(0, OCR_MAX_BLOCK_TEXT) }));
+    const blocks = read.blocks.slice(0, OCR_MAX_BLOCKS).map((b) => ({ ...b, text: safeClip(b.text, OCR_MAX_BLOCK_TEXT) }));
     const description = describePhoto({ categoryName, lines: blocks.map((b) => b.text), coverage: read.coverage });
     return {
       engine_version: engine.version.slice(0, 100),
       lang: read.lang,
-      text: read.text.slice(0, OCR_MAX_TEXT),
+      text: safeClip(read.text, OCR_MAX_TEXT),
       blocks,
       mean_confidence: read.mean_confidence,
       description,

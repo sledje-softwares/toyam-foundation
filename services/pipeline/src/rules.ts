@@ -115,11 +115,15 @@ export function amounts(text: string): Array<[string, number]> {
   return out;
 }
 
+const MAX_RULE_LINE = 2000;
+
 /** A value written after a label: "Policy No: 3001/123456/00/000". */
 function labelled(text: string, label: RegExp, conf: number): Array<[string, number]> {
   const out: Array<[string, number]> = [];
-  const re = new RegExp(`${label.source}\\s*[:#.\\-]*\\s*([A-Z0-9][A-Z0-9\\/\\-]{4,34})`, 'gi');
-  for (const m of text.matchAll(re)) {
+  // linear time: one bounded separator class (no nested quantifiers), whitespace collapsed, line length capped
+  const re = new RegExp(`${label.source}[\\s:#.\\-]{0,40}([A-Z0-9][A-Z0-9\\/\\-]{4,34})`, 'gi');
+  const capped = text.replace(/\s+/g, ' ').slice(0, MAX_RULE_LINE);
+  for (const m of capped.matchAll(re)) {
     const v = m[m.length - 1].replace(/[\-\/]+$/, '').toUpperCase();
     if (/\d/.test(v) && v.replace(/\D/g, '').length >= 4) out.push([v, conf]);
   }
@@ -158,7 +162,7 @@ export function suggestForField(field: FieldSpec, blocks: OcrBlock[], max = 3): 
   if (!kind) return [];
   const best = new Map<string, Candidate>();
   const lineText = new Map<number, string>();
-  for (const b of blocks) lineText.set(b.line, `${lineText.get(b.line) ?? ''} ${b.text}`);
+  for (const b of blocks) lineText.set(b.line, `${lineText.get(b.line) ?? ''} ${b.text}`.slice(0, MAX_RULE_LINE * 2));
   const hint = HINTS[field.key] ?? labelWords(field.label);
   const needsContext = kind === 'date' || kind === 'amount';
   const singleDate = needsContext ? countDistinct(blocks, kind) === 1 : false;

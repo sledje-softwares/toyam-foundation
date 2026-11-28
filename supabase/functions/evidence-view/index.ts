@@ -9,7 +9,7 @@
 // decide); no service-role key is used. The R2 secret signs GET URLs only and is never returned or
 // logged. Secrets: R2_ACCOUNT_ID, R2_BUCKET and R2_READ_ACCESS_KEY_ID / R2_READ_SECRET_ACCESS_KEY
 // (or the shared R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY when that token can also read).
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleEvidenceView, type Reply } from '../_shared/evidence-view/handler.ts';
 import { createRateLimit, DEFAULT_LIMITS, publicStorageUrl, readViewR2Config } from '../_shared/evidence-view/logic.ts';
 

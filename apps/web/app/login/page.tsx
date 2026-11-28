@@ -22,7 +22,7 @@ export default async function LoginPage({
   if (error === "field" || profile) {
     // Signed in but not allowed here (field user): end the session.
     const supabase = await createClient();
-    await supabase.auth.signOut().catch(() => {});
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
     initialError = "Field staff use the Android app. This web app is for office staff.";
   }
 

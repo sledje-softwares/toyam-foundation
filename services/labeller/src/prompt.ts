@@ -197,9 +197,9 @@ export function parseLabelAnswer(text: string, allowedCodes: Set<string>, allowe
   // A missing or malformed flag is treated as "needs detail": a wasted OCR run is cheaper than a missed number.
   const needsDetail = typeof obj.needs_detail === 'boolean' ? obj.needs_detail : true;
   if (typeof obj.needs_detail !== 'boolean') problems.push('needs_detail missing');
-  const reason = typeof obj.detail_reason === 'string' && obj.detail_reason.trim() !== '' ? obj.detail_reason.trim().slice(0, 300) : null;
+  const reason = typeof obj.detail_reason === 'string' && obj.detail_reason.trim() !== '' ? safeSlice(obj.detail_reason.trim(), 300) : null;
   const description = typeof obj.description === 'string' && obj.description.trim() !== '' && obj.description.trim().toLowerCase() !== 'null'
-    ? obj.description.trim().slice(0, 1000) : null;
+    ? safeSlice(obj.description.trim(), 1000) : null;
   const transcript = cleanTranscript(obj.transcript);
 
   return {
@@ -214,10 +214,21 @@ export function parseLabelAnswer(text: string, allowedCodes: Set<string>, allowe
   };
 }
 
+/** Well-formed text without NUL, cut without splitting a surrogate pair. */
+export function safeSlice(s: string, max: number): string {
+  let t = s.toWellFormed().replace(/\u0000/g, '');
+  if (t.length > max) {
+    t = t.slice(0, max);
+    const last = t.charCodeAt(t.length - 1);
+    if (last >= 0xd800 && last <= 0xdbff) t = t.slice(0, -1);
+  }
+  return t.trim();
+}
+
 /** Trimmed transcript, CRLF -> LF, at most MAX_TRANSCRIPT characters (never a split surrogate pair); null when empty. */
 export function cleanTranscript(v: unknown): string | null {
   if (typeof v !== 'string') return null;
-  let t = v.replace(/\r\n?/g, '\n').trim();
+  let t = v.toWellFormed().replace(/\u0000/g, '').replace(/\r\n?/g, '\n').trim();
   if (t === '' || t.toLowerCase() === 'null') return null;
   if (t.length > MAX_TRANSCRIPT) {
     t = t.slice(0, MAX_TRANSCRIPT);

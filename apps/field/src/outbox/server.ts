@@ -163,7 +163,9 @@ export function classifyPgError(e: PgErrorLike): ServerError {
   const msg = e.message ?? code;
   if (code === '42501' && e.hint === 'upload_window_closed') return new ServerError('window_closed', 'upload_window_closed', msg);
   if (code === 'PGRST301' || code === 'PGRST302' || e.status === 401) return new ServerError('auth', code || 'unauthorized', msg);
-  if (code === '42501' || code === '22023' || code === '23505' || code === '23503' || code === '22P02') {
+  if (code === '42501' || code === '22023' || code === '23505' || code === '23503' || code === '22P02' ||
+    code === '54000' || code === '23514' || code.startsWith('22')) {
+    // class 22 = data exception (NUL, bad surrogate, bad timestamp, too long): permanent for this payload
     return new ServerError('rejected', code, msg);
   }
   return new ServerError('transient', code || 'unknown', msg);

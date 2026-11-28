@@ -96,9 +96,10 @@ are not already in the browser cache.
 
 The function itself has **no CORS**: call it server-side only (server actions / route handlers, with
 the user's session). The **links** it returns may be fetched by the browser: R2 has a bucket CORS
-rule allowing `GET` / `HEAD` from `https://toyam-web.sledjesoftwares.workers.dev` and
-`http://localhost:3000` (file `config/r2-cors.json`, applied to bucket `toyam-evidence`; add a new web
-origin there and re-apply). Supabase Storage signed URLs answer `Access-Control-Allow-Origin: *`.
+rule allowing `GET` / `HEAD` from `https://toyam-web.sledjesoftwares.workers.dev`
+(file `config/r2-cors.json`, applied to bucket `toyam-evidence`; add a new web origin there and re-apply).
+`http://localhost:3000` is only in `config/r2-cors.dev.json`, for a dev bucket (SEC-CFG-9); do not apply it to
+the production bucket. The production bucket's live rule may still list localhost until `r2-cors.json` is re-applied. Supabase Storage signed URLs answer `Access-Control-Allow-Origin: *`.
 
 ## Errors `{ok:false, error:{code, message, field?}}`
 

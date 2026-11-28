@@ -14,7 +14,7 @@
 // Secrets: SMTP_USER, SMTP_PASSWORD (Gmail address + app password), SEND_MODE (test | live; absent = test),
 // SEND_TEST_TO (required in test mode, forbidden in live mode), SEND_SECRET (sweep), optional
 // SEND_FROM_NAME, SEND_SWEEP_BATCH (default 3).
-import { createClient } from 'npm:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { type Gateway, handleReportSend, type Mailer, type Reply } from '../_shared/report-send/handler.ts';
 import { readSendConfig } from '../_shared/report-send/logic.ts';
 

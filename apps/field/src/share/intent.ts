@@ -3,6 +3,7 @@
 // case. Shared files are treated exactly like gallery picks (D18: no mark, no block); only
 // capture_source = 'share' records the origin. Native side effects live in ./inbox.ts and app/share.tsx.
 import type { CaseRow } from '../lib/cases';
+import { safeName } from '../lib/safeText';
 import { checkFile, extFor, MB, mimeOf } from '../capture/limits';
 import type { Picked } from '../capture/prepare';
 
@@ -57,11 +58,25 @@ export function parseSharePayload(value: unknown): { files: SharedSource[]; text
     const f = raw as NativeSharedFile;
     const uri = f.contentUri || (f.filePath ? (f.filePath.startsWith('file://') ? f.filePath : `file://${f.filePath}`) : null);
     if (!uri) continue;
-    const name = typeof f.fileName === 'string' && f.fileName.trim() ? f.fileName.trim().slice(0, 200) : null;
+    const name = typeof f.fileName === 'string' && safeName(f.fileName, 200) ? safeName(f.fileName, 200) : null;
     files.push({ uri, name, mime: mimeOf(f.mimeType, name), size: num(f.fileSize), width: num(f.width), height: num(f.height) });
   }
   const text = typeof v.text === 'string' && v.text.trim() ? v.text : null;
   return { files, text };
+}
+
+/** file:// paths that must never be copied: this app's own data, other apps' data, procfs, devices (SEC-IN-8). */
+export function isForbiddenSharePath(uri: string): boolean {
+  if (!uri.toLowerCase().startsWith('file:')) return false;
+  let p = uri.replace(/^file:\/*/i, '/');
+  try { p = decodeURIComponent(p); } catch { return true; }
+  const parts: string[] = [];
+  for (const seg of p.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') parts.pop(); else parts.push(seg);
+  }
+  const n = '/' + parts.join('/').toLowerCase();
+  return /^\/(proc|dev|sys|data|system|vendor|etc)(\/|$)/.test(n) || /^\/(storage|mnt|sdcard)\/[^]*\/android\/data(\/|$)/.test(n) || /\/(databases|files\/sharedprefs|shared_prefs)\//.test(n);
 }
 
 /** Type and size checks before anything is copied (same caps as evidence-upload, capture/limits.ts). */
@@ -70,6 +85,10 @@ export function screenShared(files: readonly SharedSource[]): { accepted: Shared
   const rejected: Rejected[] = [];
   for (const f of files) {
     const name = f.name ?? 'A shared file';
+    if (isForbiddenSharePath(f.uri)) {
+      rejected.push({ name, message: 'This file cannot be shared to Toyam.' });
+      continue;
+    }
     if (accepted.length >= MAX_SHARED_FILES) {
       rejected.push({ name, message: TOO_MANY_MESSAGE });
       continue;

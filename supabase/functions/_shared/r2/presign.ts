@@ -117,16 +117,23 @@ export function readR2Config(get: (k: string) => string | undefined): R2Config |
 export const PUT_EXPIRES_SECONDS = 600;
 
 /**
- * Presigned PUT bound to the file's SHA-256: `x-amz-content-sha256` is a signed header (the canonical
- * payload hash is UNSIGNED-PAYLOAD, as R2 computes it for presigned URLs), so the client must send that
- * header and the store can reject a different body. With `contentLength`, `content-length` is signed too: the store refuses any other
- * size (the HTTP client sets that header from the file, so it is not returned in `headers`).
+ * Presigned PUT bound to the file's SHA-256, size and type. `x-amz-content-sha256`, `content-length`
+ * and `content-type` are signed headers (the canonical payload hash is UNSIGNED-PAYLOAD, as R2 computes
+ * it for presigned URLs): the store refuses another body, another size (SEC-EF-1) or another type
+ * (SEC-EF-3), so the stored object's Content-Type is the one the server checked against the allow-list.
+ * The client must send exactly the returned `headers` (the HTTP client sets `content-length` from the
+ * file, so it is not in `headers`).
  */
-export async function presignEvidencePut(cfg: R2Config, key: string, sha256: string, now: Date, contentLength?: number): Promise<{
+export async function presignEvidencePut(cfg: R2Config, key: string, sha256: string, now: Date, file: {
+  contentLength: number;
+  contentType: string;
+}): Promise<{
   url: string;
   headers: Record<string, string>;
   expires_in: number;
 }> {
+  if (!Number.isSafeInteger(file.contentLength) || file.contentLength <= 0) throw new Error('presignEvidencePut: contentLength must be a positive integer');
+  if (!/^[a-z0-9][a-z0-9.+-]*\/[a-z0-9][a-z0-9.+-]*$/.test(file.contentType)) throw new Error('presignEvidencePut: contentType must be a bare type/subtype');
   const url = await presignUrl({
     method: 'PUT',
     host: `${cfg.accountId}.r2.cloudflarestorage.com`,
@@ -137,14 +144,12 @@ export async function presignEvidencePut(cfg: R2Config, key: string, sha256: str
     secretAccessKey: cfg.secretAccessKey,
     date: now,
     expiresSeconds: PUT_EXPIRES_SECONDS,
-    headers: contentLength === undefined
-      ? { 'x-amz-content-sha256': sha256 }
-      : { 'content-length': String(contentLength), 'x-amz-content-sha256': sha256 },
+    headers: { 'content-length': String(file.contentLength), 'content-type': file.contentType, 'x-amz-content-sha256': sha256 },
     // R2 builds the canonical request of a presigned URL with UNSIGNED-PAYLOAD, whatever x-amz-content-sha256 says
     // (signing the hash here fails every PUT with SignatureDoesNotMatch, found in the 2026-11-18 E2E run). The hash
     // stays a signed header, so the client cannot change it, and the store compares the body with it.
   });
-  return { url, headers: { 'x-amz-content-sha256': sha256 }, expires_in: PUT_EXPIRES_SECONDS };
+  return { url, headers: { 'content-type': file.contentType, 'x-amz-content-sha256': sha256 }, expires_in: PUT_EXPIRES_SECONDS };
 }
 
 export const GET_EXPIRES_SECONDS = 300;

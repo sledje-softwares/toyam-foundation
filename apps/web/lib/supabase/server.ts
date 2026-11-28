@@ -7,6 +7,8 @@ export async function createClient() {
   const cookieStore = await cookies();
   const { url, anonKey } = supabaseEnv();
   return createServerClient<Database>(url, anonKey, {
+    // Not HttpOnly: the browser client reads the session (report build). Secure in production (SEC-WEB-4).
+    cookieOptions: { secure: process.env.NODE_ENV === "production" },
     cookies: {
       getAll: () => cookieStore.getAll(),
       setAll(list) {

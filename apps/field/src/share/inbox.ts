@@ -4,6 +4,7 @@
 // case (app/share.tsx) or removes them. Cleared on sign-out / drain wipe.
 import * as FS from 'expo-file-system/legacy';
 import { newUuid } from '../outbox/runtime';
+import { checkFile } from '../capture/limits';
 import { inboxName, mergeInbox, parseSharePayload, screenShared, TEXT_ONLY_MESSAGE, type InboxFile, type Rejected, type ShareInbox } from './intent';
 
 export const INBOX_DIR = `${FS.documentDirectory ?? ''}share-inbox/`;
@@ -56,7 +57,14 @@ export async function receiveShare(payload: unknown): Promise<ShareInbox | null>
     try {
       await FS.copyAsync({ from: f.uri, to });
       const info = await FS.getInfoAsync(to);
-      files.push({ local_path: to, name: f.name, mime: f.mime, size: info.exists ? info.size : f.size ?? 0, width: f.width, height: f.height });
+      const real = info.exists ? info.size : f.size ?? 0;
+      const check = checkFile(f.mime, real);
+      if (!check.ok) {
+        await FS.deleteAsync(to, { idempotent: true }).catch(() => {});
+        failed.push({ name: f.name ?? 'A shared file', message: check.message });
+        continue;
+      }
+      files.push({ local_path: to, name: f.name, mime: f.mime, size: real, width: f.width, height: f.height });
     } catch {
       failed.push({ name: f.name ?? 'A shared file', message: 'This file could not be read. Share it again, or add it from the gallery.' });
     }
