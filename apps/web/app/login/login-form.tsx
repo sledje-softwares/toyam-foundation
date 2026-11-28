@@ -1,16 +1,35 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { signIn, type LoginState } from "./actions";
+import { enterNavKeyDown } from "@/components/ui/enter-nav";
+import { PasswordInput } from "@/components/ui/password-input";
 
 export function LoginForm({ initialError, next }: { initialError: string | null; next: string }) {
-  const [state, action, pending] = useActionState<LoginState, FormData>(signIn, {
-    error: initialError,
-  });
+  const [email, setEmail] = useState("");
+  const [touched, setTouched] = useState({ email: false, password: false });
+  const [password, setPassword] = useState("");
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  // After a failed attempt: clear the password and put the cursor back in it. The email stays (controlled).
+  const [state, action, pending] = useActionState<LoginState, FormData>(
+    async (prev, fd) => {
+      const r = await signIn(prev, fd);
+      if (r.error) {
+        setPassword("");
+        passwordRef.current?.focus();
+      }
+      return r;
+    },
+    { error: initialError },
+  );
+
+  const emailInvalid = touched.email && !email.trim();
+  const passwordInvalid = touched.password && !password;
   const input =
-    "mt-1 block w-full rounded border border-slate-400 px-3 py-2 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-blue-700";
+    "mt-1 block h-11 w-full rounded border border-border-input bg-surface px-3 text-base text-text aria-[invalid=true]:border-danger sm:h-10 sm:text-sm";
   return (
-    <form action={action} className="mt-6 space-y-4">
+    <form action={action} data-enter-nav onKeyDown={enterNavKeyDown} className="mt-6 space-y-4" noValidate>
       {/* Page to return to; the action checks it again with safeNext. */}
       <input type="hidden" name="next" value={next} />
       {state.error && (
@@ -19,17 +38,58 @@ export function LoginForm({ initialError, next }: { initialError: string | null;
         </p>
       )}
       <div>
-        <label htmlFor="email" className="text-sm font-medium">Email</label>
-        <input id="email" name="email" type="email" autoComplete="username" required className={input} />
+        <label htmlFor="email" className="text-sm font-medium">
+          Email
+        </label>
+        <input
+          ref={emailRef}
+          id="email"
+          name="email"
+          type="email"
+          inputMode="email"
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          autoFocus
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          onBlur={() => setTouched((t) => ({ ...t, email: true }))}
+          aria-invalid={emailInvalid ? true : undefined}
+          aria-describedby={emailInvalid ? "email-err" : undefined}
+          required
+          className={input}
+        />
+        {emailInvalid && (
+          <p id="email-err" className="mt-1 text-sm text-danger">
+            Enter your email address.
+          </p>
+        )}
       </div>
       <div>
-        <label htmlFor="password" className="text-sm font-medium">Password</label>
-        <input id="password" name="password" type="password" autoComplete="current-password" required className={input} />
+        <label htmlFor="password" className="text-sm font-medium">
+          Password
+        </label>
+        <div className="mt-1">
+          <PasswordInput
+            ref={passwordRef}
+            id="password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            onBlur={() => setTouched((t) => ({ ...t, password: true }))}
+            aria-invalid={passwordInvalid ? true : undefined}
+            required
+          />
+        </div>
+        {passwordInvalid && <p className="mt-1 text-sm text-danger">Enter your password.</p>}
       </div>
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded bg-blue-800 px-4 py-2 font-medium text-white hover:bg-blue-900 disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+        aria-disabled={pending}
+        className="h-11 w-full rounded bg-primary px-4 font-medium text-white hover:bg-primary-hover disabled:opacity-60"
       >
         {pending ? "Signing in…" : "Sign in"}
       </button>

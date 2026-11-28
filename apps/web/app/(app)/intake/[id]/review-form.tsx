@@ -1,8 +1,8 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { FIELD_PREFIX, type ReviewFieldModel } from "@/lib/intake-review";
-import { Badge, ConfirmDialog, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import { Badge, ConfirmDialog, DateField, DateTimeField, ErrorSummary, FormField, InlineAlert, Select, StickyActions, SubmitButton, Textarea, TextInput, serverErrorSummary, useUnsavedChangesGuard } from "@/components/ui";
 import { confirmIntake, rejectIntake, type ConfirmState } from "./actions";
 
 const INITIAL: ConfirmState = { error: null, fieldErrors: {}, values: {} };
@@ -25,7 +25,7 @@ function Field({ f, value, error }: { f: ReviewFieldModel; value: string; error?
           </Badge>
         </p>
       )}
-      <FormField label={f.label} required={f.required} hint={hint} error={error}>
+      <FormField id={`ir-${f.key}`} label={f.label} required={f.required} hint={hint} error={error}>
         {(p) =>
           f.type === "long_text" ? (
             <Textarea {...p} name={name} defaultValue={value} rows={3} />
@@ -38,6 +38,10 @@ function Field({ f, value, error }: { f: ReviewFieldModel; value: string; error?
               options={(value && !f.options.includes(value) ? [value, ...f.options] : f.options).map((o) => ({ value: o, label: o }))}
               placeholder="—"
             />
+          ) : f.type === "date" ? (
+            <DateField {...p} name={name} defaultValue={value} />
+          ) : f.type === "datetime" ? (
+            <DateTimeField {...p} name={name} defaultValue={value} />
           ) : (
             <TextInput {...p} name={name} defaultValue={value} autoComplete="off" />
           )
@@ -61,14 +65,19 @@ export function ReviewForm({
 }) {
   const [state, action] = useActionState(confirmIntake, INITIAL);
   const submitted = Object.keys(state.values).length > 0;
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesGuard(dirty);
+  const row = useRef<HTMLDivElement>(null);
+  const summary = serverErrorSummary(state.fieldErrors, Object.fromEntries([claim, ...fields].map((f) => [f.key, { id: `ir-${f.key}`, label: f.label }])));
   // After a failed attempt the form shows what was typed, not the parser's values.
   const valueOf = (f: ReviewFieldModel) => (submitted ? (state.values[f.key] ?? "") : f.value);
 
   return (
-    <form action={action} className="space-y-4" noValidate>
+    <form action={action} data-enter-nav onChange={() => setDirty(true)} className="space-y-4" noValidate>
       <input type="hidden" name="extraction_id" value={extractionId} />
       <input type="hidden" name="template_id" value={templateId} />
       {state.error && <InlineAlert tone="danger" title="The case was not created">{state.error}</InlineAlert>}
+      <ErrorSummary errors={summary} />
 
       <Field f={claim} value={valueOf(claim)} error={state.fieldErrors[claim.key]} />
 
@@ -82,9 +91,12 @@ export function ReviewForm({
         );
       })}
 
-      <div className="flex justify-end border-t border-border pt-4">
+      <div ref={row} className="flex justify-end">
         <SubmitButton pendingLabel="Creating case…">Create case</SubmitButton>
       </div>
+      <StickyActions anchorRef={row} dirty={dirty}>
+        <SubmitButton pendingLabel="Creating case…">Create case</SubmitButton>
+      </StickyActions>
     </form>
   );
 }

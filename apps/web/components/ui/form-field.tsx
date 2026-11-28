@@ -18,15 +18,19 @@ export function FormField({
   required,
   hint,
   error,
+  id: idProp,
   children,
 }: {
+  /** Optional fixed control id (so an ErrorSummary can link to it before render). */
+  id?: string;
   label: string;
   required?: boolean;
   hint?: string;
   error?: string | null;
   children: (props: FieldControlProps) => React.ReactNode;
 }) {
-  const id = useId();
+  const autoId = useId();
+  const id = idProp ?? autoId;
   const hintId = `${id}-hint`;
   const errId = `${id}-err`;
   const describedBy = [hint ? hintId : null, error ? errId : null].filter(Boolean).join(" ") || undefined;

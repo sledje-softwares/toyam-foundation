@@ -39,9 +39,9 @@ import { saveChecklistAction, setInUseAction } from "./actions";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
 
 const SELECT =
-  "h-9 w-full rounded border border-border-input bg-surface px-2 text-sm text-text disabled:bg-slate-100 aria-[invalid=true]:border-danger";
+  "h-11 w-full rounded border border-border-input bg-surface px-2 text-base sm:h-9 sm:text-sm text-text disabled:bg-slate-100 aria-[invalid=true]:border-danger";
 const ICON_BTN =
-  "inline-flex size-8 items-center justify-center rounded border border-border-input bg-surface text-sm hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40";
+  "inline-flex size-11 items-center sm:size-8 justify-center rounded border border-border-input bg-surface text-sm hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40";
 const REQUIRED_TIP = "The field operator cannot complete the task until this item is captured or marked not available.";
 const CAMERA_TIP = "The field app will not allow picking from the gallery. Gallery uploads that slip through are flagged for review.";
 const FORM_ID = "checklist-form";
@@ -180,10 +180,10 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-6">
-          <section className="grid gap-4 rounded-lg border border-border bg-surface p-5 md:grid-cols-3">
+          <section className="grid gap-4 rounded-lg border border-border bg-surface p-4 sm:p-5 md:grid-cols-3">
             <FormField label="Name" required error={errors.fieldErrors.name}>
               {(p) => (
-                <TextInput {...p} value={state.name} maxLength={NAME_MAX} onChange={(e) => setState((s) => ({ ...s, name: e.target.value }))} />
+                <TextInput {...p} value={state.name} className="h-11 text-base sm:h-9 sm:text-sm" maxLength={NAME_MAX} onChange={(e) => setState((s) => ({ ...s, name: e.target.value }))} />
               )}
             </FormField>
             <FormField label="Claim type" required error={errors.fieldErrors.claim_type}>
@@ -202,7 +202,7 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
             </FormField>
           </section>
 
-          <section aria-labelledby="items-h" className="space-y-3 rounded-lg border border-border bg-surface p-5">
+          <section aria-labelledby="items-h" className="space-y-3 rounded-lg border border-border bg-surface p-4 sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 id="items-h" className="text-base font-semibold">
                 Items <span className="text-sm font-normal text-text-muted">({state.items.length} of at most {MAX_ITEMS})</span>
@@ -289,7 +289,7 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
     </form>
 
       {/* Outside the form: ConfirmDialog renders its own <form>. */}
-      <div className="sticky bottom-0 -mx-2 flex flex-wrap items-center gap-2 border-t border-border bg-surface px-4 py-3">
+      <div className="sticky bottom-0 z-10 -mx-2 flex flex-wrap items-center gap-2 border-t border-border bg-surface px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] [&_button]:min-h-11 [&_a]:min-h-11 sm:[&_a]:min-h-9 sm:[&_button]:min-h-9">
         <span className="mr-auto text-sm text-text-muted" aria-live="polite">
           {dirty ? (
             <>
@@ -378,7 +378,7 @@ function ItemRow({
         <span className="w-6 pt-2 text-right text-sm tabular-nums text-text-muted" aria-hidden="true">
           {n}
         </span>
-        <div className="min-w-48 flex-1">
+        <div className="min-w-0 basis-full flex-1 sm:min-w-48 sm:basis-auto">
           <TextInput
             data-field="description"
             aria-label={`Item ${n} description (required)`}
@@ -398,7 +398,7 @@ function ItemRow({
         <select
           data-field="type"
           aria-label={`Item ${n} type`}
-          className={`${SELECT} w-32`}
+          className={`${SELECT} sm:w-32`}
           value={item.required_evidence_type}
           onChange={(e) => onChange({ required_evidence_type: e.target.value as EvidenceType })}
         >
@@ -408,11 +408,11 @@ function ItemRow({
             </option>
           ))}
         </select>
-        <label className="inline-flex h-9 items-center gap-1 text-sm" title={REQUIRED_TIP}>
-          <input data-field="required" type="checkbox" className="size-4" checked={item.is_mandatory} onChange={(e) => onChange({ is_mandatory: e.target.checked })} />
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm sm:min-h-9" title={REQUIRED_TIP}>
+          <input data-field="required" type="checkbox" className="size-5 sm:size-4" checked={item.is_mandatory} onChange={(e) => onChange({ is_mandatory: e.target.checked })} />
           Required<span className="sr-only"> (item {n})</span>
         </label>
-        <label className={`inline-flex h-9 items-center gap-1 text-sm ${isNote ? "text-text-muted" : ""}`} title={CAMERA_TIP}>
+        <label className={`inline-flex min-h-11 items-center gap-2 text-sm sm:min-h-9 ${isNote ? "text-text-muted" : ""}`} title={CAMERA_TIP}>
           <input
             data-field="camera"
             type="checkbox"
@@ -442,7 +442,7 @@ function ItemRow({
         <select
           id={`cat-${item.key}`}
           data-field="category"
-          className={`${SELECT} w-72`}
+          className={`${SELECT} sm:w-72`}
           value={item.category_id}
           onChange={(e) => onChange({ category_id: e.target.value })}
         >

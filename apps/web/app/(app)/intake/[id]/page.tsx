@@ -153,6 +153,13 @@ export default async function IntakeReviewPage({
         </div>
       )}
 
+      {pending && (
+        <p className="mb-3 lg:hidden">
+          <a href="#fields-h" className="inline-flex min-h-11 items-center text-sm text-primary underline">
+            Skip to intake fields
+          </a>
+        </p>
+      )}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <section aria-labelledby="email-h" className="min-w-0 self-start rounded border border-border bg-surface p-4 sm:p-5">
           <h2 id="email-h" className="text-lg font-semibold">
@@ -232,7 +239,7 @@ export default async function IntakeReviewPage({
           {pending && <p className="mt-1 text-sm text-text-muted">{reason.hint}</p>}
 
           {pending && (
-            <form method="get" className="mt-4 flex flex-wrap items-end gap-3 border-b border-border pb-4">
+            <form method="get" className="mt-4 flex flex-wrap items-end gap-3 border-b border-border pb-4 [&_button]:min-h-11 [&_select]:h-11 [&_select]:text-base sm:[&_button]:min-h-9 sm:[&_select]:h-9 sm:[&_select]:text-sm">
               <div className="w-full sm:w-52">
                 <label htmlFor="pick-insurer" className="mb-1 block text-xs font-medium text-text-muted">
                   Insurer

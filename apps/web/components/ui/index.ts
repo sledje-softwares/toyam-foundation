@@ -20,6 +20,7 @@ export * from "./route-transition";
 export * from "./shortcuts";
 export * from "./skeleton";
 export * from "./sticky-actions";
+export * from "./password-input";
 export * from "./submit-button";
 export * from "./table-skeleton";
 export * from "./toaster";
