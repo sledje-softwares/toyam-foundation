@@ -47,4 +47,4 @@ supabase/              Migrations, pgTAP tests, seed, local config, edge functio
 ```
 
 Planned: `apps/field` (Expo field app), `services/pipeline` — see `docs/05-architecture.md`.
-Reviewed by Nishant
+Reviewed by Nishant v0.2
