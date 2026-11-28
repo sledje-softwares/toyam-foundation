@@ -21,12 +21,12 @@ export function StatTile({
   return (
     <Link
       href={href}
-      className={`group block rounded border bg-surface p-3 shadow-sm transition hover:-translate-y-0.5 hover:border-primary hover:shadow focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-4 ${
-        alert ? "border-red-300" : "border-slate-200"
+      className={`dash-card group block p-4 transition hover:-translate-y-0.5 hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-primary motion-reduce:transition-none motion-reduce:hover:translate-y-0 sm:p-5 ${
+        alert ? "!border-red-200" : ""
       }`}
     >
-      <p className="text-sm text-text-muted">{label}</p>
-      <p className={`mt-1 text-3xl font-semibold ${alert ? "text-danger" : ""}`}>{count === null ? "—" : <AnimatedNumber value={count} />}</p>
+      <p className="text-[13px] font-medium text-text-muted">{label}</p>
+      <p className={`mt-1 text-3xl font-semibold tracking-tight tabular-nums ${alert ? "text-danger" : ""}`}>{count === null ? "—" : <AnimatedNumber value={count} />}</p>
       {count === null ? (
         <p className="mt-1 text-xs text-danger">Could not be loaded</p>
       ) : (
@@ -48,7 +48,7 @@ export function Section({
   className?: string;
 }) {
   return (
-    <section className={`rounded border border-slate-200 bg-surface p-4 ${className}`}>
+    <section className={`dash-card p-5 ${className}`}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-semibold">{title}</h2>
         {note && <p className="text-xs text-text-muted">{note}</p>}
@@ -94,11 +94,11 @@ export function WorkloadList({
       </thead>
       <tbody>
         {rows.map((r) => (
-          <tr key={r.id ?? "none"} className="border-t border-slate-100">
+          <tr key={r.id ?? "none"} className="border-t border-slate-100 first:border-t-0">
             <td className="py-1.5 pr-2">{r.name}</td>
             <td className="py-1.5 text-right">
               {r.count > 0 ? (
-                <Link href={hrefFor(r.id)} className="text-primary underline hover:no-underline">
+                <Link href={hrefFor(r.id)} className="font-medium text-primary hover:underline">
                   {r.count}
                 </Link>
               ) : (

@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { requireRole, STAFF_ROLES } from "@/lib/auth";
+import { requireRole, STAFF_ROLES, type CurrentProfile } from "@/lib/auth";
+import { buildOfficeDashboard } from "@/lib/office-dashboard";
+import { OfficeDashboard } from "@/components/dashboard/office-dashboard";
 import { createClient } from "@/lib/supabase/server";
 import { formatRelativeDay } from "@/lib/format";
 import {
@@ -29,10 +31,42 @@ export const dynamic = "force-dynamic";
 
 const HISTORY_DAYS = 90;
 
+/** IST midnight on the 1st of the current month, as an ISO string. */
+function istMonthStart(now: Date): string {
+  const [y, m] = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" })
+    .format(now)
+    .split("-")
+    .map(Number);
+  return new Date(Date.UTC(y, m - 1, 1) - 5.5 * 3_600_000).toISOString();
+}
+
+/** Office employees: their own work only (RLS limits every read to the cases assigned to them, D44). */
+async function OfficeDashboardView({ me }: { me: CurrentProfile }) {
+  const supabase = await createClient();
+  const now = new Date();
+  const [cases, tasks, approvals, operators, submitted] = await Promise.all([
+    supabase.from("cases").select("id, case_ref, insurer_claim_no, status, due_at, office_owner_id").not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
+    supabase.from("tasks").select("case_id, assignee_id, status, due_at").in("status", ["pending", "in_progress", "completed"]).limit(ROW_CAP),
+    supabase.from("report_approvals").select("case_id, decision, requested_at").limit(ROW_CAP),
+    supabase.from("profiles").select("id, full_name").eq("role", "field"),
+    supabase.from("case_status_history").select("case_id", { count: "exact", head: true }).eq("to_status", "submitted").gte("changed_at", istMonthStart(now)),
+  ]);
+  const data = buildOfficeDashboard({
+    me: { id: me.id, full_name: me.full_name },
+    cases: cases.data ?? [],
+    tasks: tasks.data ?? [],
+    approvals: approvals.data ?? [],
+    operators: operators.data ?? [],
+    submittedThisMonth: submitted.count ?? 0,
+    now,
+  });
+  return <OfficeDashboard data={data} queueFailed={!!(cases.error || tasks.error || approvals.error)} />;
+}
+
 export default async function DashboardPage() {
   const me = await requireRole(STAFF_ROLES);
-  // D44: an office user's reads cover only the cases assigned to them, so the page shows their own figures.
-  const own = me.role === "office";
+  if (me.role === "office") return <OfficeDashboardView me={me} />;
+  // Orchestrators and admins (office users get OfficeDashboardView above).
   const supabase = await createClient();
   const now = new Date();
   const since = new Date(now.getTime() - HISTORY_DAYS * 86_400_000).toISOString();
@@ -80,12 +114,8 @@ export default async function DashboardPage() {
   const ageing = openCases.error ? [] : ageingByInsurer(cases, insurers.data ?? [], now);
   const totals = totalBuckets(ageing);
   const overdue = openCases.error ? null : overdueTotal(totals);
-  const officeRows = own
-    ? workload(cases.map((c) => c.office_owner_id), [{ id: me.id, full_name: me.full_name }])
-    : workload(cases.map((c) => c.office_owner_id), office.data ?? [], "Unassigned");
-  const allFieldRows = workload((openTasks.data ?? []).map((t) => t.assignee_id), field.data ?? []);
-  // Office: only operators working on one of their cases.
-  const fieldRows = own ? allFieldRows.filter((r) => r.count > 0) : allFieldRows;
+  const officeRows = workload(cases.map((c) => c.office_owner_id), office.data ?? [], "Unassigned");
+  const fieldRows = workload((openTasks.data ?? []).map((t) => t.assignee_id), field.data ?? []);
   const stages = stageTurnaround(history.data ?? []);
   const partial =
     cases.length >= ROW_CAP || (openTasks.data?.length ?? 0) >= ROW_CAP || (history.data?.length ?? 0) >= ROW_CAP;
@@ -95,7 +125,7 @@ export default async function DashboardPage() {
     ? []
     : groupNextActions({
         me: me.id,
-        canApprove: me.role !== "office",
+        canApprove: true,
         cases,
         tasks: actionTasks.data ?? [],
         approvals: actionApprovals.data ?? [],
@@ -113,7 +143,7 @@ export default async function DashboardPage() {
       )}
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
-        <StatTile label={own ? "My open cases" : "Open cases"} count={openCases.error ? null : cases.length} href={casesLink()} />
+        <StatTile label="Open cases" count={openCases.error ? null : cases.length} href={casesLink()} />
         <StatTile
           label="Awaiting intake review"
           count={intake.error ? null : (intake.count ?? 0)}
@@ -142,7 +172,7 @@ export default async function DashboardPage() {
       </div>
 
       <div className="mt-6 grid gap-4 lg:grid-cols-2">
-        <Section title={own ? "Workload: you" : "Workload: office staff"} note="Open cases">
+        <Section title="Workload: office staff" note="Open cases">
           {office.error || openCases.error ? (
             <SectionError what="Workload" />
           ) : officeRows.length === 0 ? (
@@ -151,18 +181,18 @@ export default async function DashboardPage() {
             <WorkloadList
               rows={officeRows}
               unit="Open cases"
-              hrefFor={(id) => (own ? casesLink() : casesLink({ owner: id ?? OWNER_NONE }))}
+              hrefFor={(id) => casesLink({ owner: id ?? OWNER_NONE })}
             />
           )}
         </Section>
         <Section
           title="Workload: field operators"
-          note={own ? "Open tasks on your cases (pending or in progress)" : "Open tasks (pending or in progress)"}
+          note="Open tasks (pending or in progress)"
         >
           {field.error || openTasks.error ? (
             <SectionError what="Workload" />
           ) : fieldRows.length === 0 ? (
-            <Empty>{own ? "No open field work on your cases." : "No field operators yet."}</Empty>
+            <Empty>No field operators yet.</Empty>
           ) : (
             <WorkloadList
               rows={fieldRows}

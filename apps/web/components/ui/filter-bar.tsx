@@ -83,7 +83,23 @@ export function FilterBar({
             <label htmlFor="filter-q" className="mb-1 block text-xs font-medium text-text-muted">
               {searchLabel ?? "Search"}
             </label>
-            <TextInput id="filter-q" type="search" data-page-search aria-keyshortcuts="/" value={q} onChange={(e) => onSearch(e.target.value)} autoComplete="off" />
+            <div className="relative">
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <circle cx="11" cy="11" r="7" />
+                <path d="m20 20-3.5-3.5" />
+              </svg>
+              <TextInput
+                id="filter-q"
+                type="search"
+                data-page-search
+                aria-keyshortcuts="/"
+                value={q}
+                onChange={(e) => onSearch(e.target.value)}
+                autoComplete="off"
+                placeholder="Search…"
+                className="rounded-full! pl-9"
+              />
+            </div>
           </div>
         )}
         {filters.length > 0 && (
@@ -92,7 +108,7 @@ export function FilterBar({
             aria-expanded={showFilters}
             aria-controls="filter-selects"
             onClick={() => setShowFilters((v) => !v)}
-            className="inline-flex h-9 items-center gap-2 rounded border border-border-input bg-surface px-3 text-sm font-medium sm:hidden"
+            className="inline-flex h-10 items-center gap-2 rounded-full border border-slate-200 bg-surface px-4 text-sm font-medium shadow-[0_1px_2px_rgb(15_23_42/0.05)] sm:hidden"
           >
             Filters
             {activeFilters > 0 && <span className="rounded-full bg-primary px-2 text-xs text-white">{activeFilters}</span>}
@@ -111,12 +127,20 @@ export function FilterBar({
                 onChange={(e) => go({ [f.name]: e.target.value || null })}
                 options={f.options}
                 placeholder={f.allLabel ?? "All"}
+                className="rounded-full! pl-4"
               />
             </div>
           ))}
         </div>
         {active && (
-          <button type="button" onClick={clear} className="min-h-9 px-2 text-sm text-primary underline hover:no-underline">
+          <button
+            type="button"
+            onClick={clear}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-primary transition-colors hover:bg-primary-soft"
+          >
+            <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
             Clear filters
           </button>
         )}

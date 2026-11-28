@@ -2,7 +2,80 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { NavBadge, NavItem } from "@/lib/nav";
+import { NAV_SECTIONS, type NavBadge, type NavIcon, type NavItem } from "@/lib/nav";
+
+/** 20 px outline icons (1.75 stroke), drawn inline so the nav needs no icon library. */
+const ICONS: Record<NavIcon, React.ReactNode> = {
+  dashboard: (
+    <>
+      <rect x="3.5" y="3.5" width="7" height="8" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="5" rx="1.5" />
+      <rect x="13.5" y="11.5" width="7" height="9" rx="1.5" />
+      <rect x="3.5" y="14.5" width="7" height="6" rx="1.5" />
+    </>
+  ),
+  cases: (
+    <>
+      <path d="M3.5 7.5a2 2 0 012-2h4l2 2h7a2 2 0 012 2v8a2 2 0 01-2 2h-13a2 2 0 01-2-2z" />
+    </>
+  ),
+  tasks: (
+    <>
+      <path d="M9 6h11M9 12h11M9 18h11" />
+      <path d="M3.5 6l1.2 1.2L6.8 5M3.5 12l1.2 1.2L6.8 11M3.5 18l1.2 1.2L6.8 17" />
+    </>
+  ),
+  reports: (
+    <>
+      <path d="M6.5 3.5h7l4 4v12a1 1 0 01-1 1h-10a1 1 0 01-1-1v-15a1 1 0 011-1z" />
+      <path d="M13.5 3.5v4h4M8.5 12.5h7M8.5 16h5" />
+    </>
+  ),
+  submissions: (
+    <>
+      <path d="M20.5 3.5l-8 17-3-7-7-3z" />
+      <path d="M20.5 3.5l-11 10" />
+    </>
+  ),
+  intake: (
+    <>
+      <path d="M3.5 13.5l2.6-7.2a1.5 1.5 0 011.4-.8h9a1.5 1.5 0 011.4.8l2.6 7.2v5a1.5 1.5 0 01-1.5 1.5h-14a1.5 1.5 0 01-1.5-1.5z" />
+      <path d="M3.5 13.5h4.5l1.5 2.5h5l1.5-2.5h4.5" />
+    </>
+  ),
+  failed: (
+    <>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="M4 7l8 6 8-6" />
+      <circle cx="18.5" cy="17.5" r="3.5" fill="currentColor" stroke="none" opacity="0.15" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 19.5c.6-3.3 3.2-5.5 6.5-5.5s5.9 2.2 6.5 5.5" />
+      <path d="M15.5 4.8a3.5 3.5 0 010 6.4M18 14.3c2 .8 3.3 2.7 3.6 5.2" />
+    </>
+  ),
+  insurers: (
+    <>
+      <path d="M12 3.5l7.5 3v5.5c0 4.4-3.1 7.6-7.5 8.5-4.4-.9-7.5-4.1-7.5-8.5V6.5z" />
+      <path d="M9 12l2.2 2.2L15.5 10" />
+    </>
+  ),
+  checklists: (
+    <>
+      <rect x="4.5" y="4.5" width="15" height="16" rx="2" />
+      <path d="M9 3.5h6v2.5H9zM8.5 11l1.5 1.5 3-3M8.5 16h7" />
+    </>
+  ),
+  audit: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M12 7.5V12l3 2" />
+    </>
+  ),
+};
 
 export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Partial<Record<NavBadge, number>> }) {
   const pathname = usePathname();
@@ -17,13 +90,27 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Pa
         <Link
           href={i.href}
           aria-current={active ? "page" : undefined}
-          className={`flex min-h-11 items-center justify-between rounded px-3 py-2 text-sm lg:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
-            active ? "bg-blue-50 font-medium text-blue-900" : "text-slate-700 hover:bg-slate-100"
+          className={`group flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors lg:min-h-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 ${
+            active ? "bg-primary-soft font-medium text-primary" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
           }`}
         >
-          {i.label}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            className={`h-5 w-5 shrink-0 ${active ? "text-primary" : "text-slate-400 group-hover:text-slate-600"}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            {ICONS[i.icon]}
+          </svg>
+          <span className="flex-1">{i.label}</span>
           {count !== undefined && count > 0 && (
-            <span className={`ml-2 rounded-full ${i.badgeTone === "danger" ? "bg-danger" : "bg-primary"} px-2 text-xs font-medium text-white`}>
+            <span
+              className={`min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 text-white ${i.badgeTone === "danger" ? "bg-danger" : "bg-primary"}`}
+            >
               {count > 99 ? "99+" : count}
               <span className="sr-only"> waiting</span>
             </span>
@@ -32,17 +119,18 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Pa
       </li>
     );
   };
-  const main = items.filter((i) => !i.group);
-  const admin = items.filter((i) => i.group === "Admin");
   return (
-    <nav aria-label="Main">
-      <ul className="space-y-1">{main.map(link)}</ul>
-      {admin.length > 0 && (
-        <>
-          <p className="mt-4 px-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Admin</p>
-          <ul className="mt-1 space-y-1">{admin.map(link)}</ul>
-        </>
-      )}
+    <nav aria-label="Main" className="space-y-5">
+      {NAV_SECTIONS.map((section) => {
+        const list = items.filter((i) => i.group === section);
+        if (list.length === 0) return null;
+        return (
+          <div key={section}>
+            <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">{section}</p>
+            <ul className="space-y-0.5">{list.map(link)}</ul>
+          </div>
+        );
+      })}
     </nav>
   );
 }

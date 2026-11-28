@@ -3,16 +3,16 @@ import type { Enums } from "@/lib/database.types";
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger";
 
 const TONES: Record<Tone, string> = {
-  neutral: "bg-slate-100 text-slate-700",
-  info: "bg-primary-soft text-blue-900",
-  success: "bg-success-soft text-success",
-  warning: "bg-warning-soft text-warning",
-  danger: "bg-danger-soft text-danger",
+  neutral: "bg-slate-100 text-slate-700 ring-slate-200",
+  info: "bg-primary-soft text-blue-900 ring-blue-200/70",
+  success: "bg-success-soft text-success ring-green-200/80",
+  warning: "bg-warning-soft text-warning ring-amber-200/80",
+  danger: "bg-danger-soft text-danger ring-red-200/80",
 };
 
 /** Colour never carries meaning alone: the label is always shown. */
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: React.ReactNode }) {
-  return <span className={`inline-block rounded px-2 py-0.5 text-xs font-medium ${TONES[tone]}`}>{children}</span>;
+  return <span className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${TONES[tone]}`}>{children}</span>;
 }
 
 type Entry = { label: string; tone: Tone };

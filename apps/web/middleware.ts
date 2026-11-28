@@ -35,7 +35,9 @@ export async function middleware(request: NextRequest) {
   const signedIn = Boolean(data?.claims);
 
   const isLogin = path === "/login" || path.startsWith("/login/");
-  if (!signedIn && !isLogin) {
+  // Design previews with sample data (app/dev-preview); only under `next dev`, and the pages 404 in production.
+  const isDevPreview = process.env.NODE_ENV === "development" && path.startsWith("/dev-preview/");
+  if (!signedIn && !isLogin && !isDevPreview) {
     // No `next` for "/" or "/dashboard", or for anything safeNext rejects.
     return NextResponse.redirect(new URL(loginPathFor(requested), request.url));
   }
