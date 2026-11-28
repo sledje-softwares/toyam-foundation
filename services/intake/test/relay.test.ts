@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { ImapClient, ImapError } from '../worker/imap.ts';
-import { pollOnce, type RelayEnv, type StateStore } from '../worker/relay.ts';
+import { isPermanentStatus, pollOnce, type RelayEnv, type StateStore } from '../worker/relay.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const raw = (name: string) => new Uint8Array(readFileSync(new URL(`./fixtures/${name}`, import.meta.url)));
@@ -219,5 +219,89 @@ describe('relay run', () => {
     const r = recorder();
     const res = await pollOnce({ ...env, BACKFILL_SINCE: '01-Nov-2026' }, fakeGmail({ uidValidity: 7, uidNext: 105, messages: [m1, m2] }).open, memoryStore(), r.post);
     assert.deepEqual(res.relayed, [101, 104]);
+  });
+});
+
+/** Scripted intake function: `answer(op, call#)` gives the status for each post (op = null for an ingest). */
+function scripted(answer: (op: string | null, n: number) => number | 'throw') {
+  const calls: { op: string | null; headers: Record<string, string> }[] = [];
+  const post = (async (url: string, init: RequestInit) => {
+    const op = new URL(url).searchParams.get('op');
+    calls.push({ op, headers: init.headers as Record<string, string> });
+    const a = answer(op, calls.length);
+    if (a === 'throw') throw new Error('connection reset');
+    return new Response('{}', { status: a });
+  }) as typeof fetch;
+  return { post, calls };
+}
+
+describe('relay: permanent vs transient failures (SEC-IN-2)', () => {
+  const mailbox = () => fakeGmail({ uidValidity: 7, uidNext: 105, messages: [m1, m2] });
+  const at100 = () => memoryStore({ [STATE]: JSON.stringify({ uidValidity: 7, lastUid: 100 }) });
+
+  it('classifies answers: bad request / too large are permanent; auth, routing, rate limit and 5xx are not', () => {
+    for (const s of [400, 413, 415, 422]) assert.equal(isPermanentStatus(s), true, String(s));
+    for (const s of [401, 403, 404, 408, 409, 429, 500, 502, 503, 504, 546]) assert.equal(isPermanentStatus(s), false, String(s));
+  });
+  it('every post says it comes from the IMAP path', async () => {
+    const r = recorder();
+    await pollOnce(env, mailbox().open, at100(), r.post);
+    assert.ok(r.calls.every((c) => c.headers['x-intake-via'] === 'imap'));
+  });
+  it('a permanent answer records the mail as failed (record-failure) and the poll moves past it', async () => {
+    const store = at100();
+    const f = scripted((op, n) => (op === null && n === 1 ? 413 : 200));
+    const res = await pollOnce(env, mailbox().open, store, f.post);
+    assert.deepEqual(res.setAside, [101]);
+    assert.deepEqual(res.relayed, [104]);
+    assert.equal(res.failedUid, null);
+    assert.deepEqual(f.calls.map((c) => c.op), [null, 'record-failure', null]);
+    assert.match(f.calls[1].headers['x-intake-error'], /status 413 after 1 run/);
+    assert.equal(f.calls[1].headers['x-gmail-msgid'], m1.msgid);
+    assert.deepEqual(JSON.parse(store.data.get(STATE)!), { uidValidity: 7, lastUid: 104 });
+  });
+  it('a transient error is retried in order on the next runs; after RELAY_MAX_ATTEMPTS runs it is set aside', async () => {
+    const store = at100();
+    const f = scripted((op) => (op === null ? 503 : 200));
+    const e = { ...env, RELAY_MAX_ATTEMPTS: '3' };
+    const r1 = await pollOnce(e, mailbox().open, store, f.post);
+    assert.equal(r1.failedUid, 101);
+    assert.deepEqual(JSON.parse(store.data.get(STATE)!), { uidValidity: 7, lastUid: 100, failUid: 101, failCount: 1 });
+    const r2 = await pollOnce(e, mailbox().open, store, f.post);
+    assert.equal(r2.failedUid, 101);
+    assert.equal(JSON.parse(store.data.get(STATE)!).failCount, 2);
+    assert.equal(f.calls.filter((c) => c.op === 'record-failure').length, 0, 'nothing set aside before the limit');
+    const ok = scripted((op, n) => (op === null && n === 1 ? 503 : 200));
+    const r3 = await pollOnce(e, mailbox().open, store, ok.post);
+    assert.deepEqual(r3.setAside, [101]);
+    assert.deepEqual(r3.relayed, [104]);
+    assert.deepEqual(JSON.parse(store.data.get(STATE)!), { uidValidity: 7, lastUid: 104 });
+  });
+  it('network errors count as transient', async () => {
+    const store = at100();
+    const res = await pollOnce(env, mailbox().open, store, scripted(() => 'throw').post);
+    assert.equal(res.failedUid, 101);
+    assert.equal(JSON.parse(store.data.get(STATE)!).lastUid, 100);
+  });
+  it('when recording the failure also fails (database down), the mail stays at the head of the queue', async () => {
+    const store = at100();
+    const f = scripted(() => 400);
+    const resDown = await pollOnce(env, mailbox().open, store, scripted((op) => (op === null ? 400 : 500)).post);
+    assert.equal(resDown.failedUid, 101);
+    assert.deepEqual(resDown.setAside, []);
+    assert.equal(JSON.parse(store.data.get(STATE)!).lastUid, 100);
+    // record-failure itself refused permanently: logged as skipped, the mailbox is not blocked
+    const resSkip = await pollOnce(env, mailbox().open, store, f.post);
+    assert.deepEqual(resSkip.skipped, [101, 104]);
+    assert.equal(JSON.parse(store.data.get(STATE)!).lastUid, 104);
+  });
+  it('a wrong secret (401) is never set aside, however often it repeats', async () => {
+    const store = memoryStore({ [STATE]: JSON.stringify({ uidValidity: 7, lastUid: 100, failUid: 101, failCount: 9 }) });
+    const f = scripted(() => 401);
+    const res = await pollOnce(env, mailbox().open, store, f.post);
+    // the count is past the limit, so record-failure is tried; it answers 401 too, which is not permanent
+    assert.equal(res.failedUid, 101);
+    assert.deepEqual(res.setAside, []);
+    assert.equal(JSON.parse(store.data.get(STATE)!).lastUid, 100);
   });
 });

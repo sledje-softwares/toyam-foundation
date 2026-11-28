@@ -96,7 +96,7 @@ export async function handleFieldDrain(
       if (isReply(r)) return r;
       if (typeof r.data !== 'string') return err(fail(500, 'internal', 'Something went wrong. Try again later.'));
       const key = evidenceKey(r.data, req.task_id, req.sha256, req.ext);
-      const put = await presignEvidencePut(r2, key, req.sha256, now());
+      const put = await presignEvidencePut(r2, key, req.sha256, now(), { contentLength: req.size, contentType: req.mime });
       return ok({ case_id: r.data, storage_path: key, method: 'PUT', ...put });
     }
     case 'post': {

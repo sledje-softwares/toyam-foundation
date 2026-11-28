@@ -14,6 +14,18 @@ export interface RetryEnv {
   APP_URL?: string;                    // optional web origin, e.g. https://app.example.in
 }
 
+/**
+ * A retry answer that means the intake function itself broke on this message (crash, CPU / memory
+ * limit 546, a permanent 4xx) rather than "database or network down". Such a retry is closed as
+ * failed (attempts + 1, D39 alert) instead of being claimed again every lease forever. 502/503/504,
+ * network errors and auth / routing answers stay transient: the lease expires and the next run retries.
+ */
+export function retryCrashed(status: number): boolean {
+  if (status === 0 || status === 502 || status === 503 || status === 504) return false;
+  if (status >= 500) return status !== 500;          // 500: the function could not reach the database (failRetry failed)
+  return status >= 400 && ![401, 403, 404, 405, 408, 409, 425, 429].includes(status);
+}
+
 export interface ClaimedRetry { id: string; raw_storage_path: string | null }
 
 export interface StuckRetry {
@@ -33,7 +45,7 @@ export interface AlertSender { send(mail: AlertMail): Promise<void> }
 
 export interface RetryRunResult {
   claimed: number;
-  outcomes: { id: string; status: number; result?: string }[];
+  outcomes: { id: string; status: number; result?: string; closed?: boolean }[];
   claimError?: string;
   alerts: number;
   mailed: number;
@@ -87,7 +99,14 @@ export async function runRetryQueue(env: RetryEnv, sender: AlertSender | null, p
     for (const item of items) {
       try {
         const r = await call({ retry: item.id });
-        out.outcomes.push({ id: item.id, status: r.status, result: r.body.result as string | undefined });
+        const outcome: RetryRunResult['outcomes'][number] = { id: item.id, status: r.status, result: r.body.result as string | undefined };
+        if (retryCrashed(r.status)) {
+          // the function gave no usable answer for this message: close the retry as failed
+          const f = await call({ op: 'retry-failed', id: item.id, error: `intake function answered ${r.status} on retry` })
+            .catch(() => ({ ok: false, status: 0, body: {} }));
+          outcome.closed = f.ok;
+        }
+        out.outcomes.push(outcome);
       } catch (e) {
         // the lease expires and the next run claims it again
         out.outcomes.push({ id: item.id, status: 0, result: e instanceof Error ? e.message : String(e) });

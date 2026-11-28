@@ -13,15 +13,19 @@ Authorization: Bearer <signed-in user's access token>      (verify_jwt = true)
 
 Order of checks, all made **with the caller's JWT** (no service-role key, rule 4):
 
-1. Session: `auth.getUser(token)`; otherwise 401.
+1. Session, **before the body is parsed or the storage configuration is revealed** (SEC-EF-4): the bearer
+   must look like a user access token (not the project's anon / publishable key, which the gateway's
+   `verify_jwt` accepts; payload role `authenticated` with a `sub`), then `auth.getUser(token)`; otherwise
+   401. Only a body over 64 000 characters is refused (400) before this check.
 2. `can_upload_evidence_at(task_id, device_captured_at)` for each distinct capture time: the open-task
    rule, or the D43 late-upload window. Any `false` → 403 `upload_window_closed`, nothing signed.
 3. `evidence_upload_target(task_id, sha256[])` (migration `20261114500000_evidence_upload.sql`): the
    task's case (must equal `case_id`, else 400) and which hashes that case already stores.
 4. For each new file, a PUT URL for `cases/{case_id}/tasks/{task_id}/{sha256}.{ext}` (the key scheme of
-   docs/05 and field-drain), valid 600 s, with `x-amz-content-sha256` (= the file's hash, also the
-   canonical payload hash) and `content-length` (= `size`) as signed headers. The extension comes from
-   the mime type, not from the client.
+   docs/05 and field-drain), valid 600 s, with `x-amz-content-sha256` (= the file's hash),
+   `content-length` (= `size`) and `content-type` (= the normalised mime type, SEC-EF-3) as signed
+   headers. The extension comes from the mime type, not from the client. `field-drain` `presign` uses
+   the same allow-list, caps and signed headers (`checkUploadFile`, SEC-EF-1).
 
 ## Reply 200
 
@@ -29,12 +33,13 @@ Order of checks, all made **with the caller's JWT** (no service-role key, rule 4
 { "ok": true, "case_id": "…",
   "files": [
     { "sha256": "…", "status": "upload", "storage_path": "cases/…/tasks/…/….jpg", "method": "PUT",
-      "url": "https://<account>.r2.cloudflarestorage.com/<bucket>/cases/…", "headers": { "x-amz-content-sha256": "…" },
+      "url": "https://<account>.r2.cloudflarestorage.com/<bucket>/cases/…", "headers": { "content-type": "image/jpeg", "x-amz-content-sha256": "…" },
       "expires_in": 600 },
     { "sha256": "…", "status": "already_stored", "storage_path": "cases/…/tasks/…/….pdf" } ] }
 ```
 
-- PUT the file body to `url` with exactly `headers`; the HTTP client sets `Content-Length` from the file.
+- PUT the file body to `url` with exactly `headers` (including `content-type`, byte for byte: no
+  `; charset` added); the HTTP client sets `Content-Length` from the file.
 - `already_stored`: the case already holds this hash (rule 6). Skip the PUT; post the file as usual with
   `storage_path`. `post_thread_message()` skips a file already stored on the case (no 23505), like the
   late / drain path, and still stores the message.
@@ -64,12 +69,12 @@ handle copies).
   "derivatives": [
     { "original_sha256": "…", "width": 1600, "sha256": "…", "status": "upload",
       "storage_path": "derived/{case_id}/{original_sha256}/w1600-{copy_sha256}.jpg", "method": "PUT",
-      "url": "https://…", "headers": { "x-amz-content-sha256": "<copy hash>" }, "expires_in": 600 },
+      "url": "https://…", "headers": { "content-type": "image/jpeg", "x-amz-content-sha256": "<copy hash>" }, "expires_in": 600 },
     { "…": "…", "status": "already_stored", "storage_path": "…" },
     { "…": "…", "status": "skipped" } ] }
 ```
 
-- `upload`: PUT the copy with exactly `headers`; `content-length` (= `size`) and the hash are signed (600 s).
+- `upload`: PUT the copy with exactly `headers`; `content-length` (= `size`), `content-type: image/jpeg` and the hash are signed (600 s).
   Then call `record_device_derivative(case_id, original_sha256, width, storage_path, sha256, size_bytes,
   pixel_width, pixel_height)` (`recorded: false` = already recorded, fine).
 - `already_stored`: the copy of that width is already recorded: nothing to do.
@@ -125,5 +130,6 @@ npx -y supabase@3.1.0 secrets set R2_ACCOUNT_ID=… R2_BUCKET=… R2_ACCESS_KEY_
 - R2 enforces the signed `content-length` and refuses a body whose SHA-256 differs from
   `x-amz-content-sha256` (S3 does both; check R2 with a wrong-size and a wrong-hash PUT).
 - expo-file-system `uploadAsync` (OkHttp) sends `Content-Length` for a file body with
-  `BINARY_CONTENT` and passes `x-amz-content-sha256` through unchanged.
+  `BINARY_CONTENT` and passes `x-amz-content-sha256` and `content-type` through unchanged (no
+  charset or multipart type added; otherwise every PUT fails with SignatureDoesNotMatch).
 - R2 bucket CORS is not needed (native client), but the token must allow `PutObject` on the bucket.

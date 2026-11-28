@@ -70,6 +70,19 @@ async function poll(env: Env) {
   return result;
 }
 
+/**
+ * Manual-trigger secret check (SEC-EF-5 / SEC-CFG-8): constant time over the expected length, and an
+ * unset or empty INTAKE_SECRET never matches (the endpoint then answers 404 to everyone).
+ */
+function manualSecretMatches(given: string | null, expected: string | undefined): boolean {
+  if (!expected) return false;
+  const a = new TextEncoder().encode(given ?? '');
+  const b = new TextEncoder().encode(expected);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < b.length; i++) diff |= (a[i] ?? 0) ^ b[i];
+  return diff === 0;
+}
+
 export default {
   async email(message: ForwardableEmailMessage, env: Env) {
     const outcome = await handleInbound({ from: message.from, to: message.to, raw: message.raw }, env);
@@ -83,7 +96,7 @@ export default {
   },
 
   async fetch(req: Request, env: Env): Promise<Response> {
-    if (req.method !== 'POST' || req.headers.get('x-intake-secret') !== env.INTAKE_SECRET) {
+    if (req.method !== 'POST' || !manualSecretMatches(req.headers.get('x-intake-secret'), env.INTAKE_SECRET)) {
       return new Response('Not found', { status: 404 });
     }
     if (new URL(req.url).pathname === '/retry') return Response.json(await retryRun(env));

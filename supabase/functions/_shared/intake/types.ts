@@ -1,5 +1,6 @@
 // Shared types for the intake parser (Deno edge function + Node tests).
 // The parser is pure: no I/O, no dependencies. MIME decoding happens in the caller.
+import type { AuthHeader, SenderAuth } from './auth.ts';
 
 export interface Address {
   address: string;
@@ -30,6 +31,10 @@ export interface ParsedEmail {
   text?: string | null;
   html?: string | null;
   attachments: EmailAttachment[];
+  /** Authentication-Results / ARC-Authentication-Results headers, top first (SEC-IN-1) */
+  authHeaders?: AuthHeader[];
+  /** Set when the Date header was missing or outside the accepted range and `date` is the receive time */
+  dateNote?: string | null;
 }
 
 export interface FieldExtract {
@@ -79,6 +84,11 @@ export interface IntakeConfig {
   internal_addresses: string[];
   insurers: IntakeInsurer[];
   templates: IntakeTemplate[];
+  /**
+   * authserv-ids of the receiving mail servers whose Authentication-Results are trusted (SEC-IN-1).
+   * Set by the intake function from its environment; default DEFAULT_TRUSTED_AUTHSERV_IDS (auth.ts).
+   */
+  trusted_authserv_ids?: string[];
 }
 
 export type Classification = 'new_case' | 'reminder' | 'additional_docs' | 'query' | 'other';
@@ -135,6 +145,8 @@ export interface IntakeDecision {
   missing_required: string[];
   attachments: AttachmentDecision[];
   notes: string[];
+  /** Sender authentication verdict (SEC-IN-1); not read by the database, shown in notes */
+  sender_auth?: SenderAuth | null;
   /** D39: set by the intake function when it reprocesses a queued retry; the email row is re-used */
   retry_email_id?: string | null;
 }

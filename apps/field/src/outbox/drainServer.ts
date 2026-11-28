@@ -27,7 +27,7 @@ export function drainServer(opts: { baseUrl: string; anonKey: string; deviceId: 
   };
   return {
     async presign(r) {
-      const b = await call('presign', { task_id: r.task_id, sha256: r.sha256, ext: r.ext, device_captured_at: r.device_captured_at });
+      const b = await call('presign', { task_id: r.task_id, sha256: r.sha256, ext: r.ext, mime: r.mime_type, size: r.size_bytes, device_captured_at: r.device_captured_at });
       return { storage_path: String(b.storage_path), url: String(b.url), headers: (b.headers ?? {}) as Record<string, string> };
     },
     async postMessage(m) {

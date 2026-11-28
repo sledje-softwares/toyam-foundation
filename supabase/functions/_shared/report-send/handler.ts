@@ -226,11 +226,13 @@ export async function handleReportSend(req: Incoming, config: ConfigResult, deps
   const r = parsed.value;
 
   if (r.action === 'sweep') {
+    // SEC-EF-7: the caller is checked first, so an unauthenticated caller cannot learn the configuration state
+    const expected = config.ok ? config.config.sweepSecret : config.sweepSecret ?? '';
+    if (!secretMatches(req.sendSecret ?? '', expected)) return err(fail(401, 'unauthorized', 'Not allowed.'));
     if (!config.ok) {
       gw.log(`not configured: ${config.problem}`);
       return err(NOT_CONFIGURED);
     }
-    if (!secretMatches(req.sendSecret ?? '', config.config.sweepSecret)) return err(fail(401, 'unauthorized', 'Not allowed.'));
     const results = await sweep(config.config, deps);
     if (!results) return err(fail(503, 'unavailable', 'The send queue could not be read.'));
     return ok(200, { mode: config.config.mode, results });

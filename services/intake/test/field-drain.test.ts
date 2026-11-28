@@ -46,12 +46,13 @@ describe('SigV4 presign', () => {
   });
   it('binds the R2 PUT to the file hash and a short expiry', async () => {
     const key = evidenceKey(CASE, TASK, SHA, 'jpg');
-    const put = await presignEvidencePut(R2, key, SHA, new Date('2026-11-14T12:00:00Z'));
+    const file = { contentLength: 1000, contentType: 'image/jpeg' };
+    const put = await presignEvidencePut(R2, key, SHA, new Date('2026-11-14T12:00:00Z'), file);
     assert.ok(put.url.startsWith(`https://acct.r2.cloudflarestorage.com/evidence/${key}?`));
-    assert.match(put.url, /X-Amz-SignedHeaders=host%3Bx-amz-content-sha256/);
+    assert.match(put.url, /X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-content-sha256/);
     assert.match(put.url, /X-Amz-Expires=600&/);
-    assert.deepEqual(put.headers, { 'x-amz-content-sha256': SHA });
-    const other = await presignEvidencePut(R2, key, 'e2'.repeat(32), new Date('2026-11-14T12:00:00Z'));
+    assert.deepEqual(put.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': SHA });
+    const other = await presignEvidencePut(R2, key, 'e2'.repeat(32), new Date('2026-11-14T12:00:00Z'), file);
     assert.notEqual(new URL(put.url).searchParams.get('X-Amz-Signature'), new URL(other.url).searchParams.get('X-Amz-Signature'));
   });
   it('RFC 3986 encodes', () => {
@@ -82,11 +83,20 @@ describe('request validation', () => {
     assert.equal(parseRequest({ ...base, kind: 'media', items: Array(31).fill(item) }).ok, false);
     assert.equal(parseRequest({ ...base, kind: 'media', items: [{ ...item, device_captured_at: 'yesterday' }] }).ok, false);
   });
-  it('presign: sha256, ext and capture time', () => {
-    const base = { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-13T10:00:00+05:30' };
-    assert.ok(parseRequest(base).ok);
-    assert.equal(parseRequest({ ...base, ext: '../x' }).ok, false);
+  it('presign: sha256, type, size and capture time; the extension comes from the type (SEC-EF-1)', () => {
+    const base = { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-13T10:00:00+05:30' };
+    const ok = parseRequest(base);
+    assert.ok(ok.ok && ok.value.action === 'presign' && ok.value.ext === 'jpg' && ok.value.mime === 'image/jpeg');
+    const old = parseRequest({ ...base, ext: '../x' }); // a client ext is ignored
+    assert.ok(old.ok && old.value.action === 'presign' && old.value.ext === 'jpg');
     assert.equal(parseRequest({ ...base, sha256: 'e1' }).ok, false);
+    const noMime = parseRequest({ ...base, mime: undefined });
+    assert.ok(!noMime.ok && noMime.failure.error.field === 'mime');
+    const html = parseRequest({ ...base, mime: 'text/html' });
+    assert.ok(!html.ok && html.failure.status === 400 && html.failure.error.code === 'unsupported_type');
+    const big = parseRequest({ ...base, size: 20 * 1024 * 1024 + 1 });
+    assert.ok(!big.ok && big.failure.status === 413 && big.failure.error.code === 'file_too_large' && big.failure.error.field === 'size');
+    assert.equal(parseRequest({ ...base, size: undefined }).ok, false);
   });
   it('outbox counts are whole and non-negative', () => {
     const base = { action: 'outbox', device_id: DEV, secret: SECRET, pending_bytes: 10 };
@@ -128,21 +138,23 @@ describe('handler', () => {
   });
   it('presign authorises in the database, then signs the conventional key', async () => {
     const { gw, calls } = fakeGateway({ drain_authorize_upload: { data: CASE, error: null } });
-    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-13T10:00:00Z' });
+    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-13T10:00:00Z' });
     assert.equal(r.status, 200);
     assert.equal(r.body.storage_path, `cases/${CASE}/tasks/${TASK}/${SHA}.jpg`);
     assert.equal(r.body.method, 'PUT');
+    assert.match(String(r.body.url), /X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-content-sha256/);
+    assert.deepEqual(r.body.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': SHA });
     assert.deepEqual(calls[0].args, { p_device_id: DEV, p_secret: SECRET, p_task_id: TASK, p_sha256: SHA, p_device_captured_at: '2026-11-13T10:00:00Z' });
   });
   it('presign refused by the window never signs', async () => {
     const { gw } = fakeGateway({ drain_authorize_upload: { data: null, error: { code: '42501', hint: 'upload_window_closed' } } });
-    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-14T10:00:00Z' });
+    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-14T10:00:00Z' });
     assert.equal(r.status, 422);
     assert.equal(r.body.url, undefined);
   });
   it('presign without R2 config is 503 before any rpc', async () => {
     const { gw, calls } = fakeGateway({});
-    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-13T10:00:00Z' }, null);
+    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-13T10:00:00Z' }, null);
     assert.equal(r.status, 503);
     assert.equal(calls.length, 0);
   });
@@ -190,7 +202,7 @@ describe('rate limits', () => {
   });
   it('maps the call / file cap to 429 and passes the action', async () => {
     const { gw, calls, checks } = fakeGateway({ drain_check: { data: [{ result: 'rate_limited', retry_after_seconds: 42 }], error: null } });
-    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', device_captured_at: '2026-11-13T10:00:00Z' });
+    const r = await post(gw, { action: 'presign', device_id: DEV, secret: SECRET, task_id: TASK, sha256: SHA, ext: 'jpg', mime: 'image/jpeg', size: 1000, device_captured_at: '2026-11-13T10:00:00Z' });
     assert.equal(r.status, 429);
     assert.equal(r.retryAfter, 42);
     assert.equal((r.body.error as { code: string }).code, 'rate_limited');

@@ -1,5 +1,5 @@
-// Agent E (hostile input): intake parser and relay. Tests marked `todo` document a real defect (SEC-IN-n);
-// they run, fail today, and flip to passing once fixed (then remove the todo flag).
+// Agent E (hostile input): intake parser and relay. SEC-IN-1/2/3 were fixed on 2026-11-29 (todo markers
+// removed); the tests below now assert the fixed behaviour.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -19,6 +19,9 @@ const simple = (headers: string, body = 'hello', ct = 'text/plain; charset=utf-8
 
 /** A real IGI "create_case" mail with one header / the subject replaced. */
 const igiWith = (edit: (raw: string) => string) => edit(fixture('igi-new-od.eml'));
+/** Gmail's passing verdict for the IGI domain, as the receiving server prepends it (top of the message). */
+const gmailPass = (raw: string) =>
+  'Authentication-Results: mx.google.com; dkim=pass header.i=@indusindinsurance.com; spf=pass smtp.mailfrom=x@indusindinsurance.com; dmarc=pass header.from=indusindinsurance.com\r\n' + raw;
 
 describe('sender spoofing against the insurer domain match', () => {
   const notInsurer = [
@@ -73,7 +76,7 @@ describe('sender spoofing against the insurer domain match', () => {
 });
 
 describe('SEC-IN-1 no sender authentication: a forged insurer From creates a case without review', () => {
-  it('Authentication-Results saying dkim/spf/dmarc FAIL must not allow create_case', { todo: 'SEC-IN-1 intake never reads Authentication-Results / DKIM; D26 auto-create trusts the From header' }, async () => {
+  it('Authentication-Results saying dkim/spf/dmarc FAIL must not allow create_case', async () => {
     const raw = igiWith((r) => `Authentication-Results: mx.google.com; dkim=fail; spf=fail smtp.mailfrom=evil.com; dmarc=fail header.from=indusindinsurance.com\r\n${r}`);
     const d = processEmail(await parse(raw), cfg);
     assert.notEqual(d.action, 'create_case');
@@ -87,37 +90,54 @@ describe('SEC-IN-2 header / body values that Postgres cannot store make intake_i
   const wellFormed = (s: string) => s.isWellFormed();
   const jsonOf = (d: unknown) => JSON.stringify(d);
 
-  it('received_at from a Date header with a 5-digit year is not passed on as an out-of-range ISO string', { todo: 'SEC-IN-2a Date: year 99999 -> "+099999-01-01T…" which timestamptz rejects' }, async () => {
+  it('received_at from a Date header with a 5-digit year is not passed on as an out-of-range ISO string', async () => {
     const raw = igiWith((r) => r.replace(/^Date:.*$/m, 'Date: Mon, 01 Jan 99999 00:00:00 +0000'));
     const d = processEmail(await parse(raw), cfg);
     assert.match(d.received_at, /^\d{4}-\d{2}-\d{2}T/);
   });
-  it('received_at is not accepted from the far future (TAT clock) or before 2000', { todo: 'SEC-IN-2a received_at = Date header verbatim (9999-01-01 accepted)' }, async () => {
+  it('received_at is not accepted from the far future (TAT clock) or before 2000', async () => {
     const raw = igiWith((r) => r.replace(/^Date:.*$/m, 'Date: Mon, 01 Jan 9999 00:00:00 +0000'));
     const d = processEmail(await parse(raw), cfg);
     assert.ok(Date.parse(d.received_at) < Date.now() + 3 * 86_400_000, d.received_at);
   });
-  it('a NUL byte in the body does not reach the decision JSON', { todo: 'SEC-IN-2b NUL survives postal-mime into body_text; jsonb refuses \\u0000' }, async () => {
+  it('a NUL byte in the body does not reach the decision JSON', async () => {
     const d = processEmail(await parse(simple('From: a@indusindinsurance.com', 'note\u0000x')), cfg);
     assert.ok(!jsonOf(d).includes('\\u0000'));
   });
-  it('a NUL in the subject / display name does not reach the decision JSON', { todo: 'SEC-IN-2b' }, async () => {
+  it('a NUL in the subject / display name does not reach the decision JSON', async () => {
     const e = await parse(simple('From: =?utf-8?Q?a=00b?= <a@indusindinsurance.com>').replace('Subject: s', 'Subject: =?utf-8?Q?x=00y?='));
     assert.ok(!jsonOf(processEmail(e, cfg)).includes('\\u0000'));
   });
-  it('a NUL in an attachment file name does not reach the decision JSON (variant of 2b)', { todo: 'SEC-IN-2b variant: attachments[].filename / content_id are copied verbatim' }, async () => {
+  it('a NUL in an attachment file name does not reach the decision JSON (variant of 2b)', async () => {
     const raw = `Message-ID: <att@t>\r\nFrom: a@evil.com\r\nSubject: s\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary="B"\r\n\r\n--B\r\nContent-Type: text/plain\r\n\r\nhi\r\n--B\r\nContent-Type: application/pdf; name="=?utf-8?Q?a=00b.pdf?="\r\nContent-Disposition: attachment; filename="=?utf-8?Q?a=00b.pdf?="\r\nContent-Transfer-Encoding: base64\r\n\r\nQUJD\r\n--B--\r\n`;
     assert.ok(!jsonOf(processEmail(await parse(raw), cfg)).includes('\\u0000'));
   });
-  it('body_text cut at 100 000 characters never ends in half a surrogate pair', { todo: 'SEC-IN-2c slice(0, 100_000) can split an emoji -> lone surrogate -> invalid json for Postgres' }, async () => {
+  it('body_text cut at 100 000 characters never ends in half a surrogate pair', async () => {
     const body = 'a'.repeat(99_999) + '😀' + 'tail';
     const d = processEmail(await parse(simple('From: a@indusindinsurance.com', body)), cfg);
     assert.ok(wellFormed(d.body_text));
   });
-  it('a 3 000-character claim number is refused or shortened before it reaches the unique index', { todo: 'SEC-IN-2d no length cap on claim_no / field values' }, async () => {
-    const raw = igiWith((r) => r.replace('3100000001', '9'.repeat(3000)));
+  it('a 3 000-character claim number is refused or shortened before it reaches the unique index', async () => {
+    const raw = gmailPass(igiWith((r) => r.replaceAll('3100000001', '9'.repeat(3000))));
     const d = processEmail(await parse(raw), cfg);
     assert.ok(d.action !== 'create_case' || (d.claim_no ?? '').length <= 200, `action=${d.action} claim_no length=${d.claim_no?.length}`);
+    assert.ok((d.claim_no ?? '').length <= 100, `claim_no length=${d.claim_no?.length}`);
+    assert.equal(d.action, 'review');   // the clipped subject no longer matches the template, or the value is dropped
+  });
+  it('an over-long claim number in the body table is dropped as a value (review, missing insurer_claim_no)', async () => {
+    const { processEmail: pe } = await import('../../../supabase/functions/_shared/intake/index.ts');
+    const tpl = cfg.templates.find((t) => t.id === 'tpl-IGI-motor-od')!;
+    // same template without the subject group, so the claim number comes from the table only
+    const c2 = { ...cfg, templates: cfg.templates.map((t) => (t === tpl ? { ...t, intake_rules: { ...t.intake_rules, subject_groups: { variant: 1 } } } : t)) };
+    const ok = pe(await parse(gmailPass(igiWith((r) => r))), c2);
+    assert.equal(ok.action, 'create_case');                       // control: the table value alone is enough
+    assert.equal(ok.fields.insurer_claim_no?.source, 'table');
+    const raw = gmailPass(igiWith((r) => r.replace('<span style="font-size:10pt">3100000001</span>', `<span>${'9'.repeat(3000)}</span>`)));
+    const d = pe(await parse(raw), c2);
+    assert.equal(d.claim_no, null);
+    assert.equal(d.action, 'review');
+    assert.ok(d.missing_required.includes('insurer_claim_no'));
+    assert.ok(d.notes.some((n) => /insurer_claim_no longer than 100/.test(n)), d.notes.join(' | '));
   });
 });
 
@@ -136,7 +156,7 @@ describe('SEC-IN-3 quadratic HTML helpers (CPU bomb in the edge function)', () =
     ['unclosed comments', '<!--'.repeat(15_000)],
     ['unterminated <tr', '<tr '.repeat(15_000)],
   ] as const) {
-    it(`htmlToText stays linear on ${name} (40-60 KB)`, { todo: 'SEC-IN-3 regexes with [^>]+ / [\\s\\S]*? restart at every "<" -> O(n^2)' }, () => {
+    it(`htmlToText stays linear on ${name} (40-60 KB)`, () => {
       const ms = time(() => htmlToText(html));
       assert.ok(ms < budgetMs, `${ms} ms for ${html.length} bytes`);
     });
@@ -181,3 +201,85 @@ describe('MIME bombs and odd encodings are bounded or rejected cleanly', () => {
 function await_pm(raw: string) {
   return PostalMime.parse(raw) as unknown as Parameters<typeof fromPostalMime>[0];
 }
+
+describe('SEC-IN-1 / SEC-EF-2 sender authentication decides the D26 auto-create', () => {
+  const IGI = 'indusindinsurance.com';
+  const ar = (id: string, results: string) => `Authentication-Results: ${id}; ${results}\r\n`;
+  const decide = async (headers: string, extra: Partial<typeof cfg> = {}) =>
+    processEmail(await parse(headers + fixture('igi-new-od.eml')), { ...cfg, ...extra });
+
+  it('Gmail (IMAP path) dmarc=pass for the insurer domain → create_case', async () => {
+    const d = await decide(ar('mx.google.com', `dkim=pass header.i=@${IGI}; spf=pass smtp.mailfrom=a@${IGI}; dmarc=pass header.from=${IGI}`));
+    assert.equal(d.action, 'create_case');
+    assert.equal(d.sender_auth?.result, 'pass');
+  });
+  it('Cloudflare Email Routing (push path) verdict is trusted as well', async () => {
+    const d = await decide(ar('mx.cloudflare.net', `spf=pass smtp.mailfrom=x+caf_@gmail.com; dkim=pass header.d=${IGI}; dmarc=pass header.from=${IGI}`));
+    assert.equal(d.action, 'create_case');
+  });
+  it('no Authentication-Results at all → review (never dropped)', async () => {
+    const d = await decide('');
+    assert.equal(d.action, 'review');
+    assert.equal(d.sender_auth?.result, 'none');
+    assert.equal(d.insurer_id, 'ins-IGI');
+  });
+  it('a forged "pass" written by the sender BELOW the receiving server\'s own header is ignored', async () => {
+    const d = await decide(ar('mx.cloudflare.net', `spf=fail smtp.mailfrom=evil.com; dkim=none; dmarc=fail header.from=${IGI}`)
+      + ar('mx.google.com', `dkim=pass header.d=${IGI}; dmarc=pass header.from=${IGI}`));
+    assert.equal(d.action, 'review');
+    assert.equal(d.sender_auth?.result, 'fail');
+  });
+  it('a topmost header from an untrusted server → review', async () => {
+    const d = await decide(ar('mx.evil.example', `dkim=pass header.d=${IGI}; dmarc=pass header.from=${IGI}`));
+    assert.equal(d.action, 'review');
+    assert.equal(d.sender_auth?.result, 'untrusted');
+  });
+  it('the trusted list is configurable (push-only list refuses a Gmail header)', async () => {
+    const d = await decide(ar('mx.google.com', `dmarc=pass header.from=${IGI}`), { trusted_authserv_ids: ['mx.cloudflare.net'] });
+    assert.equal(d.action, 'review');
+  });
+  it('dkim / spf pass for a DIFFERENT domain does not count', async () => {
+    const d = await decide(ar('mx.google.com', `dkim=pass header.d=evil.com; spf=pass smtp.mailfrom=a@evil.com; dmarc=fail header.from=${IGI}`));
+    assert.equal(d.action, 'review');
+  });
+  it('dkim=pass aligned with the insurer domain counts without a dmarc result', async () => {
+    const d = await decide(ar('mx.google.com', `dkim=pass (good signature) header.d=mail.${IGI} header.s=s1`));
+    assert.equal(d.action, 'create_case');
+  });
+  it('forwarded mail: Cloudflare fails SPF/DMARC but arc=pass → Gmail\'s sealed ARC verdict of the original delivery is used', async () => {
+    const d = await decide(ar('mx.cloudflare.net', `spf=pass smtp.mailfrom=fwd@gmail.com; dkim=none; dmarc=fail header.from=${IGI}; arc=pass`)
+      + `ARC-Authentication-Results: i=1; mx.google.com; spf=pass smtp.mailfrom=a@${IGI}; dmarc=pass header.from=${IGI}\r\n`);
+    assert.equal(d.action, 'create_case');
+    assert.equal(d.sender_auth?.via_arc, true);
+  });
+  it('arc=pass does not help when the ARC result itself is from an untrusted server or failed', async () => {
+    const cf = ar('mx.cloudflare.net', `dmarc=fail header.from=${IGI}; arc=pass`);
+    assert.equal((await decide(cf + `ARC-Authentication-Results: i=1; mx.evil.example; dmarc=pass header.from=${IGI}\r\n`)).action, 'review');
+    assert.equal((await decide(cf + `ARC-Authentication-Results: i=1; mx.google.com; dmarc=fail header.from=${IGI}\r\n`)).action, 'review');
+    // without arc=pass the ARC header is not consulted at all
+    assert.equal((await decide(ar('mx.cloudflare.net', `dmarc=fail header.from=${IGI}`)
+      + `ARC-Authentication-Results: i=1; mx.google.com; dmarc=pass header.from=${IGI}\r\n`)).action, 'review');
+  });
+  it('an unauthenticated reply still attaches to its case, with a note for staff', async () => {
+    const d = processEmail(await parse(fixture('igi-reply-reminder.eml')), cfg);
+    assert.equal(d.action, 'attach_to_case');
+    assert.ok(d.notes.some((n) => /Sender not authenticated/.test(n)));
+  });
+});
+
+describe('SEC-IN-3 the unmatched path never converts more than a bounded slice of HTML', () => {
+  it('a 2 MB hostile HTML body from an unknown sender is cheap and stored bounded', async () => {
+    const html = '<a'.repeat(1_000_000);
+    const e = await parse(simple('From: a@evil.com', html, 'text/html; charset=utf-8'));
+    const t = Date.now();
+    const d = processEmail(e, cfg);
+    assert.equal(d.action, 'unmatched');
+    assert.ok(Date.now() - t < 500, `${Date.now() - t} ms`);
+    assert.ok(d.body_text.length <= 100_000);
+  });
+  it('100 KB of unclosed tags converts well under 50 ms', () => {
+    const t = Date.now();
+    htmlToText('<a<style><!--<tr '.repeat(6_000));
+    assert.ok(Date.now() - t < 50, `${Date.now() - t} ms`);
+  });
+});

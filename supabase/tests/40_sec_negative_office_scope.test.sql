@@ -87,7 +87,7 @@ select is((select count(*)::int from public.email_attachments where email_id = '
     0, 'A sees no attachment, label, checklist item or hold of case B');
 
 -- [4-9] writes on case B reach nothing
-select is(pg_temp.try($$update public.cases set status = 'cancelled' where id = '42200000-0000-4000-8000-00000000000b'$$), 'ran', 'update of case B runs …');
+select is(pg_temp.try($$update public.cases set status = 'cancelled' where id = '42200000-0000-4000-8000-00000000000b'$$), '42501', 'update of case B is refused (no direct case writes, SEC-DB-4) …');
 reset role;
 select isnt((select status::text from public.cases where id = '42200000-0000-4000-8000-00000000000b'), 'cancelled', '… but changes nothing');
 set local role authenticated;
@@ -148,7 +148,7 @@ select ok(not pg_temp.sees_object('reports', '42200000-0000-4000-8000-0000000000
 -- [40-46] SEC-DB-1 / SEC-DB-2: storage policies trust path columns that office users can write. Each tamper
 -- below is made through a table A may write, on A's own case or the shared intake queue; afterwards A must
 -- still not reach B's object.
-select todo('SEC-DB-1: email-raw access follows caller-writable path columns (emails, email_attachments, evidence)', 4);
+-- SEC-DB-1: fixed in 20261129000000_sec_db_fixes.sql
 select pg_temp.try($$update public.emails set raw_storage_path = 'emails/42400000-0000-4000-8000-00000000000b/raw.eml'
                       where id = '42400000-0000-4000-8000-0000000000aa'$$);
 select ok(not pg_temp.sees_object('email-raw', 'emails/42400000-0000-4000-8000-00000000000b/raw.eml'),
@@ -168,7 +168,7 @@ select pg_temp.try($$insert into public.evidence (case_id, evidence_type, captur
                               '42500000-0000-4000-8000-00000000000b')$$);
 select ok(not pg_temp.sees_object('email-raw', 'emails/42400000-0000-4000-8000-00000000000b/x2.pdf'),
     'an evidence row linked to B''s attachment id does not open B''s file');
-select todo('SEC-DB-2: reports bucket access follows caller-writable reports / report_files paths', 3);
+-- SEC-DB-2: fixed in 20261129000000_sec_db_fixes.sql
 select pg_temp.try($$insert into public.reports (case_id, version, storage_path, uploaded_by) values ('42200000-0000-4000-8000-00000000000a', 1,
                       '42200000-0000-4000-8000-00000000000b/42600000-0000-4000-8000-0000000000b9/report.pdf', auth.uid())$$);
 select ok(not pg_temp.sees_object('reports', '42200000-0000-4000-8000-00000000000b/42600000-0000-4000-8000-0000000000b9/report.pdf'),
@@ -184,7 +184,7 @@ select is((select count(*)::int from storage.objects where metadata @> '{"tamper
 set local role authenticated;
 
 -- [47-50] SEC-DB-4: office staff write cases.status (and insert cases) directly, around the RPC guards
-select todo('SEC-DB-4: office users change cases.status / insert cases directly, bypassing D46 and approval rules', 4);
+-- SEC-DB-4: fixed in 20261129000000_sec_db_fixes.sql
 select throws_ok($$update public.cases set status = 'submitted' where id = '42200000-0000-4000-8000-00000000000a'$$,
     '42501', null, 'A cannot mark their case submitted without a submission (hides it from overdue)');
 reset role;
@@ -202,7 +202,7 @@ update public.cases set status = 'received' where id = '42200000-0000-4000-8000-
 set local role authenticated;
 
 -- [51-53] SEC-DB-5: the shared intake queue (unlinked emails) is writable by every office user, unaudited
-select todo('SEC-DB-5: office users delete / forge / edit intake emails directly', 3);
+-- SEC-DB-5: fixed in 20261129000000_sec_db_fixes.sql
 select throws_ok($$insert into public.emails (gmail_message_id, from_address, received_at) values ('<so42-forged@x>', 'claims@so42.test', now())$$,
     '42501', null, 'A cannot forge an intake email');
 select throws_ok($$update public.emails set from_address = 'someone@else.test', subject = 'edited' where id = '42400000-0000-4000-8000-0000000000aa'$$,
@@ -226,7 +226,7 @@ select lives_ok($$update public.report_approvals set decision = 'approved' where
 select throws_ok($$update public.report_approvals set decision = 'changes_requested' where id = '42800000-0000-4000-8000-0000000000a0'$$,
     '42501', 'An approval is decided once', 'a decision cannot be changed');
 set local request.jwt.claims to '{"sub":"42000000-0000-4000-8000-0000000000b1","role":"authenticated"}';
-select todo('SEC-DB-3: an approved uploaded report version can be changed or deleted by the office owner', 2);
+-- SEC-DB-3: fixed in 20261129000000_sec_db_fixes.sql
 select throws_ok($$update public.reports set storage_path = 'cases/42200000-0000-4000-8000-00000000000a/swapped.pdf' where id = '42600000-0000-4000-8000-0000000000a0'$$,
     '42501', null, 'the file of an approved version cannot be swapped');
 select pg_temp.try($$delete from public.reports where id = '42600000-0000-4000-8000-0000000000a0'$$);

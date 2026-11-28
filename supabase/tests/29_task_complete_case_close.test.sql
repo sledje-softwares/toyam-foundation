@@ -233,7 +233,7 @@ select throws_ok($$select public.close_case('29200000-0000-4000-8000-00000000000
     '22023', 'Keep the note under 500 characters', 'note length checked');
 -- E. no direct close
 select throws_ok($$update public.cases set status = 'closed' where id = '29200000-0000-4000-8000-000000000005'$$,
-    '42501', 'Close the case from Submissions (close_case)', 'a direct status update to closed is refused');
+    '42501', null::text, 'a direct status update to closed is refused (no UPDATE grant since 20261129000000; cases_closed_guard stays for trusted writers)');
 
 select lives_ok($$select public.close_case('29200000-0000-4000-8000-000000000005', ' Insurer acknowledged by mail ')$$,
     'the owner closes an acknowledged case');
@@ -250,7 +250,7 @@ select throws_ok($$select public.close_case('29200000-0000-4000-8000-00000000000
 select throws_ok($$select public.reopen_case('29200000-0000-4000-8000-000000000005', 'Insurer asked again')$$,
     '55000', 'Only a submitted case can be reopened', 'a closed case is final: reopen_case still needs submitted (D46)');
 select throws_ok($$update public.cases set status = 'office_review' where id = '29200000-0000-4000-8000-000000000005'$$,
-    '42501', 'A closed case cannot be reopened', 'nor can a direct update move it out of closed');
+    '42501', null::text, 'nor can a direct update move it out of closed');
 select is((select count(*)::int from public.notifications where user_id = '29000000-0000-4000-8000-0000000000b1' and kind = 'case_closed'), 0,
     'the owner is not notified of their own action');
 

@@ -25,7 +25,8 @@ Authorization: Bearer <signed-in staff user's access token>      (verify_jwt = t
 
 ## Order of work (all database and Storage calls with the caller's JWT, no service-role key)
 
-1. Session: `auth.getUser(token)`; otherwise 401.
+1. Session, before the body is parsed (SEC-EF-4): the bearer must be a user access token (the anon /
+   publishable key is refused), then `auth.getUser(token)`; otherwise 401.
 2. Rate limit per user (in memory, per isolate): **generate** 1 per 15 s and 10 per hour,
    **preview** 20 per minute. Best effort against double clicks and runaway scripts.
 3. `rpc prepare_report_version(p_case_id)`: header facts, layout, sections + values, `values_token`,

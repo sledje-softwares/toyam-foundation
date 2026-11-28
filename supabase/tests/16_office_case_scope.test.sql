@@ -69,9 +69,9 @@ select ev, '16220000-0000-4000-8000-000000000001', 0.5, 'test' from k;
 insert into public.field_suggestions (evidence_id, field_id, value) select ev, '16220000-0000-4000-8000-000000000001', 's-' || x from k;
 
 insert into public.emails (id, gmail_message_id, from_address, received_at, case_id, raw_storage_path)
-select em, 'scope-' || x, 'a@scope.example', now(), c, 'emails/scope/' || x || '/message.eml' from k
+select em, 'scope-' || x, 'a@scope.example', now(), c, 'emails/' || em || '/message.eml' from k
 union all
-select '16600000-0000-4000-8000-0000000000ff', 'scope-queue', 'a@scope.example', now(), null, 'emails/scope/q/message.eml';
+select '16600000-0000-4000-8000-0000000000ff', 'scope-queue', 'a@scope.example', now(), null, 'emails/16600000-0000-4000-8000-0000000000ff/message.eml';
 insert into public.email_attachments (id, email_id, filename, mime_type, storage_path, sha256)
 select ('16610000' || substr(em::text, 9))::uuid, em, 'claim.pdf', 'application/pdf',
        'emails/att/' || md5(em::text) || md5(em::text) || '.pdf', md5(em::text) || md5(em::text)
@@ -155,7 +155,7 @@ create function pg_temp.visible(p_case uuid) returns text[] language sql as $$
     case when exists (select 1 from public.v_report_progress where case_id = p_case) then 'v_report_progress' end,
     case when exists (select 1 from public.device_outbox_status o join (select op from pg_temp.k_row(p_case)) e on e.op = o.profile_id) then 'device_outbox_status' end,
     case when exists (select 1 from storage.objects where bucket_id = 'email-raw'
-                       and name = 'emails/scope/' || (select x from pg_temp.k_row(p_case)) || '/message.eml') then 'email_raw_message' end,
+                       and name = 'emails/' || (select em from pg_temp.k_row(p_case)) || '/message.eml') then 'email_raw_message' end,
     case when exists (select 1 from storage.objects where bucket_id = 'email-raw'
                        and name = 'emails/att/' || md5((select em from pg_temp.k_row(p_case))::text) || md5((select em from pg_temp.k_row(p_case))::text) || '.pdf') then 'email_raw_attachment' end,
     case when exists (select 1 from storage.objects where bucket_id = 'reports' and name = 'cases/' || p_case || '/r1.docx') then 'report_object' end
@@ -199,7 +199,7 @@ select is((select count(*)::int from public.cases where insurer_id = '16100000-0
 select isnt_empty($$select 1 from public.emails where id = '16600000-0000-4000-8000-0000000000ff'$$, 'office A sees the unlinked email');
 select isnt_empty($$select 1 from public.email_attachments where email_id = '16600000-0000-4000-8000-0000000000ff'$$, 'office A sees its attachment');
 select isnt_empty($$select 1 from public.intake_extractions where id = '16620000-0000-4000-8000-0000000000ff'$$, 'office A sees the pending extraction');
-select isnt_empty($$select 1 from storage.objects where bucket_id = 'email-raw' and name = 'emails/scope/q/message.eml'$$,
+select isnt_empty($$select 1 from storage.objects where bucket_id = 'email-raw' and name = 'emails/16600000-0000-4000-8000-0000000000ff/message.eml'$$,
     'office A reads the raw message of the unlinked email');
 select throws_ok($$update public.emails set case_id = '16300000-0000-4000-8000-00000000000b' where id = '16600000-0000-4000-8000-0000000000ff'$$,
     '42501', null::text, 'office A cannot link a queue email to office B''s case');
@@ -225,9 +225,10 @@ select throws_ok($$insert into public.case_field_values (case_id, field_id, valu
 select throws_ok($$insert into public.cases (insurer_id, insurer_claim_no, claim_type, status)
                    values ('16100000-0000-4000-8000-000000000001', 'SCP-new', 'motor', 'assigned')$$,
     '42501', null::text, 'office A cannot create an unassigned case');
-select lives_ok($$insert into public.cases (insurer_id, insurer_claim_no, claim_type, status, office_owner_id)
+-- SEC-DB-4 (20261129000000): cases are created only by create_case_direct / intake (tested in 21, 41)
+select throws_ok($$insert into public.cases (insurer_id, insurer_claim_no, claim_type, status, office_owner_id)
                   values ('16100000-0000-4000-8000-000000000001', 'SCP-own', 'motor', 'assigned', '16000000-0000-4000-8000-00000000000a')$$,
-    'office A can create a case it owns');
+    '42501', null::text, 'office A cannot insert a case directly, not even one it owns');
 update public.tasks set title = 'hijacked' where case_id = '16300000-0000-4000-8000-00000000000b';
 update public.tasks set title = 'renamed' where case_id = '16300000-0000-4000-8000-00000000000a';
 delete from public.tasks where case_id = '16300000-0000-4000-8000-00000000000a';
@@ -316,7 +317,7 @@ select lives_ok($$insert into storage.objects (bucket_id, name) values ('reports
 set local request.jwt.claims to '{"sub":"16000000-0000-4000-8000-00000000000d","role":"authenticated"}';
 select is(pg_temp.hidden('16300000-0000-4000-8000-00000000000b'), '{}'::text[], 'admin sees office B''s case');
 select is(pg_temp.hidden('16300000-0000-4000-8000-00000000000c'), '{}'::text[], 'admin sees the unassigned case');
-select is((select count(*)::int from public.cases where insurer_id = '16100000-0000-4000-8000-000000000001'), 4, 'admin lists every case');
+select is((select count(*)::int from public.cases where insurer_id = '16100000-0000-4000-8000-000000000001'), 3, 'admin lists every case');
 select lives_ok($$select public.set_evidence_labels('16800000-0000-4000-8000-00000000000b', array['16900000-0000-4000-8000-000000000001'::uuid])$$,
     'admin labels any file');
 

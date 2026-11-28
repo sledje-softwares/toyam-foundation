@@ -6,6 +6,8 @@
 //   "<…>; no text read"
 // At most DESCRIPTION_MAX characters. Text is quoted as read (D55: no masking before the report step).
 
+import { safeClip, safeText } from '../lib/safeText';
+
 export const DESCRIPTION_MAX = 200;
 const MAX_LINES = 3;
 

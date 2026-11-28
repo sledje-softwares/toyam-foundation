@@ -20,7 +20,8 @@ export interface SendConfig {
   sweepBatch: number;
 }
 
-export type ConfigResult = { ok: true; config: SendConfig } | { ok: false; problem: string };
+/** `sweepSecret` is read even when the rest is inconsistent, so the sweep checks its caller first (SEC-EF-7). */
+export type ConfigResult = { ok: true; config: SendConfig } | { ok: false; problem: string; sweepSecret?: string };
 
 export const DEFAULT_FROM_NAME = 'Toyam Investigation and Valuation Pvt. Ltd';
 
@@ -32,6 +33,11 @@ export const DEFAULT_FROM_NAME = 'Toyam Investigation and Valuation Pvt. Ltd';
  *   anything else               → refused
  */
 export function readSendConfig(get: (k: string) => string | undefined): ConfigResult {
+  const r = readSendConfigInner(get);
+  return r.ok ? r : { ...r, sweepSecret: get('SEND_SECRET') ?? '' };
+}
+
+function readSendConfigInner(get: (k: string) => string | undefined): ConfigResult {
   const rawMode = (get('SEND_MODE') ?? '').trim().toLowerCase();
   const rawTestTo = (get('SEND_TEST_TO') ?? '').trim();
   if (rawMode !== '' && rawMode !== 'test' && rawMode !== 'live') {

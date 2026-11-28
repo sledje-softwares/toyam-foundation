@@ -133,7 +133,7 @@ select is(
 
 -- [15-16] TRUNCATE bypasses RLS and row triggers (evidence_guard, case_messages_guard). PostgREST never
 -- issues it, but signed-in users should not hold it on immutable / audit tables (defence in depth).
-select todo('SEC-DB-6: authenticated holds TRUNCATE on immutable and audit tables', 2);
+-- SEC-DB-6: fixed in 20261129000000_sec_db_fixes.sql
 select is(
     (select coalesce(array_agg(t order by t), '{}') from unnest(array['evidence', 'case_messages', 'audit_log',
             'emails', 'email_attachments', 'evidence_labels', 'report_approvals', 'case_status_history']) t

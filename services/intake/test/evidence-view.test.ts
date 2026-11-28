@@ -170,7 +170,7 @@ describe('evidence-view presigned GET', () => {
     assert.notEqual(u.searchParams.get('X-Amz-Signature'), new URL(dl.url).searchParams.get('X-Amz-Signature'));
   });
   it('leaves the PUT unchanged (no extra query parameters)', async () => {
-    const put = await presignEvidencePut(R2, 'k', SHA, NOW, 10);
+    const put = await presignEvidencePut(R2, 'k', SHA, NOW, { contentLength: 10, contentType: 'image/jpeg' });
     assert.deepEqual([...new URL(put.url).searchParams.keys()].sort(),
       ['X-Amz-Algorithm', 'X-Amz-Credential', 'X-Amz-Date', 'X-Amz-Expires', 'X-Amz-Signature', 'X-Amz-SignedHeaders']);
   });

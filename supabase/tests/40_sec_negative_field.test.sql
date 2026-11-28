@@ -193,7 +193,7 @@ insert into public.evidence (case_id, task_id, evidence_type, capture_source, st
 values ('41200000-0000-4000-8000-00000000000a', '41300000-0000-4000-8000-00000000000a', 'photo', 'camera',
         'cases/41200000-0000-4000-8000-00000000000a/tasks/41300000-0000-4000-8000-00000000000a/' || repeat('f9', 32) || '.jpg',
         'image/jpeg', 1, repeat('f9', 32), auth.uid());
-select todo('SEC-DB-7: operator labels accept description / model / confidence', 2);
+-- SEC-DB-7: fixed in 20261129000000_sec_db_fixes.sql
 select throws_ok($$insert into public.evidence_labels (evidence_id, category_id, confidence, source, description)
                    select id, '41a00000-0000-4000-8000-000000000001', 1, 'operator', 'Looks like an AI caption'
                      from public.evidence where sha256 = repeat('f9', 32)$$,

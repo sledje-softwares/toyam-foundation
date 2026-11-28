@@ -98,16 +98,23 @@ describe('evidence-upload validation', () => {
   });
 });
 
-describe('R2 PUT bound to size', () => {
-  it('signs content-length with the hash; a different size changes the signature', async () => {
+describe('R2 PUT bound to size and type', () => {
+  it('signs content-length and content-type with the hash; a different size or type changes the signature', async () => {
     const at = new Date('2026-11-14T12:00:00Z');
-    const a = await presignEvidencePut(R2, 'k', SHA, at, 1000);
-    const b = await presignEvidencePut(R2, 'k', SHA, at, 1001);
-    assert.match(a.url, /X-Amz-SignedHeaders=content-length%3Bhost%3Bx-amz-content-sha256/);
+    const a = await presignEvidencePut(R2, 'k', SHA, at, { contentLength: 1000, contentType: 'image/jpeg' });
+    const b = await presignEvidencePut(R2, 'k', SHA, at, { contentLength: 1001, contentType: 'image/jpeg' });
+    const c = await presignEvidencePut(R2, 'k', SHA, at, { contentLength: 1000, contentType: 'image/png' });
+    assert.match(a.url, /X-Amz-SignedHeaders=content-length%3Bcontent-type%3Bhost%3Bx-amz-content-sha256/);
     assert.notEqual(a.url, b.url);
-    assert.deepEqual(a.headers, { 'x-amz-content-sha256': SHA });
-    const drain = await presignEvidencePut(R2, 'k', SHA, at);
-    assert.match(drain.url, /X-Amz-SignedHeaders=host%3Bx-amz-content-sha256/); // field-drain unchanged
+    assert.notEqual(a.url, c.url);
+    assert.deepEqual(a.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': SHA });
+  });
+  it('refuses a missing size or a type with parameters / line breaks', async () => {
+    const at = new Date('2026-11-14T12:00:00Z');
+    for (const f of [{ contentLength: 0, contentType: 'image/jpeg' }, { contentLength: 1.5, contentType: 'image/jpeg' },
+      { contentLength: 10, contentType: 'image/jpeg; x=y' }, { contentLength: 10, contentType: 'image/jpeg\r\nx: y' }, { contentLength: 10, contentType: '' }]) {
+      await assert.rejects(presignEvidencePut(R2, 'k', SHA, at, f), JSON.stringify(f));
+    }
   });
 });
 
@@ -119,6 +126,11 @@ describe('evidence-upload handler', () => {
     assert.equal((await handleEvidenceUpload('POST', true, 'x'.repeat(MAX_BODY_CHARS + 1), gw, R2)).status, 400);
     assert.equal((await handleEvidenceUpload('POST', true, '{', gw, R2)).status, 400);
     assert.equal(calls.length, 0);
+  });
+  it('the caller is verified before the body is parsed or storage config is revealed (SEC-EF-4)', async () => {
+    const { gw } = fakeGateway(allowed, null);
+    assert.equal((await handleEvidenceUpload('POST', true, '{', gw, R2)).status, 401);
+    assert.equal((await handleEvidenceUpload('POST', true, body(), gw, null)).status, 401);
   });
   it('an invalid session is 401 before any rpc', async () => {
     const { gw, calls } = fakeGateway(allowed, null);
@@ -138,7 +150,7 @@ describe('evidence-upload handler', () => {
     assert.equal(f.storage_path, `cases/${CASE}/tasks/${TASK}/${SHA}.jpg`);
     assert.equal(f.method, 'PUT');
     assert.equal(f.expires_in, 600);
-    assert.deepEqual(f.headers, { 'x-amz-content-sha256': SHA });
+    assert.deepEqual(f.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': SHA });
     assert.match(String(f.url), new RegExp(`^https://acct\\.r2\\.cloudflarestorage\\.com/evidence/cases/${CASE}/tasks/${TASK}/${SHA}\\.jpg\\?`));
     assert.match(String(f.url), /content-length/);
   });
@@ -257,7 +269,7 @@ describe('evidence-upload copies: handler', () => {
     assert.equal(ds[0].storage_path, `derived/${CASE}/${SHA}/w1600-${CSHA}.jpg`);
     assert.equal(ds[0].method, 'PUT');
     assert.equal(ds[0].expires_in, 600);
-    assert.deepEqual(ds[0].headers, { 'x-amz-content-sha256': CSHA });
+    assert.deepEqual(ds[0].headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': CSHA });
     assert.match(String(ds[0].url), /content-length/);
     assert.equal(ds[1].storage_path, `derived/${CASE}/${SHA}/w384-${CSHA2}.jpg`);
     assert.deepEqual(r.body.files, []);

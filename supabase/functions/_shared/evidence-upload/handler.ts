@@ -2,7 +2,7 @@
 // fakes). The Deno entry point (../../evidence-upload/index.ts) wires the gateway to a supabase-js
 // client carrying the CALLER's JWT: no service-role key is used (rule 4). The database decides who
 // may upload (can_upload_evidence_at, evidence_upload_target); this layer validates, maps errors and
-// presigns R2 PUTs bound to each file's SHA-256 and size.
+// presigns R2 PUTs bound to each file's SHA-256, size and type.
 import { type DbErrorLike, type Failure, fail, mapDbError, parseRequest, type UploadRequest } from './logic.ts';
 import { derivativeKey, evidenceKey, presignEvidencePut, type R2Config } from '../r2/presign.ts';
 
@@ -35,6 +35,9 @@ export async function handleEvidenceUpload(
   if (method !== 'POST') return err(fail(405, 'method_not_allowed', 'Use POST.'));
   if (!hasAuth) return err(fail(401, 'unauthorized', 'Sign in again.'));
   if (bodyText.length > MAX_BODY_CHARS) return err(fail(400, 'invalid_body', 'The request is too large.'));
+  // SEC-EF-4: the caller is verified before the body is parsed or the storage configuration is revealed.
+  const uid = await gw.verifyCaller();
+  if (!uid) return err(fail(401, 'unauthorized', 'Sign in again.'));
   let body: unknown;
   try {
     body = JSON.parse(bodyText);
@@ -48,9 +51,6 @@ export async function handleEvidenceUpload(
     gw.logError('R2 is not configured');
     return err(fail(503, 'storage_not_configured', 'File storage is not available. Try again later.'));
   }
-
-  const uid = await gw.verifyCaller();
-  if (!uid) return err(fail(401, 'unauthorized', 'Sign in again.'));
 
   const call = async (fn: string, args: Record<string, unknown>): Promise<{ data: unknown } | Reply> => {
     const { data, error } = await gw.rpc(fn, args);
@@ -95,7 +95,7 @@ export async function handleEvidenceUpload(
   const files = await Promise.all(req.files.map(async (f) => {
     const storage_path = evidenceKey(req.case_id, req.task_id, f.sha256, f.ext);
     if (stored.has(f.sha256)) return { sha256: f.sha256, status: 'already_stored', storage_path };
-    const put = await presignEvidencePut(r2, storage_path, f.sha256, at, f.size);
+    const put = await presignEvidencePut(r2, storage_path, f.sha256, at, { contentLength: f.size, contentType: f.mime });
     return { sha256: f.sha256, status: 'upload', storage_path, method: 'PUT', ...put };
   }));
   return { status: 200, body: { ok: true, case_id: req.case_id, files } };
@@ -140,7 +140,7 @@ async function handleDerivatives(
       derivatives.push({ ...base, status: 'already_stored', storage_path });
       continue;
     }
-    const put = await presignEvidencePut(r2, storage_path, d.sha256, at, d.size);
+    const put = await presignEvidencePut(r2, storage_path, d.sha256, at, { contentLength: d.size, contentType: 'image/jpeg' });
     derivatives.push({ ...base, status: 'upload', storage_path, method: 'PUT', ...put });
   }
   return { status: 200, body: { ok: true, case_id: req.case_id, files: [], derivatives } };

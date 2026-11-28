@@ -35,7 +35,7 @@ Authorization: Bearer <staff access token>          { "action": "mode" }
 
 x-send-secret: <SEND_SECRET>                        { "action": "sweep" }
    200 { ok: true, mode, results: [ { id, outcome: "sent" | "test_sent" | "failed" | "unknown" | "skipped" | "error" } ] }
-   401 wrong / missing secret · 503 not_configured
+   401 wrong / missing secret · 503 not_configured (only after the secret matched, SEC-EF-7)
 ```
 
 ## Delivering one send

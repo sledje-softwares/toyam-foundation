@@ -21,6 +21,8 @@ describe('error classification', () => {
     expect(classifyDrainError(410, 'drain_window_closed').kind).toBe('drain_closed');
     expect(classifyDrainError(401, 'device_unknown').kind).toBe('drain_closed');
     expect(classifyDrainError(400, 'invalid_input').kind).toBe('rejected');
+    expect(classifyDrainError(415, 'unsupported_type').kind).toBe('rejected');
+    expect(classifyDrainError(413, 'file_too_large').kind).toBe('rejected');
     expect(classifyDrainError(503, undefined).kind).toBe('transient');
   });
 });
@@ -132,7 +134,7 @@ describe('drainServer', () => {
     const sent: { url: string; headers: Record<string, string>; body: Record<string, unknown> }[] = [];
     const replies: [number, unknown][] = [
       [200, { ok: true, state: 'drain', deactivated_at: 'x', drain_until: 'y' }],
-      [200, { ok: true, case_id: 'c', storage_path: 'cases/c/tasks/t/a.jpg', method: 'PUT', url: 'https://r2', headers: { 'x-amz-content-sha256': 'a' }, expires_in: 600 }],
+      [200, { ok: true, case_id: 'c', storage_path: 'cases/c/tasks/t/a.jpg', method: 'PUT', url: 'https://r2', headers: { 'x-amz-content-sha256': 'a', 'content-type': 'image/jpeg' }, expires_in: 600 }],
       [422, { ok: false, error: { code: 'upload_window_closed', message: '' } }],
     ];
     const fetch: FetchLike = async (url, init) => {
@@ -144,13 +146,14 @@ describe('drainServer', () => {
     expect(await s.status()).toEqual({ state: 'drain', deactivated_at: 'x', drain_until: 'y' });
     const p = await s.presign({ case_id: 'c', task_id: 't', sha256: 'a', ext: 'jpg', device_captured_at: '2026-11-14T00:00:00Z', size_bytes: 1, mime_type: 'image/jpeg' });
     expect(p.storage_path).toBe('cases/c/tasks/t/a.jpg');
+    expect(p.headers).toEqual({ 'x-amz-content-sha256': 'a', 'content-type': 'image/jpeg' }); // PUT sends exactly these
     await expect(s.postMessage({ case_id: 'c', client_message_id: 'u', kind: 'media', body: null, task_id: 't', reply_to: null, items: [] }))
       .rejects.toMatchObject({ kind: 'window_closed' });
     await expect(s.postMessage({ case_id: 'c', client_message_id: 'u', kind: 'text', body: 'hi', task_id: null, reply_to: null, items: [] }))
       .rejects.toMatchObject({ kind: 'rejected' });
     expect(sent[0]!.url).toBe('https://x.supabase.co/functions/v1/field-drain');
     expect(sent[0]!.headers.authorization).toBeUndefined();
-    expect(sent[1]!.body).toEqual({ action: 'presign', device_id: 'd', secret: 'f'.repeat(64), task_id: 't', sha256: 'a', ext: 'jpg', device_captured_at: '2026-11-14T00:00:00Z' });
+    expect(sent[1]!.body).toEqual({ action: 'presign', device_id: 'd', secret: 'f'.repeat(64), task_id: 't', sha256: 'a', ext: 'jpg', mime: 'image/jpeg', size: 1, device_captured_at: '2026-11-14T00:00:00Z' });
     expect(sent).toHaveLength(3);
   });
 });

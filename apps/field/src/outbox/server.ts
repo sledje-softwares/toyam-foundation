@@ -184,6 +184,8 @@ export function classifyDrainError(status: number, code: string | undefined): Se
       return new ServerError('drain_closed', code);
     case 'invalid_input':
     case 'invalid_body':
+    case 'unsupported_type':
+    case 'file_too_large':
       return new ServerError('rejected', code);
     default:
       return new ServerError('transient', code ?? `http_${status}`);

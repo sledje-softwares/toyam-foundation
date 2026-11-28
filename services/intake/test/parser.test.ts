@@ -12,8 +12,21 @@ import { configFromYaml } from '../src/template-config.ts';
 
 const cfg = configFromYaml();
 
-async function decide(fixture: string, extras: { threadId?: string } = {}): Promise<IntakeDecision> {
-  const raw = readFileSync(new URL(`./fixtures/${fixture}`, import.meta.url), 'utf8');
+/**
+ * The fixtures are insurer mails as sent; in production the receiving server (Gmail on the IMAP path)
+ * prepends its Authentication-Results. `decide` adds a passing Gmail verdict for the From domain, as for a
+ * genuine insurer mail (SEC-IN-1); `auth: false` keeps the fixture as it is (no verdict → review).
+ */
+function withGmailPass(raw: string): string {
+  const domain = /^From:.*@([a-z0-9.-]+)>?\s*$/im.exec(raw)?.[1] ?? 'unknown.invalid';
+  return `Authentication-Results: mx.google.com;\r\n dkim=pass header.i=@${domain} header.s=s1 header.b=abc;\r\n`
+    + ` spf=pass (google.com: domain of x@${domain} designates 192.0.2.1 as permitted sender) smtp.mailfrom=x@${domain};\r\n`
+    + ` dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=${domain}\r\n${raw}`;
+}
+
+async function decide(fixture: string, extras: { threadId?: string; auth?: boolean } = {}): Promise<IntakeDecision> {
+  const file = readFileSync(new URL(`./fixtures/${fixture}`, import.meta.url), 'utf8');
+  const raw = extras.auth === false ? file : withGmailPass(file);
   const parsed = await fromPostalMime(await PostalMime.parse(raw), extras);
   return processEmail(parsed, cfg, { path: `emails/test/${fixture}`, sha256: 'f'.repeat(64) });
 }
@@ -95,6 +108,14 @@ describe('IndusInd (Reliance) motor OD', () => {
     assert.ok(v(d, 'policy_no'), 'policy number read from the table');
     assert.equal(v(d, 'vehicle_class'), 'TWL');
     assert.match(v(d, 'investigation_points') ?? '', /^1\. Verify the identity/);
+  });
+  it('the same mail without a trusted Authentication-Results verdict goes to review, not create_case (SEC-IN-1)', async () => {
+    const d = await decide('igi-new-od.eml', { auth: false });
+    assert.equal(d.action, 'review');
+    assert.deepEqual(d.missing_required, []);
+    assert.equal(d.sender_auth?.result, 'none');
+    assert.ok(d.notes.some((n) => /Sender not authenticated/.test(n)), d.notes.join(' | '));
+    assert.equal(v(d, 'insured_name'), 'Ravi Sharma');      // fields are still extracted for the reviewer
   });
   it('missing required field goes to review', async () => {
     const d = await decide('igi-missing-policy.eml');

@@ -99,6 +99,9 @@ export async function handleReportGenerate(method: string, hasAuth: boolean, bod
   if (method !== 'POST') return err(fail(405, 'method_not_allowed', 'Use POST.'));
   if (!hasAuth) return err(fail(401, 'unauthorized', 'Sign in again.'));
   if (bodyText.length > MAX_BODY_CHARS) return err(fail(400, 'invalid_body', 'The request is too large.'));
+  // SEC-EF-4: the caller is verified before the body is parsed.
+  const uid = await gw.verifyCaller();
+  if (!uid) return err(fail(401, 'unauthorized', 'Sign in again.'));
   let body: unknown;
   try {
     body = JSON.parse(bodyText);
@@ -108,9 +111,6 @@ export async function handleReportGenerate(method: string, hasAuth: boolean, bod
   const parsed = parseRequest(body);
   if (!parsed.ok) return err(parsed.failure);
   const req = parsed.value;
-
-  const uid = await gw.verifyCaller();
-  if (!uid) return err(fail(401, 'unauthorized', 'Sign in again.'));
   const wait = env.limit.take(`${req.mode}:${uid}`, now().getTime());
   if (wait !== null) {
     const what = req.mode === 'preview' ? 'previews' : 'reports generated';
