@@ -1,9 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
-import { setFlash } from "@/lib/flash-server";
 import { createClient } from "@/lib/supabase/server";
 import { caseHref, isGuid } from "@/lib/tasks";
 import { parseCancelForm, parseCompleteForm, parseReassignForm, readEditForm, validateEditForm, type TaskActionResult } from "@/lib/tasks-actions";
@@ -24,11 +22,15 @@ async function loadTask(supabase: Supabase, id: string) {
   return data;
 }
 
-async function done(taskId: string, caseRef: string, message: string): Promise<never> {
-  await setFlash(message);
+/**
+ * Success: the task and case pages are revalidated in place (no navigation, so the page keeps its scroll position)
+ * and the caller shows `message` as a toast with the follow-up link in `action`.
+ */
+function done(taskId: string, caseRef: string, message: string, action?: TaskActionResult["action"]): TaskActionResult {
   revalidatePath("/tasks", "layout");
+  revalidatePath(`/tasks/${taskId}`);
   revalidatePath(caseHref(caseRef), "layout");
-  redirect(`/tasks/${taskId}`);
+  return { error: null, fieldErrors: {}, message, ...(action && { action }) };
 }
 
 function fieldFail(errors: Record<string, string>): TaskActionResult {
@@ -48,7 +50,10 @@ export async function completeTaskAction(formData: FormData): Promise<TaskAction
   if (!t) return fail("This task was not found.");
   const { error } = await supabase.rpc("complete_field_task", input);
   if (error) return fail(mapDbError(error).message);
-  return done(t.id, t.cases.case_ref, `Field work marked complete: ${t.title}.`);
+  return done(t.id, t.cases.case_ref, `Field work marked complete: ${t.title}.`, {
+    label: "Open the report",
+    href: `/reports/${encodeURIComponent(t.cases.case_ref)}`,
+  });
 }
 
 /** public.cancel_field_task(p_task_id, p_reason). The database posts the event, notifies the operator and ends the hold. */
@@ -61,7 +66,7 @@ export async function cancelTaskAction(formData: FormData): Promise<TaskActionRe
   if (!t) return fail("This task was not found.");
   const { error } = await supabase.rpc("cancel_field_task", input);
   if (error) return fail(mapDbError(error).message);
-  return done(t.id, t.cases.case_ref, `Field work cancelled: ${t.title}.`);
+  return done(t.id, t.cases.case_ref, `Field work cancelled: ${t.title}.`, { label: "Open case", href: caseHref(t.cases.case_ref) });
 }
 
 /**
@@ -84,7 +89,7 @@ export async function reassignTaskAction(formData: FormData): Promise<TaskAction
   const { error } = await supabase.rpc("reassign_field_task", input);
   if (error) return fail(mapDbError(error).message);
   const name = operators.find((o) => o.id === input.p_assignee_id)?.full_name ?? "the new operator";
-  return done(t.id, t.cases.case_ref, `Field work reassigned to ${name}.`);
+  return done(t.id, t.cases.case_ref, `Field work reassigned to ${name}.`, { label: "View task", href: `/tasks/${t.id}` });
 }
 
 /** public.update_field_task(p_task_id, p_title, p_instructions, p_due_at, p_location_text): replaces all four values. */

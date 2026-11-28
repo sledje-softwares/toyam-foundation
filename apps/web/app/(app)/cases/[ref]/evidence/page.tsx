@@ -93,10 +93,10 @@ export default async function CaseEvidencePage({
               {r.evidence_type !== "note" && (
                 <span className="flex flex-wrap gap-x-3 text-xs">
                   {file && <PreviewButton file={file} name={name} />}
-                  <a href={fileHref("evidence", r.id)} target="_blank" rel="noopener noreferrer" className="text-primary underline hover:no-underline">
+                  <a href={fileHref("evidence", r.id)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-0">
                     Open<span className="sr-only"> {name} in a new tab</span>
                   </a>
-                  <a href={fileHref("evidence", r.id, { download: true })} className="text-primary underline hover:no-underline">
+                  <a href={fileHref("evidence", r.id, { download: true })} className="inline-flex min-h-11 items-center text-primary underline hover:no-underline sm:min-h-0">
                     Download<span className="sr-only"> {name}</span>
                   </a>
                 </span>

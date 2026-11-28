@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   AUTO_OWNER,
+  autoTemplate,
   canChooseOwner,
+  initialSelection,
   CLAIM_NO_KEY,
   groupBySection,
   newCaseFields,
@@ -145,5 +147,32 @@ describe("placeCreateError", () => {
       formError: "Only office staff can create cases",
       fieldErrors: {},
     });
+  });
+});
+
+describe("initial insurer and template", () => {
+  const insurers = [
+    { id: "icl", templates: [{ id: "icl-od" }] },
+    { id: "igi", templates: [{ id: "igi-od" }, { id: "igi-theft" }] },
+  ];
+
+  it("takes the template from the URL with its insurer", () => {
+    expect(initialSelection(insurers, { templateId: "igi-theft" })).toEqual({ insurerId: "igi", templateId: "igi-theft" });
+  });
+
+  it("auto-selects the only template of the chosen insurer", () => {
+    expect(initialSelection(insurers, { insurerId: "icl" })).toEqual({ insurerId: "icl", templateId: "icl-od" });
+    expect(initialSelection(insurers, { insurerId: "igi" })).toEqual({ insurerId: "igi", templateId: "" });
+  });
+
+  it("starts empty with several insurers, and with the only insurer when there is one", () => {
+    expect(initialSelection(insurers, {})).toEqual({ insurerId: "", templateId: "" });
+    expect(initialSelection(insurers, { templateId: "gone", insurerId: "nope" })).toEqual({ insurerId: "", templateId: "" });
+    expect(initialSelection([insurers[0]], {})).toEqual({ insurerId: "icl", templateId: "icl-od" });
+  });
+
+  it("auto-picks only a lone template", () => {
+    expect(autoTemplate([{ id: "a" }])).toBe("a");
+    expect(autoTemplate([{ id: "a" }, { id: "b" }])).toBe("");
   });
 });

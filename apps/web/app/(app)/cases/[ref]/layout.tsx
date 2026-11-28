@@ -8,6 +8,8 @@ import { templateLabel } from "@/lib/intake-review";
 import { canRaiseTask } from "@/lib/tasks";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 import { CaseTabs } from "@/components/cases/case-tabs";
+import { StatusStepper } from "@/components/cases/status-stepper";
+import { loadCaseFlow } from "./flow";
 import { loadCase, refParam } from "./load";
 
 export async function generateMetadata({ params }: { params: Promise<{ ref: string }> }) {
@@ -30,9 +32,10 @@ export default async function CaseLayout({ children, params }: { children: React
   if (!c) notFound();
 
   const supabase = await createClient();
-  const [messages, files] = await Promise.all([
+  const [messages, files, flow] = await Promise.all([
     supabase.from("case_messages").select("id", { count: "exact", head: true }).eq("case_id", c.id),
     supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id),
+    loadCaseFlow(c.id),
   ]);
 
   const due = dueState(c.due_at, c.status, new Date());
@@ -77,10 +80,13 @@ export default async function CaseLayout({ children, params }: { children: React
         }
         actions={
           canRaiseTask(c.status) ? (
+            // The "Next step" card carries the primary action; these stay available on every tab.
             <>
-              <ButtonLink href={newTaskHref(c.case_ref)}>Assign field task</ButtonLink>
-              <ButtonLink href={newTaskHref(c.case_ref, "re_investigation")} variant="secondary">
-                Request re-investigation
+              <ButtonLink href={newTaskHref(c.case_ref)} variant="secondary">
+                Assign field task
+              </ButtonLink>
+              <ButtonLink href={newTaskHref(c.case_ref, "re_investigation")} variant="ghost">
+                Re-investigation
               </ButtonLink>
             </>
           ) : c.status === "submitted" ? (
@@ -91,7 +97,12 @@ export default async function CaseLayout({ children, params }: { children: React
           ) : null
         }
       />
-      <dl className="-mt-3 mb-5 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+      <StatusStepper status={c.status} latestDecision={flow.latestDecision} />
+      {/* Phones: the essentials on one line; the rest is on the Overview tab. */}
+      <p className="-mt-1 mb-4 text-sm text-text-muted sm:hidden">
+        {[c.insurers?.code, c.insurer_claim_no, c.owner?.full_name ?? "Unassigned"].filter(Boolean).join(" · ")}
+      </p>
+      <dl className="-mt-1 mb-5 hidden flex-wrap gap-x-6 gap-y-1 text-sm sm:flex">
         {facts.map((f) => (
           <div key={f.label} className="flex gap-1">
             <dt className="text-text-muted">{f.label}:</dt>

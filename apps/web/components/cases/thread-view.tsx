@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui";
 import { formatDateTime, ROLE_LABELS } from "@/lib/format";
 import { TASK_KIND_LABELS } from "@/lib/cases";
@@ -26,7 +29,7 @@ function Files({ files }: { files: ThreadFile[] }) {
   return (
     <ul className="mt-2 flex flex-wrap gap-2 text-xs">
       {files.map((f) => (
-        <li key={f.id} className="rounded border border-border bg-surface px-2 py-1">
+        <li key={f.id} className="max-w-full truncate rounded border border-border bg-surface px-2 py-1">
           <span aria-hidden="true">{f.evidence_type === "photo" ? "▣" : f.evidence_type === "audio" ? "♪" : "▤"} </span>
           {f.original_filename || `${f.evidence_type} file`}
           {f.comments && f.comments.length > 0 && (
@@ -42,12 +45,45 @@ function Files({ files }: { files: ThreadFile[] }) {
   );
 }
 
-/** The case thread, oldest first. Staff-only messages (D32) are amber with a "Staff only" badge. */
+const ENTER = "transition duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none";
+
+/**
+ * The case thread, oldest first. Staff-only messages (D32) are amber with a "Staff only" badge. On wide screens the
+ * list scrolls inside its own box and opens at the latest message; messages that arrive after the page loaded (e.g.
+ * the one just sent) slide in and are scrolled into view.
+ */
 export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
+  const [initialIds] = useState(() => new Set(messages.map((m) => m.id)));
+  const box = useRef<HTMLOListElement>(null);
+  const count = useRef(messages.length);
+
+  // Open at the latest message (inside the box only, so the page itself does not jump).
+  useEffect(() => {
+    const el = box.current;
+    if (el && el.scrollHeight > el.clientHeight) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  // A new message: bring it into view.
+  useEffect(() => {
+    if (messages.length > count.current) {
+      const last = box.current?.lastElementChild as HTMLElement | null;
+      const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      last?.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    }
+    count.current = messages.length;
+  }, [messages.length]);
+
   return (
-    <ol className="space-y-3" aria-label="Case thread">
+    <ol
+      ref={box}
+      id="thread-messages"
+      className="space-y-3 lg:max-h-[min(65vh,48rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1"
+      aria-label="Case thread"
+      tabIndex={-1}
+    >
       {messages.map((m) => {
         const staff = m.visibility === "staff";
+        const enter = initialIds.has(m.id) ? "" : ENTER;
         const time = (
           <time dateTime={m.created_at} className="text-xs text-text-muted">
             {formatDateTime(m.created_at)}
@@ -56,7 +92,7 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
 
         if (m.kind === "system") {
           return (
-            <li key={m.id} className="flex flex-wrap items-center justify-center gap-2 text-center text-sm text-text-muted">
+            <li key={m.id} className={`flex flex-wrap items-center justify-center gap-2 text-center text-sm text-text-muted ${enter}`}>
               {time}
               <span>{m.body}</span>
               {staff && <StaffOnly />}
@@ -66,7 +102,7 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
 
         if (m.kind === "request") {
           return (
-            <li key={m.id} className="rounded border border-blue-300 bg-primary-soft p-3 text-sm">
+            <li key={m.id} className={`rounded border border-blue-300 bg-primary-soft p-3 text-sm ${enter}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="info">Request</Badge>
                 {m.task && (
@@ -88,7 +124,7 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
         return (
           <li
             key={m.id}
-            className={`rounded border p-3 text-sm ${staff ? "border-l-4 border-amber-300 border-l-amber-500 bg-warning-soft" : "border-border bg-surface"}`}
+            className={`rounded border p-3 text-sm ${staff ? "border-l-4 border-amber-300 border-l-amber-500 bg-warning-soft" : "border-border bg-surface"} ${enter}`}
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{m.sender?.full_name ?? "Unknown"}</span>

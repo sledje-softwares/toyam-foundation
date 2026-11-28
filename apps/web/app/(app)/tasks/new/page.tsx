@@ -6,6 +6,7 @@ import type { SearchParams } from "@/lib/list-params";
 import { canRaiseTask, caseHref, defaultKind, isCaseRef, isGuid, noFieldWorkReason } from "@/lib/tasks";
 import { emptyTaskForm, parseMode, type TaskFormValues } from "@/lib/tasks-form";
 import { Button, EmptyState, ErrorState, InlineAlert, PageHeader, StatusBadge, TextInput } from "@/components/ui";
+import { defaultOperator } from "@/lib/case-flow";
 import { loadCase, loadCaseTasks, loadChecklistOptions, loadOperators } from "./load";
 import { TaskForm } from "./task-form";
 
@@ -95,11 +96,17 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [operators, checklists, previous] = await Promise.all([
+  const [operators, checklists, previous, values] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
+    // The case's intake values (addresses, places) name the region an operator should come from.
+    supabase.from("case_field_values").select("value").eq("case_id", c.id).limit(200),
   ]);
+  const place = (values.data ?? [])
+    .map((r) => r.value ?? "")
+    .join(" \n ")
+    .slice(0, 20_000);
   if (!operators) return <ErrorState what="Field operators" />;
 
   if (operators.length === 0) {
@@ -120,7 +127,8 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     case_id: c.id,
     kind: reinv ? "re_investigation" : defaultKind(previous),
     parent_task_id: parent?.id ?? "",
-    assignee_id: parentOperator,
+    // A re-investigation goes back to the earlier operator; otherwise the suggestion (available, region, fewest open tasks).
+    assignee_id: parentOperator || defaultOperator(operators, place),
     title: reinv ? "Re-investigation" : "Field investigation",
     checklist_id: reinv ? "" : (checklists.find((o) => o.is_default)?.id ?? (checklists.length === 1 ? checklists[0].id : "")),
   };
@@ -143,6 +151,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         previous={previous}
         defaults={defaults}
         caseDueAt={c.due_at}
+        place={place}
       />
     </>
   );

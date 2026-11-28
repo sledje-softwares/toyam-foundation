@@ -1,107 +1,52 @@
 "use client";
 
-import { useState } from "react";
-import { Button, ConfirmDialog, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput, DateTimeField } from "@/components/ui";
-import type { SelectOption } from "@/components/ui";
-import { ACTION_IDLE, ACTION_REASON_MAX, COMPLETE_NOTE_MAX, type EditTaskValues, type TaskActionResult } from "@/lib/tasks-actions";
+import { useState, useTransition } from "react";
+import { Button, DateTimeField, FormField, InlineAlert, SubmitButton, Textarea, TextInput, toast, useConfirm } from "@/components/ui";
+import { ACTION_IDLE, ACTION_REASON_MAX, ACTION_REASON_MIN, type EditTaskValues, type TaskActionResult } from "@/lib/tasks-actions";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, TITLE_MAX } from "@/lib/tasks-form";
+import type { OperatorChoice } from "@/lib/case-flow";
+import { OperatorPicker } from "./operator-picker";
+
+export { CompleteTaskButton } from "./complete-task-button";
 
 type Action = (fd: FormData) => Promise<TaskActionResult>;
 
 /**
- * Task detail actions (mark complete, cancel, reassign operator, edit). Success redirects back to the task with a flash; a failure
- * is shown inline. Inputs are controlled so a failed attempt keeps what was typed.
+ * Task detail actions (cancel, reassign operator, edit; mark complete is complete-task-button.tsx). Each action
+ * refreshes the page in place and shows a toast with a follow-up link; a failure stays visible.
  */
 
-export function CompleteTaskButton({
-  taskId,
-  title,
-  action,
-  mandatoryDone = 0,
-  mandatoryTotal = 0,
-  missing = [],
-}: {
-  taskId: string;
-  title: string;
-  action: Action;
-  mandatoryDone?: number;
-  mandatoryTotal?: number;
-  missing?: string[];
-}) {
-  const [note, setNote] = useState("");
-  const [state, setState] = useState<TaskActionResult>(ACTION_IDLE);
-  const incomplete = mandatoryDone < mandatoryTotal;
-  return (
-    <div className="space-y-2">
-      <ConfirmDialog
-        trigger="Mark complete"
-        title="Mark this field task complete?"
-        confirmLabel={incomplete ? "Complete anyway" : "Mark complete"}
-        action={async (fd) => setState(await action(fd))}
-      >
-        {incomplete && (
-          <div className="mb-3">
-            <InlineAlert tone="warning" title={`${mandatoryDone} of ${mandatoryTotal} required items collected`}>
-              {missing.length > 0 && (
-                <ul className="list-disc pl-5">
-                  {missing.map((m, i) => (
-                    <li key={i}>{m}</li>
-                  ))}
-                </ul>
-              )}
-            </InlineAlert>
-          </div>
-        )}
-        <p className="mb-3">
-          Use this when the operator has finished “{title}” but could not mark it done in the app. The thread shows that the
-          office completed it and the operator is notified. Files captured before now can still arrive for the late-upload
-          period. When no field work is left, the case moves to office review.
-        </p>
-        <input type="hidden" name="task_id" value={taskId} />
-        <FormField label="Note" hint="Optional. Staff-only note in the thread and the audit log.">
-          {(p) => <Textarea {...p} name="note" rows={3} maxLength={COMPLETE_NOTE_MAX} value={note} onChange={(e) => setNote(e.target.value)} />}
-        </FormField>
-      </ConfirmDialog>
-      {state.error && (
-        <InlineAlert tone="danger" title="The task was not marked complete">
-          {state.fieldErrors.note ?? state.error}
-        </InlineAlert>
-      )}
-    </div>
-  );
+function toastResult(res: TaskActionResult, failTitle: string) {
+  if (res.error) toast({ kind: "error", title: failTitle, message: Object.values(res.fieldErrors)[0] ?? res.error });
+  else toast({ kind: "success", message: res.message ?? "Done.", action: res.action });
 }
 
 export function CancelTaskButton({ taskId, title, action }: { taskId: string; title: string; action: Action }) {
-  const [reason, setReason] = useState("");
-  const [state, setState] = useState<TaskActionResult>(ACTION_IDLE);
+  const confirm = useConfirm();
+  const [pending, start] = useTransition();
+  const run = async () => {
+    const reason = await confirm({
+      title: `Cancel “${title}”?`,
+      tone: "danger",
+      confirmLabel: "Cancel task",
+      cancelLabel: "Keep task",
+      body: "The task stops for the operator. Files captured before now can still arrive for the late-upload period. The thread shows the cancellation; the reason stays with staff.",
+      reason: { label: "Reason", hint: "Staff-only note in the thread and the audit log.", minLength: ACTION_REASON_MIN, maxLength: ACTION_REASON_MAX },
+    });
+    if (reason === null) return;
+    const fd = new FormData();
+    fd.set("task_id", taskId);
+    fd.set("reason", reason);
+    start(async () => toastResult(await action(fd), "The task was not cancelled"));
+  };
   return (
-    <div className="space-y-2">
-      <ConfirmDialog
-        trigger="Cancel task"
-        title="Cancel this field task?"
-        confirmLabel="Cancel task"
-        tone="danger"
-        action={async (fd) => setState(await action(fd))}
-      >
-        <p className="mb-3">
-          “{title}” stops for the operator. Files captured before now can still arrive for the late-upload period. The
-          thread shows the cancellation; the reason stays with staff.
-        </p>
-        <input type="hidden" name="task_id" value={taskId} />
-        <FormField label="Reason" required hint="Staff-only note in the thread and the audit log.">
-          {(p) => <Textarea {...p} name="reason" rows={3} maxLength={ACTION_REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />}
-        </FormField>
-      </ConfirmDialog>
-      {state.error && (
-        <InlineAlert tone="danger" title="The task was not cancelled">
-          {state.fieldErrors.reason ?? state.error}
-        </InlineAlert>
-      )}
-    </div>
+    <Button variant="ghost" onClick={run} disabled={pending} aria-busy={pending} className="min-h-11 text-danger hover:bg-danger-soft sm:min-h-9">
+      {pending ? "Cancelling…" : "Cancel task"}
+    </Button>
   );
 }
 
-export function ReassignTaskForm({ taskId, options, action }: { taskId: string; options: SelectOption[]; action: Action }) {
+export function ReassignTaskForm({ taskId, operators, action }: { taskId: string; operators: OperatorChoice[]; action: Action }) {
   const [open, setOpen] = useState(false);
   const [assignee, setAssignee] = useState("");
   const [reason, setReason] = useState("");
@@ -109,13 +54,30 @@ export function ReassignTaskForm({ taskId, options, action }: { taskId: string; 
 
   if (!open) {
     return (
-      <Button variant="secondary" onClick={() => setOpen(true)}>
+      <Button variant="secondary" onClick={() => setOpen(true)} className="min-h-11 sm:min-h-9">
         Reassign operator…
       </Button>
     );
   }
   return (
-    <form noValidate className="space-y-3 rounded border border-border bg-bg p-4" action={async (fd) => setState(await action(fd))}>
+    <form
+      noValidate
+      data-enter-nav
+      className="w-full animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
+      action={async (fd) => {
+        const res = await action(fd);
+        setState(res);
+        if (!res.error) {
+          toastResult(res, "");
+          setOpen(false);
+          setAssignee("");
+          setReason("");
+        }
+      }}
+    >
       <input type="hidden" name="task_id" value={taskId} />
       <h3 className="text-sm font-semibold">Reassign to another operator</h3>
       <p className="text-xs text-text-muted">
@@ -123,25 +85,22 @@ export function ReassignTaskForm({ taskId, options, action }: { taskId: string; 
         holding the task, for the late-upload period.
       </p>
       {state.error && <InlineAlert tone="danger">{state.error}</InlineAlert>}
-      {options.length === 0 ? (
+      {operators.length === 0 ? (
         <InlineAlert tone="warning">There is no other active field operator.</InlineAlert>
       ) : (
         <>
-          <FormField label="New operator" required error={state.fieldErrors.assignee_id}>
-            {(p) => (
-              <Select {...p} name="assignee_id" value={assignee} onChange={(e) => setAssignee(e.target.value)} options={options} placeholder="Choose…" />
-            )}
-          </FormField>
+          <OperatorPicker operators={operators} value={assignee} onChange={setAssignee} legend="New operator" error={state.fieldErrors.assignee_id} />
           <FormField label="Reason" required error={state.fieldErrors.reason} hint="Staff-only note in the thread and the audit log.">
             {(p) => <Textarea {...p} name="reason" rows={3} maxLength={ACTION_REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />}
           </FormField>
         </>
       )}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <span className="hidden text-xs text-text-muted sm:inline">Ctrl+Enter to reassign</span>
         <Button variant="secondary" onClick={() => setOpen(false)}>
           Close
         </Button>
-        {options.length > 0 && <SubmitButton pendingLabel="Reassigning…">Reassign</SubmitButton>}
+        {operators.length > 0 && <SubmitButton pendingLabel="Reassigning…">Reassign</SubmitButton>}
       </div>
     </form>
   );
@@ -168,6 +127,7 @@ export function EditTaskForm({
     return (
       <Button
         variant="secondary"
+        className="min-h-11 sm:min-h-9"
         onClick={() => {
           setV(defaults);
           setState(ACTION_IDLE);
@@ -179,7 +139,22 @@ export function EditTaskForm({
     );
   }
   return (
-    <form noValidate className="space-y-3 rounded border border-border bg-bg p-4" action={async (fd) => setState(await action(fd))}>
+    <form
+      noValidate
+      data-enter-nav
+      className="w-full animate-slide-up space-y-3 rounded border border-border bg-bg p-4"
+      onKeyDown={(ev) => {
+        if (ev.key === "Escape") setOpen(false);
+      }}
+      action={async (fd) => {
+        const res = await action(fd);
+        setState(res);
+        if (!res.error) {
+          toastResult(res, "");
+          setOpen(false);
+        }
+      }}
+    >
       <input type="hidden" name="task_id" value={taskId} />
       <h3 className="text-sm font-semibold">Edit task</h3>
       <p className="text-xs text-text-muted">The operator is notified and the thread notes what changed.</p>
@@ -191,14 +166,15 @@ export function EditTaskForm({
         {(p) => <Textarea {...p} name="instructions" rows={4} value={v.instructions} onChange={set("instructions")} maxLength={INSTRUCTIONS_MAX} />}
       </FormField>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FormField label="Due (India time)" hint="Leave empty for no due time." error={e.due_at}>
-          {(p) => <DateTimeField {...p} name="due_at" value={v.due_at} onValueChange={(w) => setV({ ...v, due_at: w })} />}
+        <FormField label="Due (India time)" hint="dd/mm/yyyy hh:mm. Leave empty for no due time." error={e.due_at}>
+          {(p) => <DateTimeField {...p} name="due_at" value={v.due_at} onValueChange={(w) => setV((cur) => ({ ...cur, due_at: w }))} />}
         </FormField>
         <FormField label="Location" error={e.location}>
           {(p) => <TextInput {...p} name="location" value={v.location} onChange={set("location")} maxLength={LOCATION_MAX} autoComplete="off" />}
         </FormField>
       </div>
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-end">
+        <span className="hidden text-xs text-text-muted sm:inline">Ctrl+Enter to save</span>
         <Button variant="secondary" onClick={() => setOpen(false)}>
           Close
         </Button>

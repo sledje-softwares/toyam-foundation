@@ -151,7 +151,7 @@ export default async function TasksPage({ searchParams }: { searchParams: Promis
       cell: (r) => <DueText task={r} now={now} />,
     },
     { key: "checklist", header: "Checklist", align: "right", cell: (r) => progressLabel(checklist.get(r.id)) ?? "—" },
-    { key: "created_at", header: "Assigned", sortable: true, cell: (r) => formatRelativeDay(r.created_at, now) },
+    { key: "created_at", header: "Assigned", sortable: true, mobile: "hide", cell: (r) => formatRelativeDay(r.created_at, now) },
   ];
 
   // Office staff see only their own cases' tasks (D44, RLS), so they get no scope filter.
