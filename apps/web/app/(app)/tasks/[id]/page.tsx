@@ -18,7 +18,7 @@ import {
 import { DueText, TaskKindBadge } from "@/components/tasks/task-badges";
 import { CancelTaskButton, CompleteTaskButton, EditTaskForm, ReassignTaskForm } from "@/components/tasks/task-actions";
 import { canCompleteOnCase, canManageTask, canReassignOnCase, editDefaults } from "@/lib/tasks-actions";
-import { cancelTaskAction, completeTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
+import { cancelTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
 import { loadOperators } from "../new/load";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 
@@ -111,12 +111,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   // Completing is refused on submitted / closed / cancelled cases too (left-over work there is cancelled).
   const canComplete = manage && canCompleteOnCase(c.status);
   const operators = canReassign ? await loadOperators(supabase, now) : null;
-  const operatorOptions = (operators ?? [])
-    .filter((o) => o.id !== t.assignee?.id)
-    .map((o) => ({
-      value: o.id,
-      label: [o.full_name, o.region, plural(o.open_tasks, "open task"), o.availability].filter(Boolean).join(" · "),
-    }));
+  const otherOperators = (operators ?? []).filter((o) => o.id !== t.assignee?.id);
 
   const reinvHref = `/tasks/new?case=${encodeURIComponent(c.case_ref)}&kind=reinvestigation&parent=${t.id}`;
 
@@ -154,15 +149,13 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
         <div className="space-y-5">
           {manage && (
             <Section title="Manage task">
-              <div className="flex flex-wrap items-start gap-3">
-                {canComplete && <CompleteTaskButton
-                    taskId={t.id}
-                    title={t.title}
-                    action={completeTaskAction}
-                    mandatoryDone={progress.mandatoryDone}
-                    mandatoryTotal={progress.mandatoryTotal}
-                    missing={missingMandatory(items)}
-                  />}
+              {canComplete && progress.mandatoryTotal > progress.mandatoryDone && (
+                <p className="mb-3 text-sm text-warning">
+                  {progress.mandatoryTotal - progress.mandatoryDone} of {progress.mandatoryTotal} required checklist items not collected yet.
+                </p>
+              )}
+              <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:gap-3">
+                {canComplete && <CompleteTaskButton taskId={t.id} title={t.title} missing={missingMandatory(items)} variant="primary" />}
                 {canReassign && (
                   <EditTaskForm
                     taskId={t.id}
@@ -173,7 +166,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 )}
                 {canReassign &&
                   (operators ? (
-                    <ReassignTaskForm taskId={t.id} options={operatorOptions} action={reassignTaskAction} />
+                    <ReassignTaskForm taskId={t.id} operators={otherOperators} action={reassignTaskAction} />
                   ) : (
                     <p className="text-sm text-danger">The operators could not be loaded.</p>
                   ))}

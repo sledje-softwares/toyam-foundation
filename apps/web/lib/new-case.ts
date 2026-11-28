@@ -10,6 +10,28 @@ import { asOptions, FIELD_PREFIX, normaliseValue, type FieldType } from "./repor
 import { isGuid } from "./cases";
 
 type UserRole = Enums<"user_role">;
+
+/**
+ * Initial insurer / template on the one-page New case form (D49): a template in the URL picks its insurer; an insurer
+ * with a single template in use (or the only insurer) gets that template without a click.
+ */
+export function initialSelection(
+  insurers: { id: string; templates: { id: string }[] }[],
+  want: { insurerId?: string | null; templateId?: string | null },
+): { insurerId: string; templateId: string } {
+  if (want.templateId) {
+    const owner = insurers.find((i) => i.templates.some((t) => t.id === want.templateId));
+    if (owner) return { insurerId: owner.id, templateId: want.templateId };
+  }
+  const insurer = insurers.find((i) => i.id === want.insurerId) ?? (insurers.length === 1 ? insurers[0] : null);
+  if (!insurer) return { insurerId: "", templateId: "" };
+  return { insurerId: insurer.id, templateId: autoTemplate(insurer.templates) };
+}
+
+/** The template chosen without asking: the only one in use, else none. */
+export function autoTemplate(templates: { id: string }[]): string {
+  return templates.length === 1 ? templates[0].id : "";
+}
 type ClaimType = Enums<"claim_type">;
 
 export const CLAIM_NO_KEY = "insurer_claim_no";

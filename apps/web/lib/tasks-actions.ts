@@ -17,7 +17,13 @@ export const ACTION_REASON_MIN = 3;
 export const ACTION_REASON_MAX = 500;
 const MAX_DUE_DAYS = 366;
 
-export type TaskActionResult = { error: string | null; fieldErrors: Record<string, string>; message?: string };
+/** `message` (and the optional follow-up link `action`) is shown as a toast on success. */
+export type TaskActionResult = {
+  error: string | null;
+  fieldErrors: Record<string, string>;
+  message?: string;
+  action?: { label: string; href: string };
+};
 export const ACTION_IDLE: TaskActionResult = { error: null, fieldErrors: {} };
 
 /** D44: orchestrator / admin act on every case, office staff on the cases they own; only open tasks change. */
