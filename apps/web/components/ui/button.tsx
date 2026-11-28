@@ -3,7 +3,7 @@ import Link from "next/link";
 export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BASE =
-  "inline-flex h-9 min-w-8 items-center justify-center gap-2 rounded px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-60";
+  "inline-flex h-11 min-w-11 items-center justify-center gap-2 rounded px-4 text-sm font-medium sm:h-9 sm:min-w-8 disabled:cursor-not-allowed disabled:opacity-60";
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: "bg-primary text-white hover:bg-primary-hover",
   secondary: "border border-border-input bg-surface text-text hover:bg-slate-100",

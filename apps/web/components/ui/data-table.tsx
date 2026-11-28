@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { buildHref, nextSort, type ListParams, type SearchParams } from "@/lib/list-params";
+import { RovingRows } from "./roving";
 
 export type Column<Row> = {
   key: string;
@@ -80,14 +81,16 @@ export function DataTable<Row>({
             })}
           </nav>
         )}
+        <RovingRows>
         <ul aria-label={caption} className="space-y-2">
           {rows.map((row) => (
-            <li key={rowKey(row)} className="rounded border border-border bg-surface p-3">
+            <li key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="relative rounded border border-border bg-surface p-3 [&_a:not([data-roving-target])]:relative [&_a:not([data-roving-target])]:z-10 [&_button]:relative [&_button]:z-10">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {first && (
                   <p className="mr-auto min-w-0 break-words text-sm font-semibold">
                     {rowHref ? (
-                      <Link href={rowHref(row)} className="text-primary underline hover:no-underline">
+                      // The link covers the card (after:inset-0), so the whole card is the tap target.
+                      <Link href={rowHref(row)} data-roving-target className="text-primary underline after:absolute after:inset-0 after:rounded hover:no-underline">
                         {cell(row, first)}
                       </Link>
                     ) : (
@@ -116,9 +119,10 @@ export function DataTable<Row>({
             </li>
           ))}
         </ul>
+        </RovingRows>
       </div>
       {/* Tablets and up: the table. */}
-      <div className="hidden overflow-x-auto rounded border border-border bg-surface md:block">
+      <RovingRows className="hidden overflow-x-auto rounded border border-border bg-surface md:block">
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">{caption}</caption>
           <thead className="sticky top-0 bg-slate-100 text-left text-xs uppercase tracking-wide text-text-muted">
@@ -152,13 +156,13 @@ export function DataTable<Row>({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={rowKey(row)} className="border-t border-border hover:bg-primary-soft">
+              <tr key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="border-t border-border hover:bg-primary-soft">
                 {columns.map((c, i) => {
                   const content = cell(row, c);
                   return (
                     <td key={c.key} className={`h-10 px-3 py-2 align-middle ${c.align === "right" ? "text-right" : ""}`}>
                       {i === 0 && rowHref ? (
-                        <Link href={rowHref(row)} className="font-medium text-primary underline hover:no-underline">
+                        <Link href={rowHref(row)} data-roving-target className="font-medium text-primary underline hover:no-underline">
                           {content}
                         </Link>
                       ) : (
@@ -171,7 +175,7 @@ export function DataTable<Row>({
             ))}
           </tbody>
         </table>
-      </div>
+      </RovingRows>
     </>
   );
 }

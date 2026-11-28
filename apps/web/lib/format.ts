@@ -49,6 +49,14 @@ export function formatDate(v: DateInput): string {
   return `${p.day} ${p.month} ${p.year}`;
 }
 
+/** "12/11/2026" in IST (compact, e.g. in dense tables and next to date inputs). */
+export function formatDmy(v: DateInput): string {
+  const d = toDate(v);
+  if (!d) return EMPTY;
+  const p = new Intl.DateTimeFormat("en-GB", { timeZone: TZ, day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
+  return p;
+}
+
 /** "12 Nov 2026, 14:05" in IST. */
 export function formatDateTime(v: DateInput): string {
   const d = toDate(v);

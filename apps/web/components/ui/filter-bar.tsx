@@ -83,7 +83,7 @@ export function FilterBar({
             <label htmlFor="filter-q" className="mb-1 block text-xs font-medium text-text-muted">
               {searchLabel ?? "Search"}
             </label>
-            <TextInput id="filter-q" type="search" value={q} onChange={(e) => onSearch(e.target.value)} autoComplete="off" />
+            <TextInput id="filter-q" type="search" data-page-search aria-keyshortcuts="/" value={q} onChange={(e) => onSearch(e.target.value)} autoComplete="off" />
           </div>
         )}
         {filters.length > 0 && (

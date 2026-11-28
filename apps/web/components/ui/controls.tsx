@@ -1,5 +1,5 @@
 const CONTROL =
-  "h-9 w-full rounded border border-border-input bg-surface px-3 text-sm text-text placeholder:text-text-muted disabled:bg-slate-100 aria-[invalid=true]:border-danger";
+  "h-11 w-full rounded border border-border-input bg-surface px-3 text-base sm:h-9 sm:text-sm text-text placeholder:text-text-muted disabled:bg-slate-100 aria-[invalid=true]:border-danger";
 
 export function TextInput({ className = "", ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input className={`${CONTROL} ${className}`} {...rest} />;
@@ -32,7 +32,7 @@ export function Textarea({ className = "", rows = 4, ...rest }: React.TextareaHT
 /** Checkbox with its own label (not wrapped in FormField). */
 export function Checkbox({ label, className = "", ...rest }: React.InputHTMLAttributes<HTMLInputElement> & { label: string }) {
   return (
-    <label className={`inline-flex min-h-8 items-center gap-2 text-sm text-text ${className}`}>
+    <label className={`inline-flex min-h-11 items-center gap-2 sm:min-h-8 text-sm text-text ${className}`}>
       <input type="checkbox" className="size-4 rounded border-border-input" {...rest} />
       {label}
     </label>

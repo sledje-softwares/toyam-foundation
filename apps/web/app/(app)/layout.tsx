@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 import { NAV_ITEMS, type NavBadge } from "@/lib/nav";
 import { NavLinks } from "@/components/nav-links";
 import { Toaster } from "@/components/ui/toaster";
+import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
 import { SignOutForm } from "@/components/file-cache/sign-out-form";
 import { AppShell } from "@/components/app-shell";
@@ -32,7 +33,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (failedMail?.count) badges.failedMail = failedMail.count;
 
   return (
-    <>
+    <UxProvider>
       <AppShell
         brand={
           <Link href="/dashboard" className="block truncate text-base font-semibold text-text">
@@ -59,6 +60,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <FileCacheProvider userId={profile.id}>{children}</FileCacheProvider>
       </AppShell>
       <Toaster />
-    </>
+    </UxProvider>
   );
 }
