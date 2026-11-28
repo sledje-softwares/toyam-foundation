@@ -228,6 +228,12 @@ isOneToOne: false
       referencedRelation: "v_evidence_processing"
       referencedColumns: ["evidence_id"]
     },{
+      foreignKeyName: "case_field_values_source_evidence_id_fkey"
+      columns: ["source_evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
+    },{
       foreignKeyName: "case_field_values_updated_by_fkey"
       columns: ["updated_by"]
 isOneToOne: false
@@ -885,6 +891,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
       referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_comments_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
     }
                   ]
                 },"evidence_derivatives": {
@@ -910,6 +922,12 @@ isOneToOne: false
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_derivatives_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
       referencedColumns: ["evidence_id"]
     }
                   ]
@@ -944,6 +962,12 @@ isOneToOne: false
       referencedRelation: "v_evidence_processing"
       referencedColumns: ["evidence_id"]
     },{
+      foreignKeyName: "evidence_field_matches_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
+    },{
       foreignKeyName: "evidence_field_matches_field_id_fkey"
       columns: ["field_id"]
 isOneToOne: false
@@ -953,14 +977,14 @@ isOneToOne: false
                   ]
                 },"evidence_labels": {
                   Row: {
-                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"]
+                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"]
+                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null
                   }
                   Update: {
-                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"]
+                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null
                   }
                   Relationships: [
                     {
@@ -986,6 +1010,12 @@ isOneToOne: false
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_labels_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
       referencedColumns: ["evidence_id"]
     }
                   ]
@@ -1018,6 +1048,12 @@ isOneToOne: false
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_ocr_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
       referencedColumns: ["evidence_id"]
     }
                   ]
@@ -1070,6 +1106,12 @@ isOneToOne: false
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "field_suggestions_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
       referencedColumns: ["evidence_id"]
     },{
       foreignKeyName: "field_suggestions_field_id_fkey"
@@ -1243,6 +1285,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
       referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "processing_jobs_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
     }
                   ]
                 },"profiles": {
@@ -1282,6 +1330,12 @@ isOneToOne: false
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "report_annexures_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
       referencedColumns: ["evidence_id"]
     },{
       foreignKeyName: "report_annexures_report_id_fkey"
@@ -1677,6 +1731,32 @@ isOneToOne: false
                 },"v_evidence_processing": {
                   Row: {
                     "case_id": string,"evidence_id": string,"state": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    }
+                  ]
+                },"v_field_evidence_labels": {
+                  Row: {
+                    "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"evidence_id": string,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null
                   }
                   ComputedFields: never
                   Relationships: [

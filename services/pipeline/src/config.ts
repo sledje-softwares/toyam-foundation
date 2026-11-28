@@ -2,6 +2,7 @@
 // `describeConfig()` reports only which ones are set.
 import { hostname } from 'node:os';
 import { API_KEY_ENV, PROVIDERS, parseModelRef } from '../../labeller/src/providers.ts';
+import { STATEMENT_CATEGORIES } from '../../labeller/src/prompt.ts';
 import type { ModelRef, Provider } from '../../labeller/src/providers.ts';
 import type { R2Config } from '../../../supabase/functions/_shared/r2/presign.ts';
 import type { Stage } from './types.ts';
@@ -36,6 +37,10 @@ export interface Config {
     manualTimeoutMs: number;
     pdfTextChars: number;
     ocrExcerptChars: number;
+    escalationEdge: number;            // D56: long edge of the escalation image without a 1600 px copy
+    escalationMaxTokens: number;       // room for a transcript (and adaptive thinking)
+    transcribeCategories: string[];    // categories always escalated for a transcript
+    manualEscalation: boolean;         // manual mode: escalation requests (high-res image) as well
   };
   ocr: {
     engine: 'none' | 'http';
@@ -132,6 +137,12 @@ export function loadConfig(env: Record<string, string | undefined>): { config: C
   const effortRaw = env.LABEL_EFFORT ?? 'default';
   const effort = effortRaw === 'default' || effortRaw === '' ? null : (['low', 'medium', 'high'].includes(effortRaw) ? effortRaw as 'low' | 'medium' | 'high' : null);
   if (effortRaw && effortRaw !== 'default' && !effort) errors.push(`LABEL_EFFORT must be low, medium, high or default (got "${effortRaw}")`);
+  const transcribeRaw = (env.LABEL_TRANSCRIBE_CATEGORIES ?? '').trim();
+  const transcribeCategories = transcribeRaw === '' ? [...STATEMENT_CATEGORIES]
+    : transcribeRaw === 'none' ? [] : transcribeRaw.split(',').map((c) => c.trim()).filter(Boolean);
+  for (const c of transcribeCategories) if (!/^[a-z][a-z0-9_]{1,60}$/.test(c)) errors.push(`LABEL_TRANSCRIBE_CATEGORIES: "${c}" is not a category code`);
+  const manualEscRaw = (env.LABEL_MANUAL_ESCALATION ?? 'on').trim();
+  if (!['on', 'off'].includes(manualEscRaw)) errors.push(`LABEL_MANUAL_ESCALATION must be on or off (got "${manualEscRaw}")`);
 
   // ---- OCR ------------------------------------------------------------------------------------------
   const ocrEngine = (env.OCR_ENGINE ?? 'none').trim();
@@ -171,6 +182,11 @@ export function loadConfig(env: Record<string, string | undefined>): { config: C
       manualTimeoutMs: num(env, 'LABEL_MANUAL_TIMEOUT_S', 1800, 5, 86_400, errors) * 1000,
       pdfTextChars: num(env, 'LABEL_PDF_TEXT_CHARS', 4000, 200, 50_000, errors),
       ocrExcerptChars: num(env, 'LABEL_OCR_EXCERPT_CHARS', 600, 0, 5000, errors),
+      // D56: Sonnet 5.5 takes up to 2576 px (3.75 MP); 1600 matches the field app's large copy
+      escalationEdge: num(env, 'LABEL_ESCALATION_EDGE', 1600, 384, 2576, errors),
+      escalationMaxTokens: num(env, 'LABEL_ESCALATION_MAX_TOKENS', 16000, 1024, 64000, errors),
+      transcribeCategories,
+      manualEscalation: manualEscRaw !== 'off',
     },
     ocr: {
       engine: ocrEngine === 'http' ? 'http' : 'none',
@@ -197,6 +213,8 @@ export function describeConfig(c: Config): Record<string, string | number | bool
     label_model: c.label.primary ? `${c.label.primary.provider}/${c.label.primary.model}` : null,
     escalation_model: c.label.escalation ? `${c.label.escalation.provider}/${c.label.escalation.model}` : null,
     escalation_threshold: c.label.threshold,
+    escalation_edge: c.label.escalationEdge,
+    transcribe_categories: c.label.transcribeCategories,
     label_effort: c.label.effort,
     ocr_engine: c.ocr.engine,
     r2_configured: c.r2 !== null,

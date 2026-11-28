@@ -1,7 +1,10 @@
 // `label` stage (D30, D34, D35, D37): one vision call per file at ~384 px with the per-template prompt;
 // labels + field matches + needs_detail + a description only where useful. Low confidence goes straight to
 // the escalation model under `<version>+esc`; the first model's labels are kept inactive.
-import { parseLabelAnswer, USER_INSTRUCTION } from '../../../labeller/src/prompt.ts';
+// D56: a written statement (a statement category, or a detail reason naming prose) is escalated even when the
+// first answer is confident, and the escalation model always gets a high-resolution image (the field app's
+// 1600 px copy, else the original shrunk to `escalationEdge`) and is asked for a verbatim transcript.
+import { parseLabelAnswer, STATEMENT_CATEGORIES, TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, wantsTranscript } from '../../../labeller/src/prompt.ts';
 import type { LabelAnswer } from '../../../labeller/src/prompt.ts';
 import type { ImageInput } from '../../../labeller/src/providers.ts';
 import { costOf } from '../../../labeller/src/prices.ts';
@@ -18,6 +21,12 @@ import type { Evidence, Job, LabelResult, OcrRow, StageOutcome } from '../types.
 
 export const ESCALATION_SUFFIX = '+esc';
 export const LABEL_EDGE = 384;
+/** Width of the field app's large copy (record_device_derivative), preferred for the escalation model. */
+export const HIGH_COPY_EDGE = 1600;
+/** Long edge for the escalation image when there is no 1600 px copy (LABEL_ESCALATION_EDGE). */
+export const DEFAULT_ESCALATION_EDGE = 1600;
+/** Sonnet 5.5 accepts up to 2576 px on the long edge (about 3.75 MP, up to ~4784 image tokens). */
+export const MAX_ESCALATION_EDGE = 2576;
 /** PDFs with at least this much text are labelled from their text layer instead of a rendered page. */
 export const MIN_PDF_TEXT = 40;
 
@@ -34,17 +43,25 @@ export interface LabelDeps {
   maxOriginalBytes: number;            // originals fetched for resizing / PDF text
   pdfTextChars: number;                // PDF text sent to the model, at most
   ocrExcerptChars?: number;            // OCR excerpt added after the image (default 600; 0 = off)
+  escalationEdge?: number;             // long edge for the escalation image without a 1600 px copy (default 1600)
+  transcribeCategories?: readonly string[];  // categories that always escalate for a transcript (default STATEMENT_CATEGORIES)
 }
+
+type EscalationReason = 'unusable' | 'low_confidence' | 'statement';
 
 export function isEscalationVersion(v: string): boolean {
   return v.endsWith(ESCALATION_SUFFIX);
 }
 
-interface Input {
+export interface Input {
   image: ImageInput | null;
   instruction: string;
-  source: 'copy' | 'resized_original' | 'pdf_text' | 'pdf_render';
+  source: 'copy' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
+  edge: number | null;                 // long edge of the image sent (null for text)
 }
+
+/** `high`: the escalation model's input (D56): 1600 px copy or the original at `edge`, transcript asked for. */
+export interface InputOptions { high?: boolean; edge?: number }
 
 /** Trim to `max` characters at a word boundary, collapsing runs of spaces and blank lines. */
 export function excerpt(text: string, max: number): string {
@@ -75,14 +92,21 @@ function withOcr(instruction: string, rows: OcrRow[], max: number): string {
   return ex ? `${instruction}\nText read from this file by OCR (excerpt, may contain errors):\n<ocr_text>\n${ex}\n</ocr_text>` : instruction;
 }
 
-/** Choose what the model sees: the field app's 384 px copy, else the original shrunk here, else PDF text / page 1. */
+/**
+ * Choose what the model sees: the field app's 384 px copy, else the original shrunk here, else PDF text / page 1.
+ * With `high` (escalation): the 1600 px copy, else the original (or PDF page 1) at `edge`; PDF text stays text.
+ */
 export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'resizer' | 'pdf' | 'maxOriginalBytes' | 'pdfTextChars' | 'ocrExcerptChars'>,
-                                   signal?: AbortSignal): Promise<Input | { skip: string }> {
+                                   signal?: AbortSignal, opts: InputOptions = {}): Promise<Input | { skip: string }> {
   if (!ev.storage_path) return { skip: 'no_file' };
+  const high = opts.high === true;
+  const edge = high ? Math.min(Math.max(Math.round(opts.edge ?? DEFAULT_ESCALATION_EDGE), LABEL_EDGE), MAX_ESCALATION_EDGE) : LABEL_EDGE;
+  const copyWidth = high ? HIGH_COPY_EDGE : LABEL_EDGE;
+  const base = high ? TRANSCRIBE_INSTRUCTION : USER_INSTRUCTION;
   // whatever OCR exists now (device OCR may arrive after this job was claimed: then it is simply not used)
   const [ocr, copy] = await Promise.all([
     deps.db.getCurrentOcr(ev.id),
-    isPdf(ev.mime_type) ? Promise.resolve(null) : deps.db.getDerivative(ev.id, LABEL_EDGE),
+    isPdf(ev.mime_type) ? Promise.resolve(null) : deps.db.getDerivative(ev.id, copyWidth),
   ]);
   const excerptChars = deps.ocrExcerptChars ?? 600;
   if (isPdf(ev.mime_type)) {
@@ -91,6 +115,7 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
       return {
         image: null,
         source: 'pdf_text',
+        edge: null,
         instruction: [
           'This file is a PDF document; instead of an image, here is the text of its first pages.',
           'Label it with the same rules and answer format.',
@@ -101,27 +126,36 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
       };
     }
     const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxOriginalBytes, signal });
-    const page = await deps.pdf.renderFirstPage(bytes, LABEL_EDGE);
+    const page = await deps.pdf.renderFirstPage(bytes, edge);
     if (!page) return { skip: 'pdf_without_text_layer_no_renderer' };
-    return { image: { base64: b64(page.bytes), mimeType: 'image/jpeg', longEdge: Math.max(page.width, page.height) }, instruction: withOcr(USER_INSTRUCTION, ocr, excerptChars), source: 'pdf_render' };
+    const long = Math.max(page.width, page.height);
+    return { image: { base64: b64(page.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'pdf_render', edge: long };
   }
   if (copy) {
     // copies sit next to the field files (R2 today; D53 adds a backend column when evidence moves)
-    const bytes = await getVerified(deps.store, 'r2', copy.storage_path, copy.sha256, { maxBytes: 2_000_000, signal });
-    const edge = Math.max(copy.pixel_width ?? LABEL_EDGE, copy.pixel_height ?? 0) || LABEL_EDGE;
-    return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: edge }, instruction: withOcr(USER_INSTRUCTION, ocr, excerptChars), source: 'copy' };
+    const bytes = await getVerified(deps.store, 'r2', copy.storage_path, copy.sha256, { maxBytes: high ? 8_000_000 : 2_000_000, signal });
+    const long = Math.max(copy.pixel_width ?? copyWidth, copy.pixel_height ?? 0) || copyWidth;
+    if (high && edge < long) {
+      // a smaller escalation edge (cost lever): shrink the 1600 px copy instead of fetching the original
+      const small = await deps.resizer.toJpeg(bytes, edge);
+      const e2 = Math.max(small.width, small.height);
+      return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: e2 }, instruction: withOcr(base, ocr, excerptChars), source: 'copy_1600', edge: e2 };
+    }
+    return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: high ? 'copy_1600' : 'copy', edge: long };
   }
   if (!RESIZABLE_MIME.has((ev.mime_type ?? '').toLowerCase())) return { skip: 'unsupported_image_type' };
   const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxOriginalBytes, signal });
-  const small = await deps.resizer.toJpeg(bytes, LABEL_EDGE);
-  return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: Math.max(small.width, small.height) }, instruction: withOcr(USER_INSTRUCTION, ocr, excerptChars), source: 'resized_original' };
+  const small = await deps.resizer.toJpeg(bytes, edge);
+  const long = Math.max(small.width, small.height);
+  return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'resized_original', edge: long };
 }
 
 function b64(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
-function toResult(a: LabelAnswer, model: string, version: string): LabelResult {
+/** `transcript` only from the escalation model (it saw the high-resolution image and was asked for one). */
+function toResult(a: LabelAnswer, model: string, version: string, withTranscript: boolean): LabelResult {
   return {
     pipeline_version: version,
     model,
@@ -130,12 +164,16 @@ function toResult(a: LabelAnswer, model: string, version: string): LabelResult {
     needs_detail: a.needs_detail,
     detail_reason: a.detail_reason,
     description: a.description,
+    transcript: withTranscript ? a.transcript : null,
   };
 }
 
 export function createLabelStage(deps: LabelDeps) {
+  const escalationEdge = deps.escalationEdge ?? DEFAULT_ESCALATION_EDGE;
+  const transcribeCategories = deps.transcribeCategories ?? STATEMENT_CATEGORIES;
+
   async function ask(model: LabelModel, role: 'primary' | 'escalation', job: Job, ev: Evidence, ctx: TemplateContext, input: Input,
-                     version: string, signal?: AbortSignal): Promise<{ reply: LabelReply; answer: LabelAnswer }> {
+                     version: string, signal?: AbortSignal, reason?: EscalationReason | 'queued'): Promise<{ reply: LabelReply; answer: LabelAnswer }> {
     let reply: LabelReply;
     try {
       reply = await model.label({
@@ -143,7 +181,10 @@ export function createLabelStage(deps: LabelDeps) {
         system: ctx.system,
         instruction: input.instruction,
         image: input.image,
-        meta: { evidence_id: ev.id, template_id: ctx.templateId, pipeline_version: version, categories: [...ctx.codes], fields: [...ctx.fieldKeys] },
+        meta: {
+          evidence_id: ev.id, template_id: ctx.templateId, pipeline_version: version, categories: [...ctx.codes], fields: [...ctx.fieldKeys],
+          role, input_source: input.source, image_edge: input.edge,
+        },
         signal,
       });
     } catch (err) {
@@ -153,9 +194,11 @@ export function createLabelStage(deps: LabelDeps) {
     const answer = parseLabelAnswer(reply.text, ctx.codes, ctx.fieldKeys);
     const u = reply.usage;
     deps.log.log('info', 'model_call', {
-      job_id: job.id, evidence_id: ev.id, stage: 'label', role, model: reply.model, input_source: input.source,
+      job_id: job.id, evidence_id: ev.id, stage: 'label', role, model: reply.model, input_source: input.source, input_edge: input.edge,
+      escalation_reason: reason,
       ok: answer.ok, parse_error: answer.error ? answer.error.slice(0, 200) : undefined,
       top_confidence: answer.labels[0]?.confidence ?? null,
+      transcript_chars: answer.transcript ? answer.transcript.length : undefined,
       input_tokens: u?.input, cached_read_tokens: u?.cachedRead, cache_write_tokens: u?.cacheWrite, output_tokens: u?.output,
       cost_usd: u ? costOf(reply.model, u) : null, latency_ms: reply.latencyMs,
     });
@@ -168,27 +211,35 @@ export function createLabelStage(deps: LabelDeps) {
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
     if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
 
-    const [ctx, input] = await Promise.all([deps.templates.get(ev.template_id), prepareInput(ev, deps, signal)]);
+    const v = job.pipeline_version;
+    const queuedEscalation = isEscalationVersion(v);
+    const high: InputOptions = { high: true, edge: escalationEdge };
+    const [ctx, input] = await Promise.all([deps.templates.get(ev.template_id), prepareInput(ev, deps, signal, queuedEscalation ? high : {})]);
     if ('skip' in input) return { status: 'skipped', reason: input.skip };
 
-    const v = job.pipeline_version;
-    // a queued escalation (the immediate one failed earlier): the escalation model only
-    if (isEscalationVersion(v)) {
+    // a queued escalation (the immediate one failed earlier): the escalation model only, at high resolution
+    if (queuedEscalation) {
       const model = deps.escalation ?? deps.primary;
-      const { reply, answer } = await ask(model, 'escalation', job, ev, ctx, input, v, signal);
+      const { reply, answer } = await ask(model, 'escalation', job, ev, ctx, input, v, signal, 'queued');
       if (!answer.ok) return { status: 'failed', reason: `unusable_answer: ${answer.error ?? ''}`.slice(0, 300) };
-      const out = await deps.db.recordLlmLabels(ev.id, toResult(answer, reply.model, v));
-      deps.log.log('info', 'labels_recorded', { job_id: job.id, evidence_id: ev.id, version: v, labels: out.labels, field_matches: out.field_matches, held_for_review: out.held_for_review });
+      const out = await deps.db.recordLlmLabels(ev.id, toResult(answer, reply.model, v, true));
+      deps.log.log('info', 'labels_recorded', {
+        job_id: job.id, evidence_id: ev.id, version: v, labels: out.labels, field_matches: out.field_matches, held_for_review: out.held_for_review,
+        transcript: answer.transcript !== null,
+      });
       return { status: 'done' };
     }
 
     const first = await ask(deps.primary, 'primary', job, ev, ctx, input, v, signal);
     const top = first.answer.labels[0]?.confidence ?? 0;
-    const wantEscalation = deps.escalation !== null && (!first.answer.ok || top < deps.threshold);
+    // PDFs with a text layer are not escalated for a transcript: their text is already stored (pdf_text_layer OCR)
+    const statement = input.source !== 'pdf_text' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
+    const reason: EscalationReason | null = !first.answer.ok ? 'unusable' : top < deps.threshold ? 'low_confidence' : statement ? 'statement' : null;
+    const wantEscalation = deps.escalation !== null && reason !== null;
 
     if (!wantEscalation) {
       if (!first.answer.ok) return { status: 'failed', reason: `unusable_answer: ${first.answer.error ?? ''}`.slice(0, 300) };
-      const out = await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v));
+      const out = await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v, false));
       deps.log.log('info', 'labels_recorded', { job_id: job.id, evidence_id: ev.id, version: v, labels: out.labels, field_matches: out.field_matches, held_for_review: out.held_for_review });
       return { status: 'done' };
     }
@@ -196,26 +247,28 @@ export function createLabelStage(deps: LabelDeps) {
     const escVersion = v + ESCALATION_SUFFIX;
     let second: { reply: LabelReply; answer: LabelAnswer } | null = null;
     try {
-      second = await ask(deps.escalation as LabelModel, 'escalation', job, ev, ctx, input, escVersion, signal);
+      // the high-resolution input; if none can be prepared, the first model's input is used
+      const hi = input.source === 'pdf_text' ? input : await prepareInput(ev, deps, signal, high);
+      second = await ask(deps.escalation as LabelModel, 'escalation', job, ev, ctx, 'skip' in hi ? input : hi, escVersion, signal, reason ?? undefined);
     } catch (err) {
       if (!first.answer.ok || signal?.aborted) throw err;
       // keep the first answer now; the escalation is retried later as its own job (normal back-off)
-      await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v));
+      await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v, false));
       const queued = await deps.db.enqueueReprocessing([ev.id], ['label'], escVersion);
       deps.log.log('warn', 'escalation_deferred', { job_id: job.id, evidence_id: ev.id, version: escVersion, queued, error: errorText(err) });
       return { status: 'done', reason: 'escalation_deferred' };
     }
     if (!second.answer.ok) {
       if (!first.answer.ok) return { status: 'failed', reason: `unusable_answers: ${second.answer.error ?? ''}`.slice(0, 300) };
-      await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v));
+      await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v, false));
       deps.log.log('warn', 'escalation_unusable', { job_id: job.id, evidence_id: ev.id, version: escVersion });
       return { status: 'done', reason: 'escalation_unusable' };
     }
-    const out = await deps.db.recordLlmLabels(ev.id, toResult(second.answer, second.reply.model, escVersion),
-      first.answer.ok ? toResult(first.answer, first.reply.model, v) : null);
+    const out = await deps.db.recordLlmLabels(ev.id, toResult(second.answer, second.reply.model, escVersion, true),
+      first.answer.ok ? toResult(first.answer, first.reply.model, v, false) : null);
     deps.log.log('info', 'labels_recorded', {
-      job_id: job.id, evidence_id: ev.id, version: escVersion, escalated: true, labels: out.labels, superseded: out.superseded,
-      field_matches: out.field_matches, held_for_review: out.held_for_review,
+      job_id: job.id, evidence_id: ev.id, version: escVersion, escalated: true, escalation_reason: reason, labels: out.labels, superseded: out.superseded,
+      field_matches: out.field_matches, held_for_review: out.held_for_review, transcript: second.answer.transcript !== null,
     });
     return { status: 'done', reason: 'escalated' };
   };

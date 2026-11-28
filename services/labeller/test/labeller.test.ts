@@ -2,7 +2,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
-import { buildSystemPrompt, parseLabelAnswer, templateFieldKeys, sectionsFor, MAX_LABELS, MAX_FIELDS } from '../src/prompt.ts';
+import {
+  buildSystemPrompt, parseLabelAnswer, templateFieldKeys, sectionsFor, MAX_LABELS, MAX_FIELDS, MAX_TRANSCRIPT, STATEMENT_CATEGORIES,
+  TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, cleanTranscript, wantsTranscript,
+} from '../src/prompt.ts';
 import type { LabelCategory, LabelTemplate } from '../src/prompt.ts';
 import { buildRequest, readResponse, parseModelRef, callModel, modelKey } from '../src/providers.ts';
 import type { ImageInput } from '../src/providers.ts';
@@ -41,6 +44,51 @@ describe('prompt', () => {
     for (const d of ['null', '""', '"  "', '"null"']) {
       assert.equal(parseLabelAnswer(`{"labels":[{"code":"rc_document","confidence":0.9}],"needs_detail":true,"description":${d}}`, codes).description, null, d);
     }
+  });
+
+  test('transcript (D56): asked for only by the escalation instruction; rules for verbatim text', () => {
+    const p = buildSystemPrompt(categories, template);
+    assert.ok(p.includes('"transcript":"<verbatim text, only when asked for; otherwise null>"'));
+    assert.ok(p.includes('- transcript: null unless the request asks for a transcript.'));
+    assert.ok(p.includes('Hindi stays in Devanagari'));
+    assert.ok(p.includes('[illegible]'));
+    assert.ok(p.includes('not an ID card, RC, DL, bill, estimate, policy copy or printed form'));
+    assert.ok(p.includes('transcript below'));
+    assert.ok(!buildSystemPrompt(categories, template, { collage: true }).includes('transcript'), 'collages never transcribe');
+    assert.match(TRANSCRIBE_INSTRUCTION, /^Label this image\. .*full transcript\.$/);
+    assert.equal(USER_INSTRUCTION, 'Label this image.');
+  });
+
+  test('transcript parsing: trimmed, CRLF to LF, "null" and non-strings mean none, capped at MAX_TRANSCRIPT', () => {
+    const base = '{"labels":[{"code":"written_statement","confidence":0.9}],"needs_detail":true';
+    const hindi = 'मैं राम कुमार, गाड़ी का मालिक हूँ।\n\nदूसरा अनुच्छेद [illegible]';
+    assert.equal(parseLabelAnswer(`${base},"transcript":${JSON.stringify(`  ${hindi.replace(/\n/g, '\r\n')}  `)}}`, codes).transcript, hindi);
+    for (const t of ['null', '""', '"  "', '"null"', '42', '["a"]']) {
+      assert.equal(parseLabelAnswer(`${base},"transcript":${t}}`, codes).transcript, null, t);
+    }
+    assert.equal(parseLabelAnswer(`${base}}`, codes).transcript, null, 'missing means none');
+    const long = parseLabelAnswer(`${base},"transcript":${JSON.stringify('अ'.repeat(9000))}}`, codes).transcript!;
+    assert.equal(long.length, MAX_TRANSCRIPT);
+    assert.equal(MAX_TRANSCRIPT, 8000, 'same as the evidence_labels.transcript check');
+    // a cut never leaves half a surrogate pair
+    const emoji = cleanTranscript('a'.repeat(MAX_TRANSCRIPT - 1) + '😀😀')!;
+    assert.equal(emoji.length, MAX_TRANSCRIPT - 1);
+    assert.equal(parseLabelAnswer('no json', codes).transcript, null);
+  });
+
+  test('wantsTranscript: statement categories, or a detail reason naming prose', () => {
+    assert.deepEqual([...STATEMENT_CATEGORIES], ['written_statement']);
+    assert.ok(STATEMENT_CATEGORIES.every((c) => codes.has(c)), 'statement categories exist in _categories.yaml');
+    const a = (code: string, detail_reason: string | null, needs_detail = true) => ({ labels: [{ code, confidence: 0.9 }], needs_detail, detail_reason });
+    assert.equal(wantsTranscript(a('written_statement', null, false)), true);
+    assert.equal(wantsTranscript(a('other', 'handwritten note')), true);
+    assert.equal(wantsTranscript(a('other', 'Declaration text')), true);
+    assert.equal(wantsTranscript(a('other', 'statement by the driver')), true);
+    assert.equal(wantsTranscript(a('other', 'handwritten note', false)), false, 'no reason without needs_detail');
+    for (const r of ['registration number', 'odometer reading', 'loan statement amount', 'DL number']) {
+      assert.equal(wantsTranscript(a('rc_document', r)), false, r);
+    }
+    assert.equal(wantsTranscript(a('fir_police_document', null), ['written_statement', 'fir_police_document']), true, 'list is configurable');
   });
 
   test('field matches: validated against the template, best first, at most MAX_FIELDS', () => {

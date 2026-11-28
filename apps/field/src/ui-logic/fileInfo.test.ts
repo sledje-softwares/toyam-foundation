@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentSnapshot } from '../comments/queue';
 import type { PendingComment } from '../comments/types';
-import { attachInfo, commentsByEvidence, labelsByEvidence, serverCommentIds } from '../thread/info';
+import { attachInfo, commentsByEvidence, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
 import { mergeThread, type ServerFile, type ThreadFile } from '../thread/model';
 import {
   COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, newlySentComments,
@@ -56,6 +56,22 @@ describe('info mapping (thread/info)', () => {
     ]);
     expect(m.get('e1')!.map((c) => [c.id, c.body])).toEqual([['a', 'first'], ['b', 'second']]);
     expect(m.has('e2')).toBe(false);
+  });
+
+  it('labelRowsFromView: view rows (D56, no transcript) grouped per file for labelsByEvidence', () => {
+    const rows = labelRowsFromView([
+      { evidence_id: 'e1', source: 'llm', description: 'Handwritten statement; transcript below.', category_code: 'written_statement', category_name: 'Written statement' },
+      { evidence_id: 'e2', source: 'operator', description: null, category_code: 'spot_photo', category_name: 'Spot photo' },
+      { evidence_id: 'e1', source: 'operator', description: null, category_code: 'insured_photo', category_name: 'Insured photo' },
+    ]);
+    expect(rows.map((r) => [r.id, r.labels?.length])).toEqual([['e1', 2], ['e2', 1]]);
+    const m = labelsByEvidence(rows);
+    expect(m.get('e1')).toEqual([
+      { code: 'written_statement', name: 'Written statement', source: 'llm', description: 'Handwritten statement; transcript below.' },
+      { code: 'insured_photo', name: 'Insured photo', source: 'operator', description: null },
+    ]);
+    expect(m.get('e2')?.[0]?.name).toBe('Spot photo');
+    expect(labelRowsFromView([])).toEqual([]);
   });
 
   it('attachInfo: a failed read keeps what the previous fetch had; serverCommentIds', () => {

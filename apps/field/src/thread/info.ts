@@ -1,8 +1,8 @@
 // What the field app shows about a file it can see (D54): active labels (category + description) and the
 // file's comments. Pure mapping of the two extra reads in cache/fetch.ts; tested in info.test.ts.
 //
-// Rule 4: only category code / name, source and description are read. Confidence, model, pipeline version and
-// OCR are never selected, so they cannot reach the screen.
+// Rule 4: only category code / name, source and description are read (from v_field_evidence_labels, D56).
+// Confidence, model, pipeline version, transcript and OCR are not in that view, so they cannot reach the screen.
 import type { FileLabel, ServerComment, ServerFile } from './model';
 
 /** One `evidence` row with its embedded labels (`labels:evidence_labels(...)`, category embedded as one row). */
@@ -14,6 +14,30 @@ export interface LabelRow {
     description?: string | null;
     category?: { code?: string | null; name?: string | null } | { code?: string | null; name?: string | null }[] | null;
   }[] | null;
+}
+
+/**
+ * One `v_field_evidence_labels` row (D56): field users read their files' active labels through this view, which
+ * leaves out the transcript, confidence and model (rule 4); evidence_labels itself is staff-only since then.
+ */
+export interface FieldLabelViewRow {
+  evidence_id: string;
+  source?: string | null;
+  description?: string | null;
+  category_code?: string | null;
+  category_name?: string | null;
+}
+
+/** Groups view rows per file into the `LabelRow` shape `labelsByEvidence` reads (every view row is active). */
+export function labelRowsFromView(rows: readonly FieldLabelViewRow[]): LabelRow[] {
+  const by = new Map<string, NonNullable<LabelRow['labels']>>();
+  for (const r of rows) {
+    const k = String(r.evidence_id);
+    const list = by.get(k) ?? [];
+    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
+    by.set(k, list);
+  }
+  return [...by].map(([id, labels]) => ({ id, labels }));
 }
 
 /** One `evidence_comments` row. */

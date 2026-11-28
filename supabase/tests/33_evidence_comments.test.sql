@@ -124,8 +124,8 @@ select throws_ok($$insert into public.evidence_comments (evidence_id, case_id, a
 select throws_ok($$update public.evidence_comments set body = 'edited'$$, '42501', null::text, 'field users cannot edit comments');
 select throws_ok($$delete from public.evidence_comments$$, '42501', null::text, 'field users cannot delete comments');
 
--- [23-24] D54: labels + description readable, OCR not
-select is((select description from public.evidence_labels where evidence_id = (select v from t_out where k = 'e1') and is_active),
+-- [23-24] D54: labels + description readable (through v_field_evidence_labels since D56), OCR not
+select is((select description from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')),
     'Front of a white hatchback, bumper dented', 'the operator reads the label and LLM description of their file');
 select is((select count(*)::int from public.evidence_ocr), 0, 'the operator still cannot read OCR (rule 4)');
 

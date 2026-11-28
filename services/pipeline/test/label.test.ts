@@ -5,9 +5,10 @@ import type { LabelDeps } from '../src/stages/label.ts';
 import { TemplateCache, buildContext } from '../src/template-context.ts';
 import { memoryLogger } from '../src/log.ts';
 import { HttpError } from '../../labeller/src/providers.ts';
+import { TRANSCRIBE_INSTRUCTION } from '../../labeller/src/prompt.ts';
 import { FakeDb, FakeStore, FakeResizer, FakeModel, fakePdf, evidence, job, answer, sha, CATEGORIES, TEMPLATE } from './fakes.ts';
 
-function setup(opts: { primary?: Array<string | Error>; escalation?: Array<string | Error> | null; threshold?: number } = {}) {
+function setup(opts: { primary?: Array<string | Error>; escalation?: Array<string | Error> | null; threshold?: number; escalationEdge?: number } = {}) {
   const db = new FakeDb();
   const store = new FakeStore();
   const resizer = new FakeResizer();
@@ -17,11 +18,21 @@ function setup(opts: { primary?: Array<string | Error>; escalation?: Array<strin
   const deps: LabelDeps = {
     db, store, templates: new TemplateCache(db), resizer, pdf: fakePdf(), log, primary, escalation,
     threshold: opts.threshold ?? 0.7, maxOriginalBytes: 1_000_000, pdfTextChars: 4000,
+    ...(opts.escalationEdge ? { escalationEdge: opts.escalationEdge } : {}),
   };
   db.evidence.set('e1', evidence());
   store.put('r2', 'cases/case1/tasks/t1/orig.jpg', 'original');
   return { db, store, resizer, log, primary, escalation, run: createLabelStage(deps), deps };
 }
+
+function withCopy1600(db: FakeDb, store: FakeStore) {
+  const bytes = new TextEncoder().encode('copy-1600');
+  const path = `derived/case1/${sha('original')}/w1600-${sha(bytes)}.jpg`;
+  db.derivatives.set('e1:1600', { evidence_id: 'e1', width: 1600, storage_path: path, sha256: sha(bytes), pixel_width: 1200, pixel_height: 1600 });
+  store.put('r2', path, bytes);
+}
+
+const STATEMENT_TEXT = 'मैं राम कुमार, गाड़ी का मालिक हूँ।\n\nOn 12 Nov the car was hit at [illegible] chowk.';
 
 function withCopy(db: FakeDb, store: FakeStore) {
   const bytes = new TextEncoder().encode('copy-384');
@@ -133,7 +144,7 @@ describe('label stage: answers and escalation (D37)', () => {
       pipeline_version: 'v1', model: 'anthropic/claude-haiku-5-5',
       labels: [{ code: 'odometer_photo', confidence: 0.92 }, { code: 'vehicle_photo', confidence: 0.3 }],
       fields: [{ key: 'odometer_at_entry', confidence: 0.9 }],
-      needs_detail: true, detail_reason: 'number', description: 'Close-up.',
+      needs_detail: true, detail_reason: 'number', description: 'Close-up.', transcript: null,
     });
   });
 
@@ -145,8 +156,14 @@ describe('label stage: answers and escalation (D37)', () => {
     assert.equal(r.result.model, 'anthropic/claude-sonnet-5-5');
     assert.equal(r.superseded?.pipeline_version, 'v1');
     assert.equal(r.superseded?.model, 'anthropic/claude-haiku-5-5');
-    assert.equal(s.escalation!.requests[0].image!.base64, s.primary.requests[0].image!.base64, 'same image for both models');
     assert.equal(s.escalation!.requests[0].system, s.primary.requests[0].system, 'same cached system prompt');
+    // D56: the escalation model sees the original shrunk to 1600 px (no 1600 px copy here), and is asked for a transcript
+    assert.equal(s.primary.requests[0].image!.longEdge, 384);
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1600);
+    assert.equal(s.escalation!.requests[0].instruction, TRANSCRIBE_INSTRUCTION);
+    assert.equal(s.escalation!.requests[0].meta.role, 'escalation');
+    assert.equal(s.escalation!.requests[0].meta.image_edge, 1600);
+    assert.deepEqual(s.resizer.edges, [384, 1600]);
   });
 
   test('threshold is configurable', async () => {
@@ -207,6 +224,122 @@ describe('label stage: answers and escalation (D37)', () => {
     assert.ok((call.cost_usd as number) > 0);
     const all = JSON.stringify(s.log.lines);
     assert.ok(!all.includes('orig.jpg') && !all.includes('Close-up'), all);
+  });
+});
+
+describe('label stage: statements and transcripts (D56)', () => {
+  test('a confident statement is escalated at once, to the 1600 px copy, and its transcript is stored', async () => {
+    const s = setup({
+      primary: [answer([['written_statement', 0.93]], [], { detail_reason: 'handwritten statement', description: 'A handwritten page', transcript: 'garbled' })],
+      escalation: [answer([['written_statement', 0.97]], [], {
+        detail_reason: 'handwritten statement', description: 'Handwritten statement by the insured about the accident; transcript below.',
+        transcript: `  ${STATEMENT_TEXT}\r\n`,
+      })],
+    });
+    withCopy(s.db, s.store);
+    withCopy1600(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.equal(s.resizer.calls, 0, 'both copies came from the phone');
+    const [p, e] = [s.primary.requests[0], s.escalation!.requests[0]];
+    assert.equal(Buffer.from(p.image!.base64, 'base64').toString(), 'copy-384');
+    assert.equal(p.instruction, 'Label this image.', 'the first model is not asked for a transcript');
+    assert.equal(Buffer.from(e.image!.base64, 'base64').toString(), 'copy-1600');
+    assert.equal(e.image!.longEdge, 1600);
+    assert.equal(e.instruction, TRANSCRIBE_INSTRUCTION);
+    assert.equal(e.meta.input_source, 'copy_1600');
+    const r = s.db.recorded[0];
+    assert.equal(r.result.transcript, STATEMENT_TEXT, 'trimmed, CRLF normalised, Devanagari kept');
+    assert.equal(r.result.description, 'Handwritten statement by the insured about the accident; transcript below.');
+    assert.equal(r.superseded?.transcript, null, 'the 384 px answer never stores a transcript');
+    const call = s.log.lines.filter((l) => l.event === 'model_call')[1];
+    assert.equal(call.escalation_reason, 'statement');
+    assert.equal(call.input_source, 'copy_1600');
+    assert.equal(call.input_edge, 1600);
+    assert.equal(call.transcript_chars, STATEMENT_TEXT.length);
+    assert.ok(!JSON.stringify(s.log.lines).includes('राम'), 'the transcript is never logged');
+  });
+
+  test('a detail reason that names a handwritten text also escalates', async () => {
+    const s = setup({
+      primary: [answer([['other', 0.9]], [], { detail_reason: 'handwritten declaration' })],
+      escalation: [answer([['written_statement', 0.9]], [], { transcript: 'I hereby declare' })],
+    });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.equal(s.db.recorded[0].result.transcript, 'I hereby declare');
+  });
+
+  test('routine documents with needs_detail are not escalated for a transcript', async () => {
+    const s = setup({ primary: [answer([['rc_document', 0.95]], [], { detail_reason: 'registration number' })] });
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.escalation!.requests.length, 0);
+    assert.equal(s.db.recorded[0].result.transcript, null);
+  });
+
+  test('without an escalation model a statement keeps the first answer, without a transcript', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]], [], { transcript: 'low-res guess' })], escalation: null });
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.db.recorded[0].result.transcript, null);
+  });
+
+  test('the statement list is configurable (empty: statements escalate only on low confidence)', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])] });
+    s.deps.transcribeCategories = [];
+    const run = createLabelStage(s.deps);
+    assert.deepEqual(await run(job()), { status: 'done' });
+    assert.equal(s.escalation!.requests.length, 0);
+  });
+
+  test('without a 1600 px copy the original is shrunk to the escalation edge (configurable, at most 2576)', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 4000 });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.deepEqual(s.resizer.edges, [384, 2576]);
+    assert.equal(Buffer.from(s.escalation!.requests[0].image!.base64, 'base64').toString(), 'jpeg-2576');
+    assert.equal(s.escalation!.requests[0].meta.input_source, 'resized_original');
+  });
+
+  test('an escalation edge below 1600 shrinks the 1600 px copy (cost lever); above it, the copy is sent as it is', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 1024 });
+    withCopy1600(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.deepEqual(s.resizer.edges, [384, 1024], 'no 384 copy here, so the original is shrunk for the first model');
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1024);
+    assert.equal(s.escalation!.requests[0].meta.input_source, 'copy_1600');
+    assert.ok(!s.store.reads.slice(1).includes('r2:cases/case1/tasks/t1/orig.jpg'), 'the original is not fetched again');
+    const t = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 2576 });
+    withCopy1600(t.db, t.store);
+    await t.run(job());
+    assert.equal(Buffer.from(t.escalation!.requests[0].image!.base64, 'base64').toString(), 'copy-1600');
+  });
+
+  test('a scanned PDF is rendered again at the escalation edge for the escalation model', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]], [], { transcript: 'text' })] });
+    s.db.evidence.set('e1', evidence({ evidence_type: 'document', mime_type: 'application/pdf' }));
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.equal(s.primary.requests[0].image!.longEdge, 384);
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1600);
+  });
+
+  test('a PDF with a text layer is not escalated for a transcript (its text is already stored)', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])] });
+    s.db.evidence.set('e1', evidence({ evidence_type: 'document', mime_type: 'application/pdf' }));
+    s.db.ocr.push({ id: 'o1', evidence_id: 'e1', page_no: 1, engine: 'pdf_text_layer', text: 'I hereby state that on 12 November the vehicle was parked outside', blocks: [], mean_confidence: 1, is_current: true });
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.escalation!.requests.length, 0);
+  });
+
+  test('a queued escalation job uses the high-resolution input and keeps the transcript', async () => {
+    const s = setup({ escalation: [answer([['written_statement', 0.9]], [], { transcript: 'statement text' })] });
+    withCopy(s.db, s.store);
+    withCopy1600(s.db, s.store);
+    assert.deepEqual(await s.run(job({ pipeline_version: 'v1+esc' })), { status: 'done' });
+    assert.equal(Buffer.from(s.escalation!.requests[0].image!.base64, 'base64').toString(), 'copy-1600');
+    assert.equal(s.db.recorded[0].result.transcript, 'statement text');
+  });
+
+  test('a failed escalation of a statement is deferred like any other', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [new HttpError(529, 'overloaded')] });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalation_deferred' });
+    assert.deepEqual(s.db.enqueued, [{ ids: ['e1'], stages: ['label'], version: 'v1+esc' }]);
   });
 });
 

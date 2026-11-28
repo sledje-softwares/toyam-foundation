@@ -359,9 +359,8 @@ alter policy p_field_matches_staff on public.evidence_field_matches using (priva
 alter policy p_labels_field_w on public.evidence_labels with check ((is_field() AND (source = 'operator'::label_source) AND (EXISTS ( SELECT 1
    FROM evidence e
   WHERE ((e.id = evidence_labels.evidence_id) AND (e.captured_by = ( SELECT auth.uid() AS uid)))))));
-alter policy p_labels_read on public.evidence_labels using ((private.can_manage_evidence(evidence_id) OR (is_field() AND (EXISTS ( SELECT 1
-   FROM evidence e
-  WHERE (e.id = evidence_labels.evidence_id))))));
+-- D56 (20261128300000) removed the field branch on purpose (field users read v_field_evidence_labels)
+alter policy p_labels_read on public.evidence_labels using (private.can_manage_evidence(evidence_id));
 alter policy p_labels_staff_w on public.evidence_labels with check ((private.can_manage_evidence(evidence_id) AND (source = ANY (ARRAY['human'::label_source, 'operator'::label_source]))));
 alter policy p_ocr_staff on public.evidence_ocr using (private.can_manage_evidence(evidence_id));
 alter policy p_suggest_staff on public.field_suggestions using (private.can_manage_evidence(evidence_id));

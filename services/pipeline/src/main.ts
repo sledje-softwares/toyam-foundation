@@ -35,8 +35,11 @@ const store = createObjectStore({ r2: config.r2, supabase: sb });
 const pdf = createPdfTools();
 const templates = new TemplateCache(db);
 
-function apiModel(ref: NonNullable<typeof config.label.primary>): LabelModel {
-  return createApiModel(ref, config.label.apiKeys[ref.provider] ?? '', { extras: config.label.effort ? { effort: config.label.effort } : {} });
+function apiModel(ref: NonNullable<typeof config.label.primary>, maxOutputTokens?: number): LabelModel {
+  return createApiModel(ref, config.label.apiKeys[ref.provider] ?? '', {
+    extras: config.label.effort ? { effort: config.label.effort } : {},
+    ...(maxOutputTokens ? { maxOutputTokens } : {}),
+  });
 }
 
 const handlers: Partial<Record<Stage, Handler>> = {
@@ -52,14 +55,16 @@ const handlers: Partial<Record<Stage, Handler>> = {
 };
 
 if (config.label.mode !== 'off') {
-  const primary = config.label.mode === 'manual'
-    ? createManualModel({ dir: config.label.manualDir as string, name: config.label.manualName, timeoutMs: config.label.manualTimeoutMs })
-    : apiModel(config.label.primary as NonNullable<typeof config.label.primary>);
-  const escalation = config.label.mode === 'api' && config.label.escalation ? apiModel(config.label.escalation) : null;
+  const manual = () => createManualModel({ dir: config.label.manualDir as string, name: config.label.manualName, timeoutMs: config.label.manualTimeoutMs });
+  const primary = config.label.mode === 'manual' ? manual() : apiModel(config.label.primary as NonNullable<typeof config.label.primary>);
+  // D56: the escalation model transcribes statements at high resolution; a transcript needs more output tokens
+  const escalation = config.label.mode === 'api' && config.label.escalation ? apiModel(config.label.escalation, config.label.escalationMaxTokens)
+    : config.label.mode === 'manual' && config.label.manualEscalation ? manual() : null;
   handlers.label = createLabelStage({
     db, store, templates, resizer: createSharpResizer(), pdf, log, primary, escalation,
     threshold: config.label.threshold, maxOriginalBytes: config.maxOriginalBytes, pdfTextChars: config.label.pdfTextChars,
-    ocrExcerptChars: config.label.ocrExcerptChars,
+    ocrExcerptChars: config.label.ocrExcerptChars, escalationEdge: config.label.escalationEdge,
+    transcribeCategories: config.label.transcribeCategories,
   });
 } else {
   // label jobs stay queued (and the later stages of those files wait behind them)

@@ -15,6 +15,7 @@ export const CATEGORIES: CategoryRow[] = [
   { id: 'c-odo', code: 'odometer_photo', name: 'Odometer photo', description: null, needs_ocr: true },
   { id: 'c-dl', code: 'dl_document', name: 'Driving licence', description: null, needs_ocr: true },
   { id: 'c-rc', code: 'rc_document', name: 'RC', description: null, needs_ocr: true },
+  { id: 'c-stmt', code: 'written_statement', name: 'Written statement', description: 'Handwritten or typed statement', needs_ocr: true },
   { id: 'c-other', code: 'other', name: 'Other', description: null, needs_ocr: false },
 ];
 
@@ -89,8 +90,8 @@ export class FakeDb implements PipelineDb {
   }
   async getEvidence(id: string) { return this.evidence.get(id) ?? null; }
   async getDerivative(id: string, width: number) {
-    const d = this.derivatives.get(id);
-    return d && d.width === width ? d : null;
+    // keyed by evidence id (one copy) or any other key (several widths of one file)
+    return [...this.derivatives.values()].find((d) => d.evidence_id === id && d.width === width) ?? null;
   }
   async getCategories() { return this.categories; }
   async getTemplate(_id: string) {
@@ -139,9 +140,11 @@ export class FakeStore implements ObjectStore {
 
 export class FakeResizer implements ImageResizer {
   calls = 0;
+  edges: number[] = [];
   async toJpeg(_bytes: Uint8Array, longEdge: number) {
     this.calls++;
-    return { bytes: new TextEncoder().encode('small-jpeg'), width: longEdge, height: Math.round(longEdge * 0.75) };
+    this.edges.push(longEdge);
+    return { bytes: new TextEncoder().encode(longEdge === 384 ? 'small-jpeg' : `jpeg-${longEdge}`), width: longEdge, height: Math.round(longEdge * 0.75) };
   }
 }
 
