@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useRef, useState, useTransition } from "react";
-import { Button, toast } from "@/components/ui";
+import { Button, toast, useUnsavedChangesGuard } from "@/components/ui";
 import type { CaseActionResult, ComposerMode } from "@/lib/cases";
 
 type Action = (fd: FormData) => Promise<CaseActionResult>;
@@ -26,6 +26,8 @@ export function Composer({ caseId, caseRef, action, maxLength }: { caseId: strin
   const id = useId();
   const staff = mode === "staff";
   const empty = body.trim().length === 0;
+  // An unsent draft is not lost by a stray click on a tab or link.
+  useUnsavedChangesGuard(!empty, { title: "Discard the unsent message?", body: "The message you typed has not been sent." });
 
   const send = () => {
     if (pending) return;

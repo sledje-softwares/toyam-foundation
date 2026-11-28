@@ -163,10 +163,16 @@ function CaseFieldsForm({
   const [state, formAction] = useActionState(createCaseAction, NEW_CASE_IDLE);
   const attempt = state.attempt ?? 0;
   const v = (key: string) => state.values[key] ?? [];
-  const val = useFormValidation({ rules: rulesFor(fields) });
+  const { errors: clientErrors, summary, summaryRef, formRef, formProps } = useFormValidation({ rules: rulesFor(fields) });
+  const { onSubmit, onBlur } = formProps;
   const row = useRef<HTMLDivElement>(null);
   const required = fields.filter((f) => f.required).length;
-  const [filled, setFilled] = useState(0);
+  // Required fields with a value: counted on input; after a failed attempt, from the values sent back.
+  const [typed, setTyped] = useState<{ attempt: number; n: number } | null>(null);
+  const filled =
+    typed && typed.attempt === attempt
+      ? typed.n
+      : fields.filter((f) => f.required && (state.values[f.key] ?? []).some((x) => x.trim())).length;
 
   const countFilled = (form: HTMLFormElement) => {
     let n = 0;
@@ -176,7 +182,7 @@ function CaseFieldsForm({
       const els = Array.from(form.querySelectorAll<HTMLInputElement>(`[name="${CSS.escape(name)}"]`));
       if (f.type === "multi_choice" ? els.some((e) => e.checked) : els.some((e) => e.value.trim())) n += 1;
     }
-    setFilled(n);
+    setTyped({ attempt, n });
   };
 
   // Server field errors (e.g. a duplicate claim no.) as summary links.
@@ -185,18 +191,15 @@ function CaseFieldsForm({
   const serverSummary: SummaryError[] = Object.entries(state.fieldErrors)
     .filter(([k]) => labels[k])
     .map(([k, msg]) => ({ id: ctrlId(k), message: `${labels[k]}: ${msg}` }));
-  const err = (key: string) => val.errors[`${FIELD_PREFIX}${key}`] ?? state.fieldErrors[key];
-
-  // Recount after a failed attempt restored the values.
-  useEffect(() => {
-    if (val.formRef.current) countFilled(val.formRef.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt]);
+  const err = (key: string) => clientErrors[`${FIELD_PREFIX}${key}`] ?? state.fieldErrors[key];
 
   return (
     <form
       key={attempt}
-      {...val.formProps}
+      ref={formRef}
+      onSubmit={onSubmit}
+      onBlur={onBlur}
+      noValidate
       action={formAction}
       data-enter-nav
       onInput={(e) => {
@@ -207,11 +210,11 @@ function CaseFieldsForm({
     >
       <input type="hidden" name="template_id" value={templateId} />
       <ErrorSummary
-        ref={val.summaryRef}
-        errors={val.summary.length ? val.summary : serverSummary}
-        title={state.error && !val.summary.length ? `Case not created: ${state.error}` : undefined}
+        ref={summaryRef}
+        errors={summary.length ? summary : serverSummary}
+        title={state.error && !summary.length ? `Case not created: ${state.error}` : undefined}
       />
-      {state.error && !serverSummary.length && !val.summary.length && (
+      {state.error && !serverSummary.length && !summary.length && (
         <p role="alert" className="rounded border border-red-300 bg-danger-soft px-4 py-3 text-sm text-danger">
           Case not created: {state.error}
         </p>

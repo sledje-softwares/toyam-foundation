@@ -95,7 +95,7 @@ export function TaskForm({
   useUnsavedChangesGuard(dirty);
   const operatorIds = new Set(operators.map((o) => o.id));
   const row = useRef<HTMLDivElement>(null);
-  const val = useFormValidation({
+  const { errors: clientErrors, summary, summaryRef, formRef, formProps } = useFormValidation({
     rules: {
       title: (s) => (s.trim().length >= TITLE_MIN ? null : `Enter a title of ${TITLE_MIN} to ${TITLE_MAX} characters.`),
       ...(reinv ? { instructions: (s: string) => (s.trim().length >= REQUEST_MIN ? null : `Describe what is needed (at least ${REQUEST_MIN} characters).`) } : {}),
@@ -118,7 +118,10 @@ export function TaskForm({
 
   return (
     <form
-      {...val.formProps}
+      ref={formRef}
+      onSubmit={formProps.onSubmit}
+      onBlur={formProps.onBlur}
+      noValidate
       action={action}
       data-enter-nav
       onInput={() => setDirty(true)}
@@ -127,7 +130,7 @@ export function TaskForm({
       <input type="hidden" name="mode" value={mode} />
       <input type="hidden" name="case_id" value={caseId} />
       {reinv && <input type="hidden" name="kind" value="re_investigation" />}
-      <ErrorSummary ref={val.summaryRef} errors={val.summary} />
+      <ErrorSummary ref={summaryRef} errors={summary} />
       {state.error && (
         <p role="alert" className="rounded border border-red-300 bg-danger-soft px-4 py-3 text-sm text-danger">
           <span className="font-medium">{reinv ? "The request was not sent. " : "The task was not assigned. "}</span>
@@ -185,7 +188,7 @@ export function TaskForm({
         </fieldset>
       )}
 
-      <FormField label="Title" required hint="Shown to the operator in the field app." error={val.errors.title ?? e.title}>
+      <FormField label="Title" required hint="Shown to the operator in the field app." error={clientErrors.title ?? e.title}>
         {(p) => <TextInput {...p} name="title" defaultValue={v.title} maxLength={TITLE_MAX} minLength={TITLE_MIN} required autoComplete="off" className="h-11 sm:h-9" />}
       </FormField>
 
@@ -197,7 +200,7 @@ export function TaskForm({
             ? "Posted in the case thread as a request; the operator is notified. Say exactly what is still needed."
             : "Optional. What to collect, whom to meet, anything to watch for."
         }
-        error={val.errors.instructions ?? e.instructions}
+        error={clientErrors.instructions ?? e.instructions}
       >
         {(p) => <Textarea {...p} name="instructions" defaultValue={v.instructions} rows={reinv ? 5 : 3} maxLength={INSTRUCTIONS_MAX} required={reinv} />}
       </FormField>
