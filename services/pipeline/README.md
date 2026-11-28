@@ -7,7 +7,7 @@ One always-on container (D38) that takes the jobs the database queues for every 
 | Stage | What it does now | Status |
 |---|---|---|
 | `text_extract` | PDF text layer (pdf.js) → `evidence_ocr` rows, engine `pdf_text_layer`, one per page with text (first `PDF_MAX_PAGES`); `skipped` (`no_text_layer`, `not_pdf`) otherwise | done |
-| `label` | One call per file: the field app's 384 px copy (`evidence_derivatives`), else the original shrunk here (sharp, EXIF dropped), else for PDFs their text (text layer) or page 1 rendered at 384 px (scans); OCR text the file already has (device OCR first) is added after the image as an excerpt, as read (D55). Per-template system prompt (`buildSystemPrompt`, cached in memory, Anthropic prompt caching) → `parseLabelAnswer` → `record_llm_labels()` (labels, description on the first row, `needs_detail`, LLM field matches — rows from the category → field map (`category_map`) are left alone —, model `provider/model-id`). Top confidence below `LABEL_ESCALATION_THRESHOLD` (or an unusable answer) → escalation model at once under `<version>+esc`; the first model's labels are kept inactive (D37). | done (no paid API called in development) |
+| `label` | One call per file: the field app's 384 px copy (`evidence_derivatives`), else the original shrunk here (sharp, EXIF dropped), else for PDFs their text (text layer) or page 1 rendered at 384 px (scans); OCR text the file already has (device OCR first) is added after the image as an excerpt, as read (D55). Per-template system prompt (`buildSystemPrompt`, cached in memory, Anthropic prompt caching) → `parseLabelAnswer` → `record_llm_labels()` (labels, description on the first row, `needs_detail`, LLM field matches — rows from the category → field map (`category_map`) are left alone —, model `provider/model-id`). Top confidence below `LABEL_ESCALATION_THRESHOLD` (or an unusable answer) → escalation model at once under `<version>+esc`; the first model's labels are kept inactive (D37). **D56:** a written statement (`LABEL_TRANSCRIBE_CATEGORIES`, or a detail reason naming handwritten prose) is escalated even when confident; the escalation model always sees a high-resolution image (the field app's 1600 px copy, else the original / PDF page 1 at `LABEL_ESCALATION_EDGE`) and is asked for a verbatim `transcript` (stored on the first label row, staff-only). | done (no paid API called in development) |
 | `ocr` | Skips when `ocr_wanted()` is false, when a PDF text layer exists or a current `mlkit_device` row exists (phone OCR; reason `device_ocr_present`) unless its confidence is below `OCR_DEVICE_MIN_CONFIDENCE`; engine `none` → `skipped` / `no_ocr_engine_configured`; engine `http` → PaddleOCR sidecar, one `evidence_ocr` row per page | interface + sidecar; PaddleOCR itself not run here |
 | `field_suggest` | Pattern rules on the current OCR rows of any engine (text layer, `mlkit_device`, server) (registration, 17-char VIN, engine no., DL no., policy / claim no., dates → ISO, amounts, odometer) for the fields the label matched plus the fields of sections listing the file's categories → `record_field_suggestions()` (pending rule suggestions replaced, decided ones kept) | done |
 
@@ -41,6 +41,10 @@ One always-on container (D38) that takes the jobs the database queues for every 
 | `LABEL_MODEL` | `claude-haiku-5-5` for anthropic | Model id; other providers must set it |
 | `LABEL_ESCALATION_MODEL` | `claude-sonnet-5-5` for anthropic | `off` disables; `provider:model-id` for another provider |
 | `LABEL_ESCALATION_THRESHOLD` | `0.6` | Top label confidence below this → escalation. 0.6 from the 2026-11-26 Haiku test (0.7 sent 26 % of field photos to Sonnet, 7 of 8 of them already right); confirm with the bake-off (Q20) |
+| `LABEL_ESCALATION_EDGE` | `1600` | D56: long edge of the escalation image (384–2576; Sonnet 5.5 takes up to 2576 px / ~3.75 MP). The field app's 1600 px copy is used when there is one (shrunk when this is lower: the cost lever); otherwise the original or PDF page 1 is resized to this |
+| `LABEL_ESCALATION_MAX_TOKENS` | `16000` | Output room for the escalation model (a long Hindi statement plus adaptive thinking) |
+| `LABEL_TRANSCRIBE_CATEGORIES` | `written_statement` | Comma list of category codes always escalated for a transcript (`none` = only low-confidence escalation); e.g. add `fir_police_document` |
+| `LABEL_MANUAL_ESCALATION` | `on` | Manual stand-in: write escalation requests too (high-res image, transcript asked for), id `<evidence>.<version>+esc` |
 | `LABEL_EFFORT` | `default` | Anthropic `output_config.effort` (`low`, `medium`, `high`); default = the model's own, as in the bake-off |
 | `LABEL_MANUAL_DIR`, `LABEL_MANUAL_NAME`, `LABEL_MANUAL_TIMEOUT_S` | –, `human`, `1800` | Manual stand-in (below). The folder must be outside the repository |
 | `LABEL_PDF_TEXT_CHARS` | `4000` | PDF text sent to the model, at most |
@@ -73,8 +77,10 @@ LABEL_PROVIDER=manual LABEL_MANUAL_DIR=~/toyam-manual-labels HEALTH_PORT=8090 \
 (`npm start` works with any Node ≥ 22.18 that has type stripping; the Ubuntu `/usr/bin/node` does not.)
 
 With `LABEL_PROVIDER=manual` each label request appears as `~/toyam-manual-labels/requests/<evidence>.<version>.json`
-(evidence id, template version, allowed category codes and field keys, the instruction) next to the 384 px image
-(`.jpg`) or the PDF text (`.txt`); the system prompt is in `prompts/<hash>.txt`. Write the answer — the JSON the
+(evidence id, template version, allowed category codes and field keys, the instruction, `role`, `input_source`,
+`image_edge`) next to the 384 px image (`.jpg`) or the PDF text (`.txt`). Escalation requests (`…+esc`, D56: a
+statement, low confidence or an unusable first answer) carry the 1600 px copy or the original at
+`LABEL_ESCALATION_EDGE`, and their instruction asks for a `transcript` (verbatim text of a statement; `null` otherwise); the system prompt is in `prompts/<hash>.txt`. Write the answer — the JSON the
 prompt asks for, optionally with `"model": "provider/model-id"` naming who answered — to `answers/<same name>.json`
 (or put many in one `answers.json` object keyed by request id). The worker picks it up within a second and moves
 the files to `done/`. Unanswered requests time out (`LABEL_MANUAL_TIMEOUT_S`) and the job is retried with the

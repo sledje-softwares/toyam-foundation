@@ -88,7 +88,7 @@ Load from config: `load_evidence_categories(jsonb)`, `load_case_template(jsonb, 
 |---|---|
 | `processing_jobs` | One row per evidence × stage × pipeline version; queued / running / done / failed / skipped; back-off retries |
 | `evidence_ocr` | Text + blocks (bbox, confidence) per page and engine; newest is current (a device row arriving after server OCR is stored not current). `summary`: short description made on the field phone (applies to the original and its copies); `source_width`: copy that was read (1600). One `mlkit_device` row per file and page |
-| `evidence_labels` | Category labels with source (operator / filename_rule / text_rule / model / llm / human); corrections deactivate, never delete. Field users read the labels (incl. `description`) of files they can see (D54) |
+| `evidence_labels` | Category labels with source (operator / filename_rule / text_rule / model / llm / human); corrections deactivate, never delete. Staff in scope read them directly; field users read the labels (incl. `description`) of files they can see through `v_field_evidence_labels` (D54, D56: no transcript, confidence or model) |
 | `field_suggestions` | Proposed field values from OCR with block reference; accepted / rejected |
 | `claim_processing_jobs`, `complete_processing_job`, `enqueue_reprocessing` | Worker API, service role only |
 | `set_evidence_labels(evidence, categories[])` | Office correction → human labels |
@@ -129,6 +129,8 @@ Insurer files become `evidence` with `capture_source = email_attachment`, `stora
 | `v_report_progress` | Per case and section: fields / required total and filled, values from email / suggestions / entered, last change and by whom (staff only through RLS) |
 | `case_field_history(case)` | Who changed which field from what to what (from the audit log; staff only) |
 | `evidence_labels.description` | LLM's short description of a file, only where useful (D35) |
+| `evidence_labels.transcript` | D56: verbatim transcript of a written statement / letter / declaration by the escalation model (≤ 8000 chars, first LLM row, `llm` rows only). **Staff-only** |
+| `v_field_evidence_labels` | D56: field users' read of their files' active labels (category code / name, source, description); security invoker over `evidence` with the definer helper `private.file_active_labels()` |
 | `evidence_field_matches` | Report fields a file is evidence for, from the label call; `score` = the model's confidence (D35; pipeline output; staff read only). Since `20261119500000` also rows with `model = 'category_map'` derived from the file's labels and the template map (below) |
 | Realtime | `case_messages`, `case_field_values`, `evidence_labels`, `notifications` in the `supabase_realtime` publication (RLS applies); `evidence_comments` added by `20261127100000` (D54) |
 
@@ -254,7 +256,7 @@ Every change is written to `case_status_history` and shown in the thread as a sy
 | Admin | Everything, incl. templates, categories, settings, audit log |
 | Orchestrator | Operational read/write; assignment rules; reassign; approve |
 | Office | Operational read/write; request approval; cannot change the case owner or decide approvals |
-| Field | Cases where they hold a task; intake fields of those cases; thread messages except staff-only ones; own files plus files posted into those threads (not withdrawn, not staff-only); the labels of those files incl. the LLM description (`evidence_labels`, D54), their shrunk copies and the comments on them (`evidence_comments`, written only through `add_evidence_comment`); categories; own notifications; own outbox rows. Never emails, extractions, reports, approvals, submissions, OCR, field matches or templates |
+| Field | Cases where they hold a task; intake fields of those cases; thread messages except staff-only ones; own files plus files posted into those threads (not withdrawn, not staff-only); the labels of those files incl. the LLM description (`v_field_evidence_labels`, D54 / D56; never the transcript), their shrunk copies and the comments on them (`evidence_comments`, written only through `add_evidence_comment`); categories; own notifications; own outbox rows. Never emails, extractions, reports, approvals, submissions, OCR, field matches or templates |
 | Service role | Intake, pipeline, sender, archive and escalation jobs |
 
 ## Deliberate omissions

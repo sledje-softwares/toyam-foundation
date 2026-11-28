@@ -1,4 +1,4 @@
-# Labeller (D30, D34, D35, D37)
+# Labeller (D30, D34, D35, D37, D56)
 
 Vision labelling for the processing pipeline, and the **bake-off** that chooses its model.
 
@@ -10,9 +10,11 @@ One call per image returns three things (D35):
 
 It also says whether the image must be read at full resolution (`needs_detail`). It does **not** read values — OCR and rules do that.
 
+4. **A transcript, only when asked for (D56)** — the escalation request (`TRANSCRIBE_INSTRUCTION`, high resolution) asks for it: when the image shows a written or handwritten statement, letter, declaration or other substantial prose (not ID cards, RC, DL, bills, estimates, policy copies or printed forms), `transcript` is the text verbatim in its original language and script (Hindi stays Devanagari, nothing translated), paragraphs separated by a blank line, unreadable words as `[illegible]`; otherwise `null`. The description then names the text briefly and ends with "transcript below". The first (384 px) request uses `USER_INSTRUCTION` and is told to leave `transcript` null; collage prompts have no transcript field. `parseLabelAnswer()` trims it, turns CRLF into LF and caps it at `MAX_TRANSCRIPT` (8000 characters, the database check), never splitting a surrogate pair.
+
 | Path | What it is |
 |---|---|
-| `src/prompt.ts` | System prompt from the categories and the case template's fields (per template version — cache it); parser and validator for the model's answer; `sectionsFor()` |
+| `src/prompt.ts` | System prompt from the categories and the case template's fields (per template version — cache it); parser and validator for the model's answer; `sectionsFor()`; D56: `STATEMENT_CATEGORIES` (`written_statement`), `TRANSCRIBE_REASON`, `wantsTranscript()`, `TRANSCRIBE_INSTRUCTION`, `cleanTranscript()` |
 | `src/providers.ts` | Request / response adapters: Anthropic, Google, OpenAI and any OpenAI-compatible endpoint (OpenRouter, DeepSeek, a self-hosted vLLM server); retries on 429 / 5xx. `image` may be `null` (text-only request: the pipeline labels PDFs from their text layer); optional `extras.effort` (Anthropic `output_config.effort`) |
 | `src/prices.ts` | List prices per million tokens (researched 2026-11-14 — **check before use**, override with `--prices`) |
 | `src/score.ts`, `src/truth.ts` | Ground-truth CSV, scoring and the markdown report |
@@ -71,9 +73,11 @@ Use one template per run (one insurer's cases); `--template` adds the field list
 Standard API only; the Batch API is not used because labels must arrive within seconds (D30).
 
 1. Claude Haiku 5.5 labels every file as it arrives, one image per call, with the per-template prompt cached.
-2. Files whose top label confidence is below the bake-off threshold are re-labelled immediately by Claude Sonnet 5.5 (same ~384 px); its label replaces Haiku's under a new `pipeline_version`.
-3. Estimated cost at 90k images a month: about $7 (Haiku) + $13 (Sonnet on ~10 %) = about $20.
-4. **Fallback** if Haiku fails the pass marks: Sonnet on numbered 6x6 collages (D36), about $90 a month, keeping single-image calls for files an operator is waiting on.
+2. Files whose top label confidence is below the bake-off threshold are re-labelled immediately by Claude Sonnet 5.5; its label replaces Haiku's under a new `pipeline_version`.
+3. **Statements (D56):** a file Haiku labels with a statement category (`STATEMENT_CATEGORIES`, pipeline `LABEL_TRANSCRIBE_CATEGORIES`) or whose `detail_reason` names handwritten prose (`TRANSCRIBE_REASON`) also goes to Sonnet, even when Haiku is confident: Haiku at 384 px cannot read handwriting.
+4. **Sonnet sees a high-resolution image (D56):** the field app's 1600 px copy, else the original (or a scanned PDF's page 1) resized to `LABEL_ESCALATION_EDGE` (default 1600; Sonnet 5.5 accepts up to 2576 px on the long edge, about 3.75 MP / ~4,784 image tokens), and is asked for the transcript. Haiku stays at 384 px.
+5. Estimated cost at 90k images a month: about $7 (Haiku) + $13 (Sonnet on ~10 % at 384 px) = about $20 before D56. D56 adds roughly $40–45 for the higher resolution (a 1600 × 1200 image is ~2,560 input tokens instead of ~150, about +$0.005 per escalation at $2/MTok) and roughly $20–35 for statement pages (~900 a month: image plus 1,000–2,500 output tokens of transcript at $10/MTok), so about $85–100 a month in total. Lower `LABEL_ESCALATION_EDGE` (e.g. 1024, ~1,050 tokens) to trade legibility for cost.
+6. **Fallback** if Haiku fails the pass marks: Sonnet on numbered 6x6 collages (D36), about $90 a month, keeping single-image calls for files an operator is waiting on.
 
 The bake-off supplies the threshold and the Haiku-passes check.
 
