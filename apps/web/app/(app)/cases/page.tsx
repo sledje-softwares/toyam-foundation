@@ -124,14 +124,14 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
       header: "Insured",
       cell: (r) => <span className="block max-w-48 truncate">{insured.get(r.id) ?? <span className="text-text-muted">—</span>}</span>,
     },
-    { key: "claim_type", header: "Type", cell: (r) => CLAIM_TYPE_LABELS[r.claim_type] },
+    { key: "claim_type", header: "Type", mobile: "hide", cell: (r) => CLAIM_TYPE_LABELS[r.claim_type] },
     { key: "status", mobile: "badge", header: "Status", cell: (r) => <StatusBadge kind="case_status" value={r.status} /> },
     {
       key: "owner",
       header: "Owner",
       cell: (r) => one(r.owner)?.full_name ?? <Badge tone="warning">Unassigned</Badge>,
     },
-    { key: "received_at", header: "Received", sortable: true, cell: (r) => formatDate(r.received_at) },
+    { key: "received_at", header: "Received", sortable: true, mobile: "hide", cell: (r) => formatDate(r.received_at) },
     {
       key: "due_at",
       header: "Due",
@@ -227,9 +227,13 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
             empty={
               <EmptyState
                 filtered={filtered}
-                title="No open cases"
-                description="Cases are created from insurer emails, on their own or from the intake review."
-                action={{ label: "Intake review", href: "/intake" }}
+                title={ownerChoice ? "No open cases" : "No open cases assigned to you"}
+                description={
+                  ownerChoice
+                    ? "Cases are created from insurer emails, on their own or from the intake review. A case that came another way can be created here."
+                    : "An orchestrator assigns cases to you, or create one for a claim that did not arrive by email."
+                }
+                action={{ label: "Create a case", href: "/cases/new" }}
               />
             }
           />

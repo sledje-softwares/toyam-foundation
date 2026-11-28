@@ -74,6 +74,29 @@ export async function loadTemplate(supabase: Supabase, id: string): Promise<Temp
   };
 }
 
+/**
+ * Intake fields of several templates at once (the one-page New case form switches templates without a round trip).
+ * null on failure.
+ */
+export async function loadTemplateFields(supabase: Supabase, templateIds: string[]): Promise<Record<string, NewCaseField[]> | null> {
+  if (!templateIds.length) return {};
+  const { data, error } = await supabase
+    .from("case_template_fields")
+    .select("template_id, key, label, field_type, is_required, options, help_text, position, case_template_sections(position, title)")
+    .in("template_id", templateIds)
+    .eq("source", "intake")
+    .limit(5000);
+  if (error) return null;
+  const rows = new Map<string, Parameters<typeof newCaseFields>[0]>();
+  for (const r of data ?? []) {
+    const s = one(r.case_template_sections);
+    const list = rows.get(r.template_id) ?? [];
+    list.push({ ...r, section_position: s?.position ?? 0, section_title: s?.title ?? null });
+    rows.set(r.template_id, list);
+  }
+  return Object.fromEntries(templateIds.map((id) => [id, newCaseFields(rows.get(id) ?? [])]));
+}
+
 /** Owners an orchestrator / admin may pick: active staff, available first, then by open cases. */
 export async function loadOwnerOptions(supabase: Supabase, now: Date): Promise<{ value: string; label: string }[] | null> {
   const [staff, open] = await Promise.all([

@@ -55,16 +55,17 @@ export async function createFieldTaskAction(_prev: TaskFormState, formData: Form
   });
   if (!input) return { error: "Check the highlighted fields.", fieldErrors: errors, values };
 
-  const { error } = await supabase.rpc("create_field_task", input);
+  const { data: taskId, error } = await supabase.rpc("create_field_task", input);
   if (error) return { error: mapDbError(error).message, fieldErrors: {}, values };
 
   const name = operators.find((o) => o.id === input.p_assignee_id)?.full_name ?? "the operator";
+  // Back to the case (its Next step card now shows the task's progress), with a link to the new task.
   await setFlash(
-    input.p_kind === "re_investigation"
-      ? `Re-investigation sent to ${name} on case ${c.case_ref}.`
-      : `Field work assigned to ${name} on case ${c.case_ref}.`,
+    input.p_kind === "re_investigation" ? `Re-investigation sent to ${name}.` : `Task assigned to ${name}.`,
+    "success",
+    taskId ? { action: { label: "View task", href: `/tasks/${taskId}` } } : {},
   );
   revalidatePath("/tasks", "layout");
-  revalidatePath(caseHref(c.case_ref));
+  revalidatePath(caseHref(c.case_ref), "layout");
   redirect(caseHref(c.case_ref));
 }

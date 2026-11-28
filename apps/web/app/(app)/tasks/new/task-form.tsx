@@ -1,10 +1,25 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
-import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, TITLE_MAX, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
+import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, REQUEST_MIN, TITLE_MAX, TITLE_MIN, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
 import { plural, TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
-import { Badge, ButtonLink, FormField, InlineAlert, Select, STATUS_MAPS, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import { defaultOperator, suggestionReason } from "@/lib/case-flow";
+import {
+  ButtonLink,
+  DateTimeField,
+  ErrorSummary,
+  FormField,
+  Select,
+  StickyActions,
+  STATUS_MAPS,
+  SubmitButton,
+  Textarea,
+  TextInput,
+  useFormValidation,
+  useUnsavedChangesGuard,
+} from "@/components/ui";
+import { OperatorPicker } from "@/components/tasks/operator-picker";
 import { createFieldTaskAction, type TaskFormState } from "./actions";
 import type { CaseTask, Operator } from "./load";
 
@@ -39,7 +54,14 @@ function parentLabel(t: CaseTask): string {
   return [t.title, `${TASK_KIND_LABELS[t.kind].label}, ${when}`, t.assignee_name].filter(Boolean).join(" — ");
 }
 
-/** Assign field task (4.3) or, in re-investigation mode, send a request that creates a linked task (4.4). */
+const RADIO_CARD =
+  "flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary-soft has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus border-border bg-surface";
+
+/**
+ * Assign field task (4.3) or, in re-investigation mode, send a request that creates a linked task (4.4).
+ * Operators are radio cards (arrow keys) with a suggested default; Enter moves field to field and Ctrl+Enter assigns.
+ * Success returns to the case with a toast "Task assigned to X · View task".
+ */
 export function TaskForm({
   mode,
   caseId,
@@ -49,6 +71,7 @@ export function TaskForm({
   previous,
   defaults,
   caseDueAt,
+  place = "",
 }: {
   mode: TaskMode;
   caseId: string;
@@ -58,13 +81,31 @@ export function TaskForm({
   previous: CaseTask[];
   defaults: TaskFormValues;
   caseDueAt: string | null;
+  /** The case's intake values: an operator whose region is named there is suggested. */
+  place?: string;
 }) {
   const [state, action] = useActionState(createFieldTaskAction, INITIAL);
   const v = state.values ?? defaults;
   const e = state.fieldErrors;
   const reinv = mode === "reinvestigation";
-  const [assignee, setAssignee] = useState(defaults.assignee_id);
+  const [assignee, setAssignee] = useState(v.assignee_id);
+  const [touched, setTouched] = useState(false);
+  const [location, setLocation] = useState(v.location);
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChangesGuard(dirty);
   const operatorIds = new Set(operators.map((o) => o.id));
+  const row = useRef<HTMLDivElement>(null);
+  const val = useFormValidation({
+    rules: {
+      title: (s) => (s.trim().length >= TITLE_MIN ? null : `Enter a title of ${TITLE_MIN} to ${TITLE_MAX} characters.`),
+      ...(reinv ? { instructions: (s: string) => (s.trim().length >= REQUEST_MIN ? null : `Describe what is needed (at least ${REQUEST_MIN} characters).`) } : {}),
+    },
+  });
+
+  const placeText = `${place}\n${location}`;
+  const suggested = useMemo(() => defaultOperator(operators, placeText), [operators, placeText]);
+  const suggestedOp = operators.find((o) => o.id === suggested);
+  const note = suggestedOp ? suggestionReason(suggestedOp, operators, placeText) : undefined;
 
   const onParentChange = (id: string) => {
     // Re-investigations usually go back to the operator who did the earlier visit.
@@ -72,15 +113,26 @@ export function TaskForm({
     if (t?.assignee_id && operatorIds.has(t.assignee_id)) setAssignee(t.assignee_id);
   };
 
+  const opName = operators.find((o) => o.id === assignee)?.full_name;
+  const submitLabel = reinv ? "Send request" : opName ? `Assign to ${opName}` : "Assign field task";
+
   return (
-    <form action={action} className="max-w-3xl space-y-5" noValidate>
+    <form
+      {...val.formProps}
+      action={action}
+      data-enter-nav
+      onInput={() => setDirty(true)}
+      className="max-w-3xl space-y-5 pb-4"
+    >
       <input type="hidden" name="mode" value={mode} />
       <input type="hidden" name="case_id" value={caseId} />
       {reinv && <input type="hidden" name="kind" value="re_investigation" />}
+      <ErrorSummary ref={val.summaryRef} errors={val.summary} />
       {state.error && (
-        <InlineAlert tone="danger" title={reinv ? "The request was not sent" : "The task was not assigned"}>
+        <p role="alert" className="rounded border border-red-300 bg-danger-soft px-4 py-3 text-sm text-danger">
+          <span className="font-medium">{reinv ? "The request was not sent. " : "The task was not assigned. "}</span>
           {state.error}
-        </InlineAlert>
+        </p>
       )}
 
       {reinv && previous.length > 0 && (
@@ -98,52 +150,33 @@ export function TaskForm({
         </FormField>
       )}
 
-      <fieldset aria-describedby={e.assignee_id ? "assignee-err" : undefined}>
-        <Legend required>Field operator</Legend>
-        <div className="mt-2 overflow-x-auto rounded border border-border bg-surface">
-          <table className="w-full text-sm">
-            <caption className="sr-only">Active field operators</caption>
-            <thead className="bg-slate-100 text-left text-xs uppercase tracking-wide text-text-muted">
-              <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Operator</th>
-                <th scope="col" className="px-3 py-2 font-medium">Region</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Open tasks</th>
-                <th scope="col" className="px-3 py-2 font-medium">Availability</th>
-              </tr>
-            </thead>
-            <tbody>
-              {operators.map((o) => (
-                <tr key={o.id} className={`border-t border-border ${assignee === o.id ? "bg-primary-soft" : ""}`}>
-                  <td className="px-3 py-2">
-                    <label className="flex min-h-8 items-center gap-2">
-                      <input
-                        type="radio"
-                        name="assignee_id"
-                        value={o.id}
-                        checked={assignee === o.id}
-                        onChange={() => setAssignee(o.id)}
-                      />
-                      <span className="font-medium">{o.full_name}</span>
-                    </label>
-                  </td>
-                  <td className="px-3 py-2">{o.region || "—"}</td>
-                  <td className="px-3 py-2 text-right">{o.open_tasks}</td>
-                  <td className="px-3 py-2">{o.availability ? <Badge tone="warning">{o.availability}</Badge> : "Available"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <ErrorText id="assignee-err" error={e.assignee_id} />
-      </fieldset>
+      <OperatorPicker
+        operators={operators}
+        value={assignee}
+        onChange={(id) => {
+          setAssignee(id);
+          setTouched(true);
+        }}
+        suggested={suggested}
+        suggestedNote={note}
+        error={e.assignee_id}
+      />
+      {!touched && !reinv && assignee !== suggested && suggestedOp && (
+        <p className="-mt-3 text-xs text-text-muted">
+          {suggestedOp.full_name} looks like a better fit now.{" "}
+          <button type="button" className="text-primary underline hover:no-underline" onClick={() => setAssignee(suggested)}>
+            Choose {suggestedOp.full_name}
+          </button>
+        </p>
+      )}
 
       {!reinv && (
         <fieldset aria-describedby={e.kind ? "kind-err" : undefined}>
           <Legend required>Kind</Legend>
-          <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1">
+          <div className="mt-1 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
             {(["initial", "other"] as const).map((k) => (
-              <label key={k} className="flex min-h-8 items-center gap-2 text-sm">
-                <input type="radio" name="kind" value={k} defaultChecked={v.kind === k} />
+              <label key={k} className={RADIO_CARD}>
+                <input type="radio" name="kind" value={k} defaultChecked={v.kind === k} className="accent-primary" />
                 {TASK_KIND_LABELS[k].label}
               </label>
             ))}
@@ -152,8 +185,8 @@ export function TaskForm({
         </fieldset>
       )}
 
-      <FormField label="Title" required hint="Shown to the operator in the field app." error={e.title}>
-        {(p) => <TextInput {...p} name="title" defaultValue={v.title} maxLength={TITLE_MAX} autoComplete="off" />}
+      <FormField label="Title" required hint="Shown to the operator in the field app." error={val.errors.title ?? e.title}>
+        {(p) => <TextInput {...p} name="title" defaultValue={v.title} maxLength={TITLE_MAX} minLength={TITLE_MIN} required autoComplete="off" className="h-11 sm:h-9" />}
       </FormField>
 
       <FormField
@@ -164,9 +197,9 @@ export function TaskForm({
             ? "Posted in the case thread as a request; the operator is notified. Say exactly what is still needed."
             : "Optional. What to collect, whom to meet, anything to watch for."
         }
-        error={e.instructions}
+        error={val.errors.instructions ?? e.instructions}
       >
-        {(p) => <Textarea {...p} name="instructions" defaultValue={v.instructions} rows={reinv ? 5 : 4} maxLength={INSTRUCTIONS_MAX} />}
+        {(p) => <Textarea {...p} name="instructions" defaultValue={v.instructions} rows={reinv ? 5 : 3} maxLength={INSTRUCTIONS_MAX} required={reinv} />}
       </FormField>
 
       <fieldset aria-describedby={e.checklist_id ? "checklist-err" : "checklist-hint"}>
@@ -176,15 +209,17 @@ export function TaskForm({
             ? "The items are copied onto this task. They tick themselves as matching files are labelled."
             : "No checklist in use for this case type. An admin sets them up in Checklists."}
         </p>
-        <div className="mt-1 flex flex-col gap-1">
+        <div className="mt-1 grid gap-2">
           {checklists.map((c) => (
-            <label key={c.id} className="flex min-h-8 items-center gap-2 text-sm">
-              <input type="radio" name="checklist_id" value={c.id} defaultChecked={v.checklist_id === c.id} />
-              {c.name} <span className="text-text-muted">({plural(c.items, "item")}{c.is_default ? ", default" : ""})</span>
+            <label key={c.id} className={RADIO_CARD}>
+              <input type="radio" name="checklist_id" value={c.id} defaultChecked={v.checklist_id === c.id} className="accent-primary" />
+              <span>
+                {c.name} <span className="text-text-muted">({plural(c.items, "item")}{c.is_default ? ", default" : ""})</span>
+              </span>
             </label>
           ))}
-          <label className="flex min-h-8 items-center gap-2 text-sm">
-            <input type="radio" name="checklist_id" value="" defaultChecked={!v.checklist_id} />
+          <label className={RADIO_CARD}>
+            <input type="radio" name="checklist_id" value="" defaultChecked={!v.checklist_id} className="accent-primary" />
             No checklist
           </label>
         </div>
@@ -194,13 +229,23 @@ export function TaskForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField
           label="Due (India time)"
-          hint={caseDueAt ? `Optional. The case is due ${formatDate(caseDueAt)}.` : "Optional."}
+          hint={caseDueAt ? `Optional, dd/mm/yyyy hh:mm. The case is due ${formatDate(caseDueAt)}.` : "Optional, dd/mm/yyyy hh:mm."}
           error={e.due_at}
         >
-          {(p) => <TextInput {...p} name="due_at" type="datetime-local" defaultValue={v.due_at} />}
+          {(p) => <DateTimeField {...p} name="due_at" defaultValue={v.due_at} />}
         </FormField>
         <FormField label="Location" hint="Optional. Address or area of the visit." error={e.location}>
-          {(p) => <TextInput {...p} name="location" defaultValue={v.location} maxLength={LOCATION_MAX} autoComplete="off" />}
+          {(p) => (
+            <TextInput
+              {...p}
+              name="location"
+              value={location}
+              onChange={(ev) => setLocation(ev.target.value)}
+              maxLength={LOCATION_MAX}
+              autoComplete="off"
+              className="h-11 sm:h-9"
+            />
+          )}
         </FormField>
       </div>
 
@@ -212,12 +257,16 @@ export function TaskForm({
         {(p) => <Textarea {...p} name="reason" defaultValue={v.reason} rows={2} maxLength={REASON_MAX} />}
       </FormField>
 
-      <div className="flex justify-end gap-2 border-t border-border pt-4">
-        <ButtonLink href={`/cases/${encodeURIComponent(caseRef)}`} variant="secondary">
+      <div ref={row} className="flex flex-col-reverse gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-end">
+        <span className="hidden text-xs text-text-muted sm:mr-auto sm:inline">Ctrl+Enter to {reinv ? "send" : "assign"}</span>
+        <ButtonLink href={`/cases/${encodeURIComponent(caseRef)}`} variant="secondary" className="min-h-11 sm:min-h-9">
           Cancel
         </ButtonLink>
-        <SubmitButton pendingLabel={reinv ? "Sending…" : "Assigning…"}>{reinv ? "Send request" : "Assign field task"}</SubmitButton>
+        <SubmitButton pendingLabel={reinv ? "Sending…" : "Assigning…"}>{submitLabel}</SubmitButton>
       </div>
+      <StickyActions anchorRef={row} dirty={dirty}>
+        <SubmitButton pendingLabel={reinv ? "Sending…" : "Assigning…"}>{submitLabel}</SubmitButton>
+      </StickyActions>
     </form>
   );
 }
