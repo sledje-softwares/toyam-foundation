@@ -1,7 +1,8 @@
 // The info panel of one file (D54): what the office's reading found and the file's comments, with the phone's
 // own comments merged in while they are being sent. Pure: everything the viewer / file sheet renders.
 //
-// Rule 4: confidence, model, OCR text and OCR summary are not part of FileLabel, so they cannot show here.
+// Rule 4: confidence, model, OCR text and OCR summary are not part of FileLabel, so they cannot show here. The AI
+// description and the statement transcript (D56, visible to operators for their files since 2026-11-28) are.
 import { relativeTime } from '../lib/time';
 import type { CommentSnapshot } from '../comments/queue';
 import { isUnsent, type PendingComment } from '../comments/types';
@@ -37,6 +38,10 @@ export interface FileInfoView {
   description: string | null;
   /** Shown on the description line: no description yet and the AI has not finished with the file. */
   generating: boolean;
+  /** D56: verbatim transcript of a written statement, paragraphs kept; null when none (and while generating). */
+  transcript: string | null;
+  /** The transcript is long enough to start collapsed (TRANSCRIPT_LINES lines) with "Show full transcript". */
+  transcriptCollapsible: boolean;
   comments: InfoComment[];
   /** Comments need the file on the server (an evidence id). */
   canComment: boolean;
@@ -47,6 +52,13 @@ export interface FileInfoView {
 }
 
 export const GENERATING_TEXT = 'Description being generated…';
+export const TRANSCRIPT_TITLE = 'Transcript';
+export const TRANSCRIPT_MORE = 'Show full transcript';
+export const TRANSCRIPT_LESS = 'Show less';
+/** Lines shown while the transcript is collapsed. */
+export const TRANSCRIPT_LINES = 6;
+/** About this many characters fill TRANSCRIPT_LINES lines on a phone in portrait. */
+const TRANSCRIPT_COLLAPSE_CHARS = 280;
 export const NOT_SENT_COMMENT_TEXT = 'You can add a comment once this file is sent.';
 export const COMMENT_PLACEHOLDER = 'Add comment';
 
@@ -90,6 +102,19 @@ export function labelDescription(labels: readonly FileLabel[]): string | null {
   return withText[0]?.description?.trim() ?? null;
 }
 
+/** The transcript of the active labels: the LLM's (the labeller writes it on the first row of its answer). */
+export function labelTranscript(labels: readonly FileLabel[]): string | null {
+  const l = labels.find((x) => x.source === 'llm' && x.transcript && x.transcript.trim() !== '')
+    ?? labels.find((x) => x.transcript && x.transcript.trim() !== '');
+  return l?.transcript?.trim() ?? null;
+}
+
+/** Collapse when it would not fit in TRANSCRIPT_LINES lines: more lines than that, or more text than fills them. */
+export function transcriptCollapsible(t: string | null): boolean {
+  if (!t) return false;
+  return t.split('\n').length > TRANSCRIPT_LINES || t.length > TRANSCRIPT_COLLAPSE_CHARS;
+}
+
 /** Status line of one of the phone's comments; null once it is on the server. */
 export function commentStatus(c: PendingComment, q: Pick<CommentSnapshot, 'online' | 'paused'>): { text: string | null; stuck: boolean; retry: boolean } {
   if (c.state === 'sent') return { text: null, stuck: false, retry: false };
@@ -115,6 +140,7 @@ export function fileInfoView(
   // Comments never depend on this: they need only the file on the server.
   const answered = description !== null || f.labels.some((l) => l.source === 'llm');
   const generating = !answered && (f.processing === 'pending' || f.processing === 'processing');
+  const transcript = generating ? null : labelTranscript(f.labels);
 
   const onServer = new Set(f.comments.map((c) => c.client_comment_id).filter((x): x is string => !!x));
   const comments: InfoComment[] = f.comments.map((c) => {
@@ -137,7 +163,7 @@ export function fileInfoView(
   }
   const canComment = f.evidenceId !== null;
   return {
-    chips, description, generating, comments, canComment,
+    chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript), comments, canComment,
     cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,
   };

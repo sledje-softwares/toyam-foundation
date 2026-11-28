@@ -1,4 +1,5 @@
-// Info panel of one file (D54): category chips, the reading's description, the file's comments and "Add comment".
+// Info panel of one file (D54): category chips, the reading's description, the statement transcript (D56), the
+// file's comments and "Add comment".
 // Used under the photo in the full-screen viewer (dark) and in the file sheet for PDFs / audio / video (light).
 // Everything shown comes from fileInfoView (src/ui-logic/fileInfo.ts); this file only lays it out.
 import { useState } from 'react';
@@ -6,7 +7,9 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, 
 import { COMMENT_MAX } from '../../comments/types';
 import { chipLabel, KIND_ICON, type ThreadFile } from '../../thread/model';
 import { colors } from '../../theme';
-import { COMMENT_PLACEHOLDER, GENERATING_TEXT, type FileInfoView, type InfoComment } from '../../ui-logic/fileInfo';
+import {
+  COMMENT_PLACEHOLDER, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, type FileInfoView, type InfoComment,
+} from '../../ui-logic/fileInfo';
 
 const AMBER = '#8a5a00';
 const AMBER_DARK = '#ffcc66';
@@ -38,6 +41,31 @@ function CommentItem({ c, dark, onRetry, onRemove }: { c: InfoComment; dark: boo
             <SmallBtn label="Remove" onPress={() => onRemove(c.clientCommentId as string)} dark={dark} />
           ) : null}
         </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** The statement transcript: selectable (long-press to copy), paragraphs kept, collapsed to a few lines when long. */
+function TranscriptBlock({ text, collapsible, dark }: { text: string; collapsible: boolean; dark: boolean }) {
+  const p = palette(dark);
+  const [open, setOpen] = useState(false);
+  const collapsed = collapsible && !open;
+  return (
+    <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }}>
+      <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{TRANSCRIPT_TITLE}</Text>
+      <View style={{ borderLeftWidth: 3, borderLeftColor: p.border, paddingLeft: 10 }}>
+        <Text selectable numberOfLines={collapsed ? TRANSCRIPT_LINES : undefined} style={{ fontSize: 16, lineHeight: 23, color: p.text }}>
+          {text}
+        </Text>
+      </View>
+      {collapsible ? (
+        <Pressable
+          onPress={() => setOpen((v) => !v)} accessibilityRole="button" accessibilityLabel={open ? TRANSCRIPT_LESS : TRANSCRIPT_MORE}
+          accessibilityState={{ expanded: open }} style={{ minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' }}
+        >
+          <Text style={{ fontSize: 15, color: dark ? '#8ab4f8' : colors.primary, fontWeight: '700' }}>{open ? TRANSCRIPT_LESS : TRANSCRIPT_MORE}</Text>
+        </Pressable>
       ) : null}
     </View>
   );
@@ -97,6 +125,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
         </View>
         {view.description ? <Text style={{ fontSize: 16, color: p.text, marginTop: 8 }}>{view.description}</Text> : null}
         {view.generating ? <Text style={{ fontSize: 15, color: p.muted, fontStyle: 'italic', marginTop: 8 }}>{GENERATING_TEXT}</Text> : null}
+        {view.transcript ? <TranscriptBlock key={file.key} text={view.transcript} collapsible={view.transcriptCollapsible} dark={dark} /> : null}
         <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginTop: 12, marginBottom: 2 }}>
           {view.comments.length > 0 ? `Comments (${view.comments.length})` : 'Comments'}
         </Text>

@@ -66,9 +66,8 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * staff-only ones), the copy widths the caller can read (p_derivatives_field_r) and the processing state for ✓✓.
  * Plus the office's last read time for blue ✓✓ (case_thread_state). Null when the evidence read fails.
  *
- * D54: the active labels (category name + description only, from v_field_evidence_labels since D56; rule 4: never
- * confidence, model, transcript or OCR) and the
- * file comments come from two separate reads, so the thread still loads when either is refused or not deployed
+ * D54: the active labels (category name, description and transcript, from v_field_evidence_labels since D56;
+ * rule 4: never confidence, model or OCR) and the file comments come from two separate reads, so the thread still loads when either is refused or not deployed
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
@@ -85,7 +84,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     supabase.rpc('case_thread_state', { p_case_id: caseId }),
     supabase
       .from('v_field_evidence_labels')
-      .select('evidence_id, source, description, category_code, category_name')
+      .select('evidence_id, source, description, transcript, category_code, category_name')
       .eq('case_id', caseId)
       .limit(5000),
     supabase

@@ -1,10 +1,12 @@
 -- D56 transcripts (20261128300000): evidence_labels.transcript is written by record_llm_labels (first row,
 -- capped at 8000), only on llm rows, immutable; staff in scope read it; field users no longer select
--- evidence_labels and read their files' labels through v_field_evidence_labels (no transcript, confidence or
--- model); the field checklist still counts label matches. Self-contained; rolled back.
+-- evidence_labels and read their files' active labels through v_field_evidence_labels, which carries the
+-- description and (since 20261128400000, user decision 2026-11-28) the transcript, never confidence or model;
+-- an office relabel hides both from field (active labels only); the field checklist still counts label
+-- matches. Self-contained; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(32);
+select plan(41);
 
 insert into auth.users (instance_id, id, aud, role, email, phone, raw_app_meta_data, raw_user_meta_data)
 values
@@ -109,7 +111,7 @@ select is((select count(*)::int from public.evidence_labels where evidence_id in
 -- [19-27] the operator
 set local request.jwt.claims to '{"sub":"36500000-0000-4000-8000-0000000000f1","role":"authenticated"}';
 select is((select count(*)::int from public.evidence_labels), 0, '[19] field users no longer select evidence_labels (rule 4)');
-select is((select count(*)::int from public.evidence_labels where transcript is not null), 0, '[20] ... so never a transcript');
+select is((select count(*)::int from public.evidence_labels where transcript is not null), 0, '[20] ... so no transcript through the table');
 select is((select count(*)::int from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')), 2,
     '[21] the field view lists the active labels of the operator''s statement photo');
 select is((select description from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')
@@ -120,16 +122,43 @@ select is((select category_name from public.v_field_evidence_labels where eviden
 select is((select count(*)::int from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')
             and category_code = 'tr_statement'), 1, '[24] the superseded (inactive) first answer is not listed');
 select is((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'v_field_evidence_labels'
-            and column_name in ('transcript', 'confidence', 'model', 'pipeline_version', 'detail_reason')), 0,
-    '[25] the view has no transcript, confidence, model, version or detail reason column');
+            and column_name in ('confidence', 'model', 'pipeline_version', 'detail_reason')), 0,
+    '[25] the view has no confidence, model, version or detail reason column');
 select is((select evidence_count::int from public.v_case_checklist where checklist_item_id = '36c00000-0000-4000-8000-000000000001'), 2,
     '[26] the operator''s checklist still counts files matched by an active label');
 select ok((select 'security_invoker=true' = any (reloptions) from pg_class where oid = 'public.v_field_evidence_labels'::regclass),
     '[27] the field view runs with the caller''s rights (RLS on evidence decides the files)');
+-- [33-36] D56 amended: the operator reads the transcript of his file, like the description
+select is((select transcript from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')
+            and category_code = 'tr_statement'),
+    E'मैं राम कुमार, गाड़ी का मालिक हूँ।\n\nOn 12 Nov the car was hit at [illegible] chowk.',
+    '[33] the operator reads the transcript of his statement photo through the field view');
+select is((select count(*)::int from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')
+            and transcript is not null), 1, '[34] ... on one row only (first row of the answer)');
+select is((select count(*)::int from public.v_field_evidence_labels where transcript = 'rough low-res text'), 0,
+    '[35] the superseded (inactive) answer''s transcript is not shown');
+select is((select transcript from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e2')
+            and source = 'operator'), null, '[36] an operator tag has no transcript');
 -- [28] another operator without a task sees nothing
 set local request.jwt.claims to '{"sub":"36500000-0000-4000-8000-0000000000f2","role":"authenticated"}';
 select is((select count(*)::int from public.v_field_evidence_labels where evidence_id in (select v from t_out)), 0,
     '[28] an operator without a task on the case sees no labels');
+select is((select count(*)::int from public.v_field_evidence_labels where transcript is not null), 0,
+    '[37] ... and so no transcript');
+-- [38-41] an office relabel deactivates the LLM rows: field loses description and transcript together
+-- (active labels only, as the office panels show them); staff keep reading the stored rows
+set local request.jwt.claims to '{"sub":"36500000-0000-4000-8000-0000000000b1","role":"authenticated"}';
+select lives_ok($$select public.set_evidence_labels((select v from t_out where k = 'e1'), array['36a00000-0000-4000-8000-000000000001'::uuid])$$,
+    '[38] the case owner relabels the statement photo');
+set local request.jwt.claims to '{"sub":"36500000-0000-4000-8000-0000000000f1","role":"authenticated"}';
+select is((select count(*)::int from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')
+            and (transcript is not null or description is not null)), 0,
+    '[39] after an office relabel the operator sees neither description nor transcript');
+select is((select source::text from public.v_field_evidence_labels where evidence_id = (select v from t_out where k = 'e1')),
+    'human', '[40] ... only the human label');
+set local request.jwt.claims to '{"sub":"36500000-0000-4000-8000-0000000000b1","role":"authenticated"}';
+select is((select count(*)::int from public.evidence_labels where evidence_id = (select v from t_out where k = 'e1')
+            and transcript is not null), 2, '[41] the case owner still reads both stored transcripts (staff unchanged)');
 reset role; reset request.jwt.claims;
 
 -- [29-32] helpers

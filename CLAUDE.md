@@ -21,7 +21,7 @@ A single freelance developer working with Claude. Plan work in small, independen
 - Templates and categories: `docs/09-template-model.md`, `config/templates/`
 - Processing pipeline contract: `docs/10-processing-pipeline.md`
 - Field app: `docs/11-field-app.md`
-- Schema: all files in `supabase/migrations/` (latest `20261127300000_comments_not_for_labeller.sql`)
+- Schema: all files in `supabase/migrations/` (latest `20261128400000_field_label_transcript.sql`)
 - Email intake (M3) runbook: `services/intake/README.md`
 - User admin function (M2 T5) contract: `supabase/functions/admin-users/README.md`
 - Evidence view links (staff file open/download) contract: `supabase/functions/evidence-view/README.md`
@@ -36,7 +36,7 @@ A single freelance developer working with Claude. Plan work in small, independen
 1. **Flexibility through tasks, not statuses.** Case status stays a short, fixed list (mapping in `06`). Extra investigation, including re-investigation, is a new `task`, posted into the thread as a request.
 2. **Evidence is immutable.** Core evidence fields cannot be updated and evidence records cannot be deleted (trigger). Only flag, relevance (staff), withdraw (via `withdraw_message`, once) and set-once archive fields may change. Cloud copies are purged only after a hash-verified archive (D13).
 3. **Trusted time and integrity.** `server_received_at` / message `created_at` are set by the database. Every file carries a SHA-256 computed on the device.
-4. **Least privilege.** Field operators see only cases on which they hold a task, and only files posted into those threads; never staff-only messages (D32), emails, extractions, OCR, field matches, templates, reports, approvals or submissions. Enforced by RLS — never use service-role keys in client apps.
+4. **Least privilege.** Field operators see only cases on which they hold a task, and only files posted into those threads; never staff-only messages (D32), emails, extractions, OCR, field matches, templates, reports, approvals or submissions. AI descriptions and statement transcripts of their files are visible to them (D54, D56 amended 2026-11-28, via `v_field_evidence_labels`); raw OCR text, confidence and model stay hidden. Enforced by RLS — never use service-role keys in client apps.
 5. **Rules first, AI suggests, humans decide.** The intake service may create a case without review only when the deterministic template parser filled all required fields (D26); AI output goes to the review queue. Investigative conclusions stay with people.
 6. **No duplicates.** Unique `(insurer_id, insurer_claim_no)`; emails idempotent on message id; thread messages idempotent on `client_message_id`; evidence unique per `(case_id, sha256)`.
 7. **Minimise personal data.** No columns for government ID numbers; ID documents are evidence files. Do not commit real case data to git (Q18).
