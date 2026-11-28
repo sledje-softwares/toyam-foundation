@@ -9,6 +9,7 @@ import {
 } from "@/components/ui";
 import { ToastDemo } from "./toast-demo";
 import { FormDemo } from "./form-demo";
+import { UxDemo } from "./ux-demo";
 
 // Development gallery of the shared UI components. Not available in production builds (404).
 type Row = { id: number; name: string; role: string; status: string; created_at: string };
@@ -88,6 +89,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <section aria-labelledby="g-form" className="max-w-3xl space-y-4">
         <h2 id="g-form" className="text-xl font-semibold">Form fields</h2>
         <FormDemo />
+      </section>
+
+      <section aria-labelledby="g-ux" className="space-y-4">
+        <h2 id="g-ux" className="text-xl font-semibold">UX foundation (README-ux.md)</h2>
+        <UxDemo />
       </section>
 
       <section aria-labelledby="g-badges" className="space-y-3">

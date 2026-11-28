@@ -36,6 +36,24 @@ export function AppShell({
       if (e.key === "Escape") {
         setOpen(false);
         menuButton.current?.focus();
+        return;
+      }
+      // Focus trap: Tab / Shift+Tab cycle inside the open drawer.
+      if (e.key === "Tab" && drawer.current) {
+        const items = Array.from(
+          drawer.current.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'),
+        ).filter((el) => el.getClientRects().length > 0);
+        if (!items.length) return;
+        const first = items[0];
+        const last = items[items.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey && (active === first || !drawer.current.contains(active))) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && (active === last || !drawer.current.contains(active))) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener("keydown", onKey);
@@ -67,7 +85,7 @@ export function AppShell({
           aria-expanded={open}
           aria-controls="app-sidebar"
           onClick={() => setOpen(true)}
-          className="inline-flex h-10 w-10 items-center justify-center rounded text-text hover:bg-slate-100"
+          className="inline-flex size-11 items-center justify-center rounded text-text hover:bg-slate-100"
         >
           <svg
             aria-hidden="true"
@@ -88,13 +106,16 @@ export function AppShell({
       <div
         aria-hidden="true"
         onClick={() => setOpen(false)}
-        className={`fixed inset-0 z-40 bg-slate-900/50 transition-opacity lg:hidden ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
+        className={`fixed inset-0 z-40 bg-slate-900/50 transition-opacity duration-[var(--motion-slow)] lg:hidden ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
       />
 
       <div
         id="app-sidebar"
+        role={open ? "dialog" : undefined}
+        aria-modal={open ? true : undefined}
+        aria-label={open ? "Menu" : undefined}
         ref={drawer}
-        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-border bg-surface shadow-xl transition-[translate,visibility] duration-200 lg:static lg:z-auto lg:w-60 lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none ${
+        className={`fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] border-r border-border bg-surface shadow-xl transition-[translate,visibility] duration-[var(--motion-slow)] ease-[var(--ease-out)] lg:static lg:z-auto lg:w-60 lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none ${
           // Closed below lg: off screen and `invisible`, so it leaves the tab order and the accessibility tree.
           open ? "translate-x-0" : "-translate-x-full max-lg:invisible"
         }`}
@@ -110,7 +131,7 @@ export function AppShell({
                 setOpen(false);
                 menuButton.current?.focus();
               }}
-              className="inline-flex h-10 w-10 items-center justify-center rounded text-text-muted hover:bg-slate-100 lg:hidden"
+              className="inline-flex size-11 items-center justify-center rounded text-text-muted hover:bg-slate-100 lg:hidden"
             >
               <svg
                 aria-hidden="true"

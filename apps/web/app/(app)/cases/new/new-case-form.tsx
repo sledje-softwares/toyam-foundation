@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { BOOLEAN_OPTIONS, FIELD_PREFIX } from "@/lib/reports";
 import { AUTO_OWNER, groupBySection, NEW_CASE_IDLE, NOTE_MAX, type NewCaseField } from "@/lib/new-case";
-import { ButtonLink, Checkbox, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput } from "@/components/ui";
+import { ButtonLink, Checkbox, FormField, InlineAlert, Select, SubmitButton, Textarea, TextInput, DateField, DateTimeField } from "@/components/ui";
 import { createCaseAction } from "./actions";
 
 function Control({ f, values, error }: { f: NewCaseField; values: string[]; error?: string }) {
@@ -47,9 +47,9 @@ function Control({ f, values, error }: { f: NewCaseField; values: string[]; erro
           case "currency":
             return <TextInput {...p} name={name} defaultValue={value} inputMode="decimal" autoComplete="off" />;
           case "date":
-            return <TextInput {...p} name={name} type="date" defaultValue={value} />;
+            return <DateField {...p} name={name} defaultValue={value} />;
           case "datetime":
-            return <TextInput {...p} name={name} type="datetime-local" defaultValue={value} />;
+            return <DateTimeField {...p} name={name} defaultValue={value} />;
           case "boolean":
             return <Select {...p} name={name} defaultValue={value} placeholder="—" options={BOOLEAN_OPTIONS.map((o) => ({ value: o, label: o }))} />;
           case "choice":
