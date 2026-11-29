@@ -1,12 +1,17 @@
-// One thread row: own messages on the right with ticks, office / system messages on the left.
+// One thread row (docs/16 "Messages tab"): own TEXT messages on the right in action blue with white text and ticks;
+// office text messages on the left as a white card with a small "Office" label; system events as one small centred
+// grey line. Messages with photos / files have no bubble: the thumbnails on their own (radius 12), then the caption and
+// the meta line ("5 files · 21:18 ✓✓", "Seen by the office") in secondary colour, on the right for own messages.
 import { memo } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { relativeTime } from '../../lib/time';
+import { Text, View } from 'react-native';
+import { clockTime } from '../../thread/days';
 import { rowFallbackText, rowMeta, type ThreadFile, type ThreadRow } from '../../thread/model';
-import { colors } from '../../theme';
+import { colors, radius, space, tones, typo } from '../../theme';
 import { FileChips, ImageGrid } from './Attachments';
+import { PressableScale } from '../ux';
 
-const BLUE = '#1e88e5';
+/** Meta text on the blue bubble (≥ 4.5:1 on action blue). */
+const ON_BLUE_META = '#DCE4FB';
 
 export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImage, onOpenFile, onPending, onRetry, showLabel }: {
   row: ThreadRow;
@@ -24,46 +29,72 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
   showLabel: boolean;
 }) {
   const meta = rowMeta(row);
-  const system = row.kind === 'system';
   const text = row.text ?? rowFallbackText(row);
+
+  if (row.kind === 'system') {
+    return (
+      <View style={{ alignSelf: 'center', maxWidth: '88%', marginTop: space.sm, paddingHorizontal: space.md }} accessible>
+        <Text style={[typo.meta, { fontSize: 14, lineHeight: 19, textAlign: 'center' }]}>
+          {text}{text ? ' · ' : ''}{clockTime(row.at, now)}
+        </Text>
+      </View>
+    );
+  }
+
+  const mine = row.mine;
+  const media = row.images.length > 0 || row.others.length > 0;
+  // text bubble: white on blue (own) / text on white (office); media: no bubble, on the grey screen
+  const onBlue = mine && !media;
+  const fg = onBlue ? colors.onAction : colors.text;
+  const metaColor = onBlue ? ON_BLUE_META : media ? colors.text2 : colors.text3;
+  // ✓✓ seen: white on the blue bubble, action blue on the light background
+  const seenColor = onBlue ? colors.onAction : colors.action;
+  const tickColor = meta.blue ? seenColor : onBlue ? ON_BLUE_META : colors.text3;
+  const frame = media
+    ? { alignItems: (mine ? 'flex-end' : 'flex-start') as 'flex-end' | 'flex-start' }
+    : {
+      padding: 10, borderRadius: radius.card,
+      backgroundColor: mine ? colors.action : colors.card,
+      borderWidth: mine ? 0 : 1, borderColor: colors.border,
+      ...(mine ? { borderBottomRightRadius: 4 } : { borderBottomLeftRadius: 4 }),
+    };
   const body = (
-    <View
-      style={{
-        alignSelf: system ? 'center' : row.mine ? 'flex-end' : 'flex-start',
-        maxWidth: system ? '92%' : '84%',
-        marginHorizontal: 12, marginTop: 8, padding: 10, borderRadius: 12,
-        backgroundColor: system ? colors.bg : row.mine ? '#e3efff' : colors.card,
-        borderWidth: 1, borderColor: system ? 'transparent' : colors.border,
-      }}
-    >
-      {row.kind === 'request' ? <Text style={{ fontSize: 14, fontWeight: '700', color: colors.muted }}>Request from the office</Text> : null}
+    <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '84%', marginHorizontal: space.md, marginTop: space.sm, ...frame }}>
+      {!mine ? <Text style={[typo.label, { marginBottom: 2 }]}>{row.kind === 'request' ? 'Office · request' : 'Office'}</Text> : null}
       {row.images.length > 0 ? (
-        <ImageGrid images={row.images} width={width} online={online} onOpen={(i) => onOpenImage(row, i)} />
+        <ImageGrid
+          images={row.images} width={media ? width + 20 : width} online={online} onOpen={(i) => onOpenImage(row, i)}
+          serverTick={mine && showLabel ? row.tick : null} tileRadius={12} alignEnd={mine}
+        />
       ) : null}
-      {/* on the phone, tapping the bubble opens the 🕓 sheet instead */}
-      <FileChips files={row.others} onOpen={row.pending ? undefined : (f) => onOpenFile(row, f)} />
+      {/* on the phone, tapping the message opens the 🕓 sheet instead */}
+      <FileChips files={row.others} onDark={onBlue} onOpen={row.pending ? undefined : (f) => onOpenFile(row, f)} />
       {text ? (
-        <Text style={{ fontSize: system ? 15 : 17, color: system ? colors.muted : colors.text, marginTop: row.fileCount > 0 ? 6 : 0, fontStyle: row.withdrawn ? 'italic' : 'normal' }}>
+        <Text style={[typo.body, { color: fg, marginTop: row.fileCount > 0 ? 6 : 0, fontStyle: row.withdrawn ? 'italic' : 'normal', textAlign: media && mine ? 'right' : 'left' }]}>
           {text}
         </Text>
       ) : null}
       {row.status ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
-          <Text style={{ flex: 1, fontSize: 14, color: '#8a5a00' }}>{row.status}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm, marginTop: 6, justifyContent: media && mine ? 'flex-end' : 'flex-start' }}>
+          <View style={{ flexShrink: 1, borderRadius: radius.chip, paddingHorizontal: space.sm, paddingVertical: 4, backgroundColor: tones.needs.bg }}>
+            <Text style={[typo.secondary, { color: tones.needs.fg }]} accessibilityLiveRegion="polite">{row.status}</Text>
+          </View>
           {row.retry ? (
-            <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry sending"
-              style={{ minHeight: 40, minWidth: 72, paddingHorizontal: 12, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
-              <Text style={{ color: colors.onPrimary, fontSize: 15, fontWeight: '700' }}>Retry</Text>
-            </Pressable>
+            <PressableScale onPress={onRetry} haptic="light" accessibilityRole="button" accessibilityLabel="Retry sending now" hitSlop={4}
+              style={{ minHeight: 48, minWidth: 88, paddingHorizontal: 14, borderRadius: radius.button, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.action }}>
+              <Text style={[typo.button, { color: colors.action }]}>Retry</Text>
+            </PressableScale>
           ) : null}
         </View>
       ) : null}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginTop: 4 }}>
-        {meta.count ? <Text style={{ fontSize: 13, color: colors.muted }}>{meta.count}</Text> : null}
-        <Text style={{ fontSize: 13, color: colors.muted }}>{relativeTime(row.at, now)}</Text>
-        {showLabel && meta.label ? <Text style={{ fontSize: 13, color: meta.blue ? BLUE : colors.muted }}>{meta.label}</Text> : null}
+      <View style={{ flexDirection: 'row', justifyContent: media && !mine ? 'flex-start' : 'flex-end', alignItems: 'center', flexWrap: 'wrap', columnGap: 6, marginTop: 4 }}>
+        {meta.count ? <Text style={[typo.meta, { fontSize: 13, color: metaColor }]}>{meta.count}</Text> : null}
+        <Text style={[typo.meta, { fontSize: 13, color: metaColor }]}>{clockTime(row.at, now)}</Text>
+        {showLabel && meta.label ? (
+          <Text style={[typo.meta, { fontSize: 13, color: meta.blue && onBlue ? fg : metaColor, fontWeight: meta.blue ? '700' : '400' }]}>{meta.label}</Text>
+        ) : null}
         {meta.tick ? (
-          <Text style={{ fontSize: 14, fontWeight: '700', color: meta.blue ? BLUE : colors.muted }} accessibilityLabel={tickLabel(row.tick)}>
+          <Text style={{ fontSize: 14, fontWeight: '700', color: tickColor }} accessibilityLabel={tickLabel(row.tick)}>
             {meta.tick}
           </Text>
         ) : null}
@@ -73,9 +104,10 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
   if (!row.pending || !row.clientMessageId) return body;
   const id = row.clientMessageId;
   return (
-    <Pressable onPress={() => onPending(id)} accessibilityRole="button" accessibilityLabel="Saved on this phone, tap for details">
+    <PressableScale onPress={() => onPending(id)} scaleTo={0.98} accessibilityRole="button"
+      accessibilityLabel={`${row.label ?? 'Saved on this phone'}${row.status ? `. ${row.status}` : ''}`} accessibilityHint="Shows when it will be sent">
       {body}
-    </Pressable>
+    </PressableScale>
   );
 });
 

@@ -210,9 +210,10 @@ export function SkeletonList({ count = 4, style }: { count?: number; style?: Sty
   return (
     <View style={style} accessible accessibilityLabel="Loading" accessibilityRole="progressbar">
       {Array.from({ length: count }, (_, i) => (
-        <View key={i} style={{ backgroundColor: colors.card, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, padding: 16, marginHorizontal: 16, marginTop: 12, gap: 10 }}>
-          <Skeleton width="60%" height={20} />
-          <Skeleton width="90%" height={16} />
+        <View key={i} style={{ backgroundColor: colors.card, borderRadius: radii.card, borderWidth: 1, borderColor: colors.border, padding: 16, marginHorizontal: 16, marginTop: 12, gap: 10 }}>
+          <Skeleton width="55%" height={20} />
+          <Skeleton width="80%" height={16} />
+          <Skeleton width="40%" height={6} radius={3} />
         </View>
       ))}
     </View>

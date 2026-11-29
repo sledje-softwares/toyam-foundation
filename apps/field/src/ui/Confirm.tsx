@@ -5,10 +5,11 @@
 //   if (reason === null) return;   // cancelled; otherwise the trimmed reason text
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from 'react';
 import { Text, TextInput, View } from 'react-native';
-import { colors, font, s, space } from '../theme';
+import { colors, s, space, tones, typo } from '../theme';
 import { canConfirm, reasonHint, type ConfirmReason, type ConfirmTone } from '../ui-logic/confirm';
 import { BottomSheet } from './BottomSheet';
-import { Btn } from './components';
+import { Icon } from './Icon';
+import { Button } from './kit';
 import { playHaptic } from './haptics';
 
 export type { ConfirmReason, ConfirmTone } from '../ui-logic/confirm';
@@ -77,27 +78,31 @@ export function ConfirmProvider({ children }: { children?: ReactNode }) {
       <BottomSheet visible={open} onClose={() => finish(false)} title={o?.title}>
         {o ? (
           <View style={{ gap: space.md }}>
-            {o.body ? <Text style={font.body}>{o.body}</Text> : null}
-            {o.tone === 'warning' ? <View style={{ height: 4, borderRadius: 2, backgroundColor: colors.warningBorder }} /> : null}
+            {o.body ? (
+              <View style={{ flexDirection: 'row', gap: space.sm }}>
+                {o.tone === 'warning' ? <Icon name="alert" size={20} color={tones.needs.fg} style={{ marginTop: 1 }} /> : null}
+                <Text style={[typo.body, { flex: 1, color: o.tone === 'warning' ? tones.needs.fg : colors.text }]}>{o.body}</Text>
+              </View>
+            ) : null}
             {o.reason ? (
               <View style={{ gap: space.xs }}>
-                <Text style={font.label}>{o.reason.label}</Text>
+                <Text style={typo.bodyStrong}>{o.reason.label}</Text>
                 <TextInput
                   value={text} onChangeText={setText} multiline autoFocus
                   maxLength={o.reason.maxLength ?? 300}
-                  placeholder={o.reason.placeholder} placeholderTextColor={colors.muted}
+                  placeholder={o.reason.placeholder} placeholderTextColor={colors.text3}
                   accessibilityLabel={o.reason.label}
                   style={[s.input, { minHeight: 88, paddingVertical: space.md, textAlignVertical: 'top' }]}
                 />
-                {hint && text.length > 0 ? <Text style={font.small}>{hint}</Text> : null}
+                {hint && text.length > 0 ? <Text style={typo.meta}>{hint}</Text> : null}
               </View>
             ) : null}
             <View style={{ gap: space.md, marginTop: space.sm }}>
-              <Btn
+              <Button
                 label={o.confirmLabel ?? 'OK'} tone={o.tone === 'danger' ? 'danger' : undefined}
                 disabled={!ok} onPress={() => finish(true, text)}
               />
-              <Btn label={o.cancelLabel ?? 'Cancel'} secondary onPress={() => finish(false)} />
+              <Button label={o.cancelLabel ?? 'Cancel'} variant="secondary" onPress={() => finish(false)} />
             </View>
           </View>
         ) : null}

@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabase';
 import type { CaseRow } from '../lib/cases';
 import type { ChecklistRow } from '../ui-logic/offline';
 import type { OpenTaskRow, RpcErrorLike } from '../ui-logic/taskDone';
+import type { TaskDetails } from '../ui-logic/caseScreen';
 import { MESSAGE_LIMIT, type OpenTask } from './logic';
 import type { ProcState, ServerFile } from '../thread/model';
 import { attachInfo, labelRowsFromView, type CommentRow, type FieldLabelViewRow } from '../thread/info';
@@ -21,13 +22,14 @@ export async function fetchOpenTasks(): Promise<OpenTask[] | null> {
 
 export async function fetchHeader(caseId: string, base: { case_ref: string; title: string | null; insurer_name: string }): Promise<CaseHeader | null> {
   const [c, p, v] = await Promise.all([
-    supabase.from('cases').select('policy_no, incident_date, suspicion_summary').eq('id', caseId).maybeSingle(),
+    supabase.from('cases').select('policy_no, incident_date, suspicion_summary, insurer_claim_no').eq('id', caseId).maybeSingle(),
     supabase.from('parties').select('role, name, phone, address').eq('case_id', caseId),
     supabase.from('case_field_values').select('field_id, value').eq('case_id', caseId),
   ]);
   if (c.error || !c.data) return null;
   return {
     ...base,
+    claim_no: c.data.insurer_claim_no ?? null,
     policy_no: c.data.policy_no ?? null,
     incident_date: c.data.incident_date ?? null,
     suspicion_summary: c.data.suspicion_summary ?? null,
@@ -38,7 +40,7 @@ export async function fetchHeader(caseId: string, base: { case_ref: string; titl
 
 export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | null> {
   const [list, cats] = await Promise.all([
-    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, status, evidence_count, position, origin, added_by, task_id').eq('case_id', caseId).order('position'),
+    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, is_mandatory, status, evidence_count, position, origin, added_by, task_id').eq('case_id', caseId).order('position'),
     supabase.from('evidence_categories').select('id, code'),
   ]);
   if (list.error) return null;
@@ -46,7 +48,7 @@ export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | n
   return (list.data ?? []).map((r) => ({
     checklist_item_id: String(r.checklist_item_id), description: r.description ?? '', status: String(r.status),
     evidence_count: Number(r.evidence_count ?? 0), category_code: r.category_id ? code.get(r.category_id) ?? null : null,
-    origin: r.origin ?? null, added_by: r.added_by ?? null, task_id: r.task_id ?? null,
+    origin: r.origin ?? null, added_by: r.added_by ?? null, task_id: r.task_id ?? null, is_mandatory: r.is_mandatory === true,
   }));
 }
 
@@ -144,6 +146,23 @@ export async function fetchCaseOpenTasks(caseId: string): Promise<OpenTaskRow[] 
     .in('status', ['pending', 'in_progress']);
   if (error) return null;
   return (data ?? []).map((t) => ({ id: String(t.id), title: String(t.title), status: String(t.status), created_at: String(t.created_at) }));
+}
+
+/**
+ * This operator's tasks on one case with what the task card shows (RLS p_tasks_field_r: own tasks only; rule 4: the
+ * task's own title, due date, instructions, reason and location, nothing else).
+ */
+export async function fetchCaseTasks(caseId: string): Promise<TaskDetails[] | null> {
+  const { data, error } = await supabase
+    .from('tasks')
+    .select('id, title, status, created_at, due_at, instructions, reason, location_text')
+    .eq('case_id', caseId);
+  if (error) return null;
+  return (data ?? []).map((t) => ({
+    id: String(t.id), title: String(t.title), status: String(t.status), created_at: String(t.created_at),
+    due_at: t.due_at ? String(t.due_at) : null, instructions: t.instructions ?? null, reason: t.reason ?? null,
+    location_text: t.location_text ?? null,
+  }));
 }
 
 /** complete_field_task(p_task_id): online only, never queued (docs/11 "Mark task done"). Null = done. */

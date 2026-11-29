@@ -1,49 +1,71 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Pressable, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, AppState, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
-  addChecklistItem, completeTask, removeChecklistItem, fetchCaseList, fetchCaseOpenTasks, fetchChecklist, fetchHeader, fetchMessages, fetchThreadFiles, markThreadRead,
+  addChecklistItem, completeTask, removeChecklistItem, fetchCaseList, fetchCaseTasks, fetchChecklist, fetchHeader, fetchMessages,
+  fetchThreadFiles, markThreadRead,
 } from '../../src/cache/fetch';
 import { trimMessages } from '../../src/cache/logic';
+import { drafts } from '../../src/capture/draft';
+import { attachState } from '../../src/capture/context';
+import { NO_TASK_TEXT } from '../../src/capture/item';
+import { useCaptureContext } from '../../src/capture/useCaptureContext';
 import {
   confirmedIds, deliveryItems, mergeThread, newlyStored, readMark, stableOrder, trackDelivery, type ThreadFile, type ThreadRow,
 } from '../../src/thread/model';
-import { colors, s } from '../../src/theme';
+import { colors, space, typo } from '../../src/theme';
+import {
+  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, rowsForTask, stepTask, tabMemory, taskFacts,
+  taskSwitch, unreadCount, type CaseTab, type TaskDetails,
+} from '../../src/ui-logic/caseScreen';
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
+import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
+import { statusLine, syncCard } from '../../src/ui-logic/statusLine';
+import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
 import {
-  OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome, type OpenTaskRow,
-} from '../../src/ui-logic/taskDone';
-import {
-  ADD_OFFLINE_TEXT, ADD_OFFLINE_TITLE, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
+  ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, canRemoveItem,
   isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
 } from '../../src/ui-logic/checklistEdit';
 import { newUuid } from '../../src/outbox/runtime';
-import { checklistMenuLabel, threadOutboxLabel } from '../../src/ui-logic/threadMenu';
+import { threadOutboxLabel } from '../../src/ui-logic/threadMenu';
 import { fileInfoView, newlySentComments, NOT_SENT_COMMENT_TEXT } from '../../src/ui-logic/fileInfo';
 import { useComments } from '../../src/comments/useComments';
 import { serverCommentIds } from '../../src/thread/info';
 import { FileInfoSheet, type CommentActions } from '../../src/ui/thread/FileInfo';
-import { ChecklistSheet, type ChecklistEditing, ClockSheet, Fresh, Sheet } from '../../src/ui/components';
+import { ClockSheet } from '../../src/ui/components';
+import { CaseBottomBar } from '../../src/ui/case/CaseBottomBar';
+import { ChecklistTab, type ChecklistEditing } from '../../src/ui/case/ChecklistTab';
+import { TaskCard } from '../../src/ui/case/TaskCard';
+import { ThreadList } from '../../src/ui/thread/ThreadList';
+import {
+  Banner, BottomSheet, haptic, IconButton, KeyboardAwareScreen, PressableScale, Segmented, StatusLine, useConfirm, useKeyboard, useRefresh, useSnackbar,
+  useSnackbarOffset,
+} from '../../src/ui/ux';
+import { HeaderTitle } from '../../src/ui/AppHeader';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
-import { StatusStack } from '../../src/ui/StatusStack';
-import { Bubble } from '../../src/ui/thread/Bubble';
 import { Viewer } from '../../src/ui/thread/Viewer';
 
-type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name'>;
+type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'>;
 
-/** While the thread is open and online: messages, files and ticks are refreshed this often. */
+/** While the case is open and online: messages, files and ticks are refreshed this often. */
 const POLL_MS = 45_000;
 /** After one of this case's items is stored (✓): fetch the server copy this soon (gap 6). */
 const AFTER_DELIVERY_MS = 1_200;
+/** While files reached the office but their item has no tick yet ("sent · checking"): re-read the checklist this often. */
+const CHECKING_POLL_MS = 8_000;
 
+// Case screen (docs/16 "Case screen"): "What do I still have to capture?". Header, task card, then two tabs:
+// Checklist (REQUIRED / OPTIONAL / DONE with Shoot per item, D41 ticks) and Messages (thread + composer).
+// The checklist belongs to a task: the card, checklist and progress show one task (the current one = latest open task
+// the operator holds; "Task 1 of 2" switches when they hold several), never a merged list (caseScreen taskSwitch).
+// On the Checklist tab the card scrolls away with the list and the tabs stay pinned; on Messages the card is one line.
 // Thread = server messages (case_messages under RLS p_msg_field_r: this operator's cases, visibility 'all')
 // with their files (evidence under RLS) merged with this case's outbox items by client_message_id
-// (src/thread/model.ts). The thread is marked read whenever it is shown online (gap 9).
-export default function Thread() {
+// (src/thread/model.ts). The thread is marked read whenever the Messages tab is shown online (gap 9).
+export default function CaseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { session } = useAuth();
   const me = session?.user.id ?? null;
@@ -51,27 +73,58 @@ export default function Thread() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [files, setFiles] = useState<ThreadFiles>({ files: [], staff_last_read_at: null });
   const [error, setError] = useState<string | null>(null);
+  // false until the cache or the first fetch answered (skeleton instead of "No messages yet")
+  const [loaded, setLoaded] = useState(false);
+  const snackbar = useSnackbar();
+  const confirm = useConfirm();
+  const [footerH, setFooterH] = useState(0);
+  useSnackbarOffset(footerH);
   const router = useRouter();
-  const { outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered } = useOffline();
+  const keyboard = useKeyboard();
+  const {
+    outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered, guardCapture, prompt, dismissPrompt,
+  } = useOffline();
   const [clockId, setClockId] = useState<string | null>(null);
-  const [checkOpen, setCheckOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rows, setRows] = useState<ChecklistRow[]>([]);
-  const [openTasks, setOpenTasks] = useState<OpenTaskRow[] | null>(null);
+  const [checkLoaded, setCheckLoaded] = useState(false);
+  const [tasks, setTasks] = useState<TaskDetails[] | null>(null);
+  // false until the tasks came from the cache or a fetch was tried (no checklist is shown before its task is known)
+  const [tasksKnown, setTasksKnown] = useState(false);
+  // the task the operator switched to ("Task 1 of 2"); null = the current task
+  const [chosenTaskId, setChosenTaskId] = useState<string | null>(null);
+  const sw = useMemo(() => taskSwitch(tasks, chosenTaskId), [tasks, chosenTaskId]);
+  const prevTaskId = stepTask(sw, -1);
+  const nextTaskId = stepTask(sw, 1);
+  const switchLabel = sw.label;
+  const task = sw.task;
+  const taskOpen = isOpenTask(task);
   const [completing, setCompleting] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editMessage, setEditMessage] = useState<string | null>(null);
   const attemptRef = useRef<AddAttempt | null>(null);
   const [contextKey, setContextKey] = useState(0);
   // viewer / file sheet remember the row and file; what they show follows the live thread (new comments, labels)
-  const [viewer, setViewer] = useState<{ rowKey: string; images: ThreadFile[]; start: number; n: number } | null>(null);
+  const [viewer, setViewer] = useState<{ rowKey: string | null; images: ThreadFile[]; start: number; n: number } | null>(null);
   const [fileSheet, setFileSheet] = useState<{ rowKey: string; file: ThreadFile } | null>(null);
   const { width, height } = useWindowDimensions();
   const { queue: comments, snapshot: commentSnap } = useComments();
   const filesRef = useRef(files.files);
   useEffect(() => { filesRef.current = files.files; }, [files.files]);
+  // photos go to the shown task when the operator switched between several open ones (else the context's latest open task)
+  const captureTaskId = sw.count > 1 && taskOpen && task ? task.id : undefined;
+  const { ctx } = useCaptureContext(id ?? '', captureTaskId, contextKey);
+  const attach = attachState(ctx, NO_TASK_TEXT);
 
-  // the thread is open: no "all sent" notification for it
+  // tab: the one chosen earlier this session, else decided once the checklist is known (caseScreen.defaultTab)
+  const [tab, setTabState] = useState<CaseTab | null>(() => (id ? tabMemory.get(id) : null));
+  const tabRef = useRef(tab);
+  useEffect(() => { tabRef.current = tab; }, [tab]);
+  // unread dot on Messages: newest message time shown on this phone (local reads), else the case list's count
+  const [readAt, setReadAt] = useState<string | null>(null);
+  const [listUnread, setListUnread] = useState(0);
+
+  // the case is open: no "all sent" notification for it
   useEffect(() => {
     setActiveThread(id ?? null);
     return () => setActiveThread(null);
@@ -81,6 +134,7 @@ export default function Thread() {
   const loadChecklist = useCallback(async () => {
     if (!id) return;
     const fresh = await fetchChecklist(id);
+    setCheckLoaded(true);
     if (!fresh) return;
     setRows(fresh);
     void cache?.putChecklist(id, fresh);
@@ -90,26 +144,43 @@ export default function Thread() {
   useEffect(() => {
     if (!id || !cache) return;
     void (async () => {
-      const [h, m, c, f] = await Promise.all([cache.getHeader(id), cache.getMessages(id), cache.getChecklist(id), cache.getFiles(id)]);
+      const [h, m, c, f, t, reads, list] = await Promise.all([
+        cache.getHeader(id), cache.getMessages(id), cache.getChecklist(id), cache.getFiles(id), cache.getTasks(id), cache.getReads(), cache.getList(),
+      ]);
       if (h) setHeader((cur) => cur ?? h.data);
-      if (m) {
-        setMsgs((cur) => (cur.length > 0 ? cur : m.data));
-        // offline too: what is on screen is read (the cached case list drops its badge)
-        const mark = readMark(m.data);
-        if (mark) void cache.markRead(id, mark);
+      if (m) setMsgs((cur) => (cur.length > 0 ? cur : m.data));
+      if (c) {
+        setRows((cur) => (cur.length > 0 ? cur : c.data));
+        setCheckLoaded(true);
       }
-      if (c) setRows((cur) => (cur.length > 0 ? cur : c.data));
       if (f) setFiles((cur) => (cur.files.length > 0 ? cur : f.data));
+      if (t) {
+        setTasks((cur) => cur ?? t.data);
+        setTasksKnown(true);
+      }
+      setReadAt((cur) => cur ?? reads[id] ?? null);
+      setListUnread(list?.data.find((r) => r.case_id === id)?.unread_count ?? 0);
+      if (m && m.data.length > 0) setLoaded(true);
     })();
   }, [id, cache]);
 
-  // messages + files + ticks; marks the thread read first so nothing fetched afterwards counts as unread
+  /** What is on screen in the Messages tab is read: on the server (online) and on this phone (offline too). */
+  const markRead = useCallback((list: readonly Msg[], online: boolean) => {
+    if (!id) return;
+    const mark = readMark(list);
+    if (online) void markThreadRead(id);
+    if (!mark) return;
+    setReadAt((cur) => (cur && Date.parse(cur) >= Date.parse(mark) ? cur : mark));
+    void cache?.markRead(id, mark);
+  }, [id, cache]);
+
+  // messages + files + ticks; on the Messages tab the thread is marked read first so nothing fetched afterwards counts as unread
   const loading = useRef(false);
   const loadThread = useCallback(async () => {
     if (!id || loading.current) return;
     loading.current = true;
     try {
-      await markThreadRead(id);
+      if (tabRef.current === 'messages') await markThreadRead(id);
       const [fresh, f] = await Promise.all([fetchMessages(id), fetchThreadFiles(id, filesRef.current)]);
       if (!fresh) {
         setError('Could not load the messages.');
@@ -119,15 +190,32 @@ export default function Thread() {
       const kept = trimMessages(fresh);
       setMsgs(kept);
       void cache?.putMessages(id, kept);
-      const mark = readMark(kept);
-      if (mark) void cache?.markRead(id, mark);
+      if (tabRef.current === 'messages') {
+        const mark = readMark(kept);
+        if (mark) {
+          setReadAt(mark);
+          void cache?.markRead(id, mark);
+        }
+      }
       if (f) {
         setFiles(f);
         void cache?.putFiles(id, f, kept);
       }
     } finally {
       loading.current = false;
+      setLoaded(true);
     }
+  }, [id, cache]);
+
+  const loadTasks = useCallback(async () => {
+    if (!id) return null;
+    const t = await fetchCaseTasks(id);
+    if (t) {
+      setTasks(t);
+      void cache?.putTasks(id, t);
+    }
+    setTasksKnown(true);
+    return t;
   }, [id, cache]);
 
   const load = useCallback(async () => {
@@ -140,23 +228,20 @@ export default function Thread() {
       setHeader(h ?? base);
       if (h) { void cache?.putHeader(id, h); markSynced(id); }
     }
-    await loadThread();
-    void loadChecklist();
-    const open = await fetchCaseOpenTasks(id);
-    if (open) setOpenTasks(open);
-  }, [id, cache, markSynced, loadChecklist, loadThread]);
+    await Promise.all([loadThread(), loadChecklist(), loadTasks()]);
+  }, [id, cache, markSynced, loadChecklist, loadThread, loadTasks]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
   useEffect(() => { void load(); }, [load]);
 
-  // refresh while open and online (new office messages, ✓✓ after labelling, blue ✓✓) and when the app comes back
+  // refresh while open and online (new office messages, ✓✓ after labelling, blue ✓✓, ticks) and when the app comes back
   const online = snapshot.online;
   useEffect(() => {
     if (!online) return;
-    const t = setInterval(() => { void loadThread(); }, POLL_MS);
-    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void loadThread(); });
+    const t = setInterval(() => { void loadThread(); void loadChecklist(); }, POLL_MS);
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') { void loadThread(); void loadChecklist(); } });
     return () => { clearInterval(t); sub.remove(); };
-  }, [online, loadThread]);
+  }, [online, loadThread, loadChecklist]);
 
   // gap 6: a sent item never leaves the screen. The provider keeps stored items the outbox has dropped (also
   // across leaving this screen and restarts) until a fetch here confirms them; tracking the live snapshot
@@ -170,9 +255,10 @@ export default function Thread() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers which items were already stored
     setStoredSeen({ stored: new Set(caseItems.filter((i) => i.message_id !== null).map((i) => i.client_message_id)) });
     if (!refetchTimer.current) {
-      refetchTimer.current = setTimeout(() => { refetchTimer.current = null; void loadThread(); }, AFTER_DELIVERY_MS);
+      // the server copy and, for checklist items, the tick (D41: the category label is set when the file is stored)
+      refetchTimer.current = setTimeout(() => { refetchTimer.current = null; void loadThread(); void loadChecklist(); }, AFTER_DELIVERY_MS);
     }
-  }, [caseItems, storedSeen, loadThread]);
+  }, [caseItems, storedSeen, loadThread, loadChecklist]);
   useEffect(() => () => { if (refetchTimer.current) clearTimeout(refetchTimer.current); }, []);
 
   // D54: a comment of this case was sent → fetch soon so it shows from the server; fetched ones leave the queue
@@ -207,9 +293,8 @@ export default function Thread() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers the display order
     if (keys.length !== order.length || keys.some((k, i) => k !== order[i])) setOrder(keys);
   }, [ordered, order]);
-  const listData = useMemo(() => [...ordered].reverse(), [ordered]); // inverted list: newest at the bottom
   // the state text ("Sent", "Processed", …) shows on items still on the phone and on the newest own message
-  const lastOwnKey = useMemo(() => listData.find((r) => r.mine && r.kind !== 'system')?.key ?? null, [listData]);
+  const lastOwnKey = useMemo(() => [...ordered].reverse().find((r) => r.mine && r.kind !== 'system')?.key ?? null, [ordered]);
 
   // server copies fetched with all their files: the provider stops keeping those items
   useEffect(() => {
@@ -217,18 +302,67 @@ export default function Thread() {
     if (ids.length > 0) confirmDelivered(ids);
   }, [thread, confirmDelivered]);
 
+  // ---------------------------------------------------------------- checklist, task card, tabs
+  // one task's items only (v_case_checklist has a row per item per task)
+  const shownTaskId = task?.id ?? null;
+  const taskRows = useMemo(() => rowsForTask(rows, shownTaskId), [rows, shownTaskId]);
+  const check = checklistView(taskRows, caseItems, online, syncedAt[`checklist:${id}`] ?? null, now);
+  const states = useMemo(() => new Map(check.rows.map((r) => [r.id, r.state] as const)), [check.rows]);
+  const threadFiles = useMemo(() => thread.flatMap((r) => [...r.images, ...r.others]), [thread]);
+  const threadImages = useMemo(() => thread.flatMap((r) => r.images), [thread]);
+  const caseDelivery = useMemo(() => deliveryItems(tracked, id), [tracked, id]);
+  const groups = useMemo(
+    () => groupChecklist(taskRows, states, caseDelivery, threadFiles, online),
+    [taskRows, states, caseDelivery, threadFiles, online],
+  );
+  const progress = progressSummaryFromRows(check.rows);
+  const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
+  const facts = taskFacts(task, header?.insurer_name ?? null);
+  const due = taskOpen ? dueChip(task?.due_at, now) : null;
+
+  // "sent · checking": re-read the checklist soon so the tick follows
+  const checking = online && anyChecking(groups);
+  useEffect(() => {
+    if (!checking) return;
+    const t = setInterval(() => { void loadChecklist(); }, CHECKING_POLL_MS);
+    return () => clearInterval(t);
+  }, [checking, loadChecklist]);
+
+  // the default tab is decided once, when the checklist is first known (a later tick does not switch tabs)
+  useEffect(() => {
+    if (tab !== null || !checkLoaded || !tasksKnown) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time default
+    setTabState(defaultTab(progress.requiredLeft, null));
+  }, [tab, checkLoaded, tasksKnown, progress.requiredLeft]);
+  const shown: CaseTab = tab ?? 'checklist';
+  const unread = unreadCount(msgs, me, readAt, listUnread);
+
+  function chooseTab(next: CaseTab) {
+    if (!id) return;
+    tabMemory.set(id, next);
+    setTabState(next);
+  }
+  // shown on the Messages tab = read (gap 9): on opening the tab and when newer messages arrive while it is shown
+  const latest = readMark(msgs);
+  const msgsRef = useRef(msgs);
+  useEffect(() => { msgsRef.current = msgs; }, [msgs]);
+  useEffect(() => {
+    if (shown !== 'messages' || !latest) return;
+    markRead(msgsRef.current, online);
+  }, [shown, latest, online, markRead]);
+
   const waiting = caseItems.filter((i) => ['queued', 'uploading', 'held'].includes(i.state));
   const clockItem = waiting.find((i) => i.client_message_id === clockId) ?? null;
   const clockReason = thread.find((r) => r.clientMessageId === clockId)?.status ?? null;
-  const check = checklistView(rows, caseItems, snapshot.online, syncedAt[`checklist:${id}`] ?? null, now);
-  const doneItems = taskDoneMenuItems(openTasks, snapshot.online);
+  const doneItems = taskDoneMenuItems(openTasks, online);
   // a bubble is at most 84 % of the screen; minus its padding and border
   const gridWidth = Math.floor(width * 0.84) - 22;
 
   const openImage = useCallback((row: ThreadRow, index: number) => setViewer((v) => ({ rowKey: row.key, images: row.images, start: index, n: (v?.n ?? 0) + 1 })), []);
   const openFile = useCallback((row: ThreadRow, file: ThreadFile) => setFileSheet({ rowKey: row.key, file }), []);
+  const openThumbs = useCallback((images: ThreadFile[], index: number) => setViewer((v) => ({ rowKey: null, images, start: index, n: (v?.n ?? 0) + 1 })), []);
   const liveRow = (key: string) => thread.find((r) => r.key === key);
-  const viewerImages = viewer ? liveRow(viewer.rowKey)?.images ?? viewer.images : [];
+  const viewerImages = viewer ? (viewer.rowKey ? liveRow(viewer.rowKey)?.images : null) ?? viewer.images : [];
   const sheetFile = fileSheet ? liveRow(fileSheet.rowKey)?.others.find((f) => f.key === fileSheet.file.key) ?? fileSheet.file : null;
   const infoFor = useCallback((f: ThreadFile) => fileInfoView(f, commentSnap, me, now), [commentSnap, me, now]);
   const commentActions = useMemo<CommentActions>(() => ({
@@ -240,45 +374,92 @@ export default function Thread() {
     },
     onRetry: () => { void comments?.sendNow(id); },
     onRemove: (cid) => {
-      Alert.alert('Remove this comment?', 'It was not sent and will be deleted from this phone.', [
-        { text: 'Keep', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => { void comments?.remove(cid); } },
-      ]);
+      void confirm({
+        title: 'Remove this comment?', body: 'It was not sent and will be deleted from this phone.',
+        confirmLabel: 'Remove', cancelLabel: 'Keep', tone: 'danger',
+      }).then((ok) => { if (ok) void comments?.remove(cid); });
     },
-  }), [comments, id]);
+    // offline the comment waits on the phone: say so once (online its line shows "Sending…")
+    savedNote: () => (online ? null : 'Comment saved · will send when online'),
+  }), [comments, id, confirm, online]);
   const openPending = useCallback((cid: string) => setClockId(cid), []);
   const retry = useCallback(() => { void outbox?.sendNow(id); }, [outbox, id]);
+  const refresh = useRefresh(async () => {
+    if (!snapshot.online) {
+      snackbar.show({ message: 'Offline · showing what is saved on this phone', kind: 'info' });
+      return;
+    }
+    await load();
+  });
 
-  // "Mark task done": online only (never queued), confirmed first; afterwards the thread, the composer's task and the
-  // cached case list are refreshed so the case shows under Completed when nothing is left open.
+  // ---------------------------------------------------------------- capture
+  /**
+   * Camera for one checklist item (its category becomes the draft's category, so Done queues the photos with it) or,
+   * without an item, with no category. The draft's caption is used as before (src/capture/draft).
+   */
+  function openCamera(item: { text: string; categoryCode: string | null } | null) {
+    if (!id || attach.kind !== 'ready' || !guardCapture()) return;
+    drafts.update(id, { categoryCode: item?.categoryCode ?? null });
+    router.push({ pathname: '/camera', params: { caseId: id, taskId: attach.taskId, ...(item ? { item: item.text } : {}) } });
+  }
+
+  // ---------------------------------------------------------------- mark task done
+  // online only (never queued), confirmed first; afterwards the thread, the composer's task and the cached case list
+  // are refreshed so the case shows under Completed when nothing is left open.
   async function finishTask(taskId: string) {
     setCompleting(true);
     const error = await completeTask(taskId);
-    const left = await fetchCaseOpenTasks(id ?? '');
+    const fresh = await loadTasks();
     setCompleting(false);
+    const left = fresh?.filter((t) => t.status === 'pending' || t.status === 'in_progress');
     const outcome = taskDoneOutcome(error, left?.length ?? 0);
     if (outcome.kind === 'done') {
-      if (left) setOpenTasks(left);
       setContextKey((k) => k + 1);
+      // the success haptic comes with the snackbar
+      snackbar.show({ message: `${outcome.title}. ${outcome.text}`, kind: 'success' });
       void load();
       const list = await fetchCaseList();
       if (list) void cache?.putList(list);
+      return;
     }
+    // refusals and lost connections need reading: a dialog, with the error haptic
+    haptic.error();
     Alert.alert(outcome.title, outcome.text);
   }
 
-  // Operator-added checklist items (D57): online only, never queued. The client item id is kept for retries of the
-  // same text, so a lost answer cannot add the item twice.
-  const addTarget = addTargets(openTasks)[0] ?? null;
-  const openTaskIds = useMemo(() => new Set((openTasks ?? []).map((t) => t.id)), [openTasks]);
-  async function afterEdit() {
-    await loadChecklist();
-    const fresh = await fetchChecklist(id ?? '');
-    if (fresh) void cache?.putChecklist(id ?? '', fresh);
+  function askTaskDone(taskId: string) {
+    setMenuOpen(false);
+    if (completing) return;
+    if (!online) {
+      Alert.alert(OFFLINE_TITLE, OFFLINE_TEXT);
+      return;
+    }
+    const t = openTasks?.find((x) => x.id === taskId);
+    if (!t) return;
+    const waitingFiles = waiting.reduce((n, w) => n + w.files.length, 0);
+    const itsRows = rowsForTask(rows, taskId);
+    const c = taskDoneConfirm(t, { waitingFiles, checklist: itsRows });
+    // required items missing or files still on the phone: amber confirm (warning haptic); never a block
+    const requiredLeft = itsRows.some((r) => r.is_mandatory === true && r.status === 'pending' && r.evidence_count === 0);
+    const careful = requiredLeft || waitingFiles > 0;
+    void confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: careful ? 'warning' : 'default' })
+      .then((ok) => { if (ok) void finishTask(taskId); });
   }
+
+  /** Bottom bar "Mark task done": the task on the card (the ⋮ menu lists every open task). */
+  function markDone() {
+    if (task && taskOpen) askTaskDone(task.id);
+  }
+
+  // ---------------------------------------------------------------- D57 operator-added checklist items
+  // Online only, never queued. The client item id is kept for retries of the same text, so a lost answer cannot add
+  // the item twice.
+  // items are added to the task on the card
+  const addTarget = taskOpen ? task : null;
+  const openTaskIds = useMemo(() => new Set((openTasks ?? []).map((t) => t.id)), [openTasks]);
   async function addItem(text: string): Promise<boolean> {
     setEditMessage(null);
-    if (!snapshot.online) { setEditMessage(ADD_OFFLINE_TEXT); return false; }
+    if (!online) { setEditMessage(ADD_OFFLINE_TEXT); return false; }
     const problem = itemTextProblem(text);
     if (problem) { setEditMessage(problem); return false; }
     if (!addTarget || editBusy) return false;
@@ -287,85 +468,119 @@ export default function Thread() {
     const outcome = addItemOutcome(await addChecklistItem(addTarget.id, attemptRef.current.text, attemptRef.current.id));
     if (outcome.kind === 'ok') {
       attemptRef.current = null;
-      await afterEdit();
+      await loadChecklist();
     } else {
       setEditMessage(outcome.text);
     }
     setEditBusy(false);
     return outcome.kind === 'ok';
   }
-  async function removeItem(itemId: string) {
+  async function askRemove(itemId: string, text: string): Promise<boolean> {
+    if (editBusy) return false;
+    setEditMessage(null);
+    if (!online) { setEditMessage(REMOVE_OFFLINE_TEXT); return false; }
+    const ok = await confirm({
+      title: REMOVE_CONFIRM.title, body: `"${text}"\n\n${REMOVE_CONFIRM.body}`,
+      confirmLabel: REMOVE_CONFIRM.confirm, cancelLabel: REMOVE_CONFIRM.cancel, tone: 'danger',
+    });
+    if (!ok) return false;
     setEditBusy(true);
     const outcome = removeItemOutcome(await removeChecklistItem(itemId));
-    if (outcome.kind === 'ok') await afterEdit();
+    if (outcome.kind === 'ok') await loadChecklist();
     setEditBusy(false);
-    if (outcome.kind === 'error') Alert.alert(outcome.title, outcome.text);
+    if (outcome.kind === 'error') { haptic.error(); setEditMessage(`${outcome.title}. ${outcome.text}`); return false; }
+    return true;
   }
-  function askRemove(itemId: string) {
-    if (editBusy) return;
-    if (!snapshot.online) { Alert.alert(ADD_OFFLINE_TITLE, REMOVE_OFFLINE_TEXT); return; }
-    Alert.alert(REMOVE_CONFIRM.title, REMOVE_CONFIRM.body, [
-      { text: REMOVE_CONFIRM.cancel, style: 'cancel' },
-      { text: REMOVE_CONFIRM.confirm, style: 'destructive', onPress: () => { void removeItem(itemId); } },
-    ]);
-  }
-  const rowById = new Map(rows.map((r) => [r.checklist_item_id, r]));
+  const rowById = new Map(taskRows.map((r) => [r.checklist_item_id, r]));
   const editing: ChecklistEditing = {
-    canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove,
+    canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove, clearMessage: () => setEditMessage(null),
     rowInfo: (rid) => {
       const r = rowById.get(rid);
       return { addedByYou: r ? isAddedByYou(r, me) : false, removable: r ? canRemoveItem(r, me, openTaskIds) : false };
     },
   };
 
-  function askTaskDone(taskId: string) {
-    setMenuOpen(false);
-    if (completing) return;
-    if (!snapshot.online) {
-      Alert.alert(OFFLINE_TITLE, OFFLINE_TEXT);
-      return;
-    }
-    const t = openTasks?.find((x) => x.id === taskId);
-    if (!t) return;
-    const waitingFiles = waiting.reduce((n, w) => n + w.files.length, 0);
-    const c = taskDoneConfirm(t, { waitingFiles, checklist: rows });
-    Alert.alert(c.title, c.body, [
-      { text: c.cancel, style: 'cancel' },
-      { text: c.confirm, onPress: () => { void finishTask(taskId); } },
-    ]);
-  }
+  // ---------------------------------------------------------------- layout
+  const footer = !id ? null : shown === 'messages' ? (
+    <Composer caseId={id} taskId={captureTaskId} refreshKey={contextKey} />
+  ) : (
+    <CaseBottomBar
+      canCapture={attach.kind === 'ready'} note={attach.kind === 'ready' ? null : attach.text}
+      onTakePhotos={() => openCamera(null)}
+      showDone={taskOpen} donePrimary={doneIsPrimary(progress)} completing={completing} online={online}
+      onDone={markDone}
+    />
+  );
+  // while typing a message the task card steps aside so the thread keeps room
+  const showCard = !(shown === 'messages' && keyboard.visible);
+  const sync = syncCard(statusLine(snapshot), online);
+  const switcher = switchLabel ? {
+    label: switchLabel,
+    onPrev: prevTaskId ? () => setChosenTaskId(prevTaskId) : null,
+    onNext: nextTaskId ? () => setChosenTaskId(nextTaskId) : null,
+  } : null;
+  const taskCard = (
+    <TaskCard
+      title={task?.title ?? header?.title ?? null} due={due} done={!!task && !taskOpen}
+      progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)}
+      switcher={switcher} collapsible={shown === 'messages'}
+    />
+  );
+  // counts are said once, in the task card ("0 of 7 · 5 required left"); the tab label is just "Checklist"
+  const tabs = (
+    <Segmented
+      value={shown} onChange={chooseTab}
+      options={[
+        { key: 'checklist', label: 'Checklist' },
+        { key: 'messages', label: 'Messages', count: unread > 0 ? unread : null, dot: unread > 0 },
+      ]}
+    />
+  );
 
+  const menuRow = { minHeight: 56, justifyContent: 'center' as const, paddingHorizontal: 4 };
   return (
-    <SafeAreaView style={s.screen} edges={['bottom']}>
-      <StatusStack />
+    <KeyboardAwareScreen
+      scroll={false}
+      footer={footer ? <View onLayout={(e) => setFooterH(Math.round(e.nativeEvent.layout.height))}>{footer}</View> : null}
+    >
       <Stack.Screen options={{
         title: header?.case_ref ?? 'Case',
+        headerTitle: () => <HeaderTitle title={header?.case_ref ?? 'Case'} subtitle={header?.claim_no ? `Claim ${header.claim_no}` : null} />,
         headerRight: () => (
-          <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Menu" style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
-            <Text style={{ fontSize: 28, color: colors.text }}>⋮</Text>
-          </Pressable>
+          <IconButton name="more" accessibilityLabel="Case menu" accessibilityHint="Mark task done, outbox" onPress={() => setMenuOpen(true)} />
         ),
       }} />
-      <View style={{ padding: 16 }}>
-        <Text style={s.title}>{header?.title ?? header?.case_ref ?? ''}</Text>
-        {header ? <Text style={s.muted}>{header.insurer_name}</Text> : null}
-        <Fresh {...freshnessView(syncedAt[id ?? ''], now)} />
-      </View>
-      {error ? <Text style={[s.error, { marginHorizontal: 16 }]}>{error}</Text> : null}
-      {listData.length === 0 ? (
-        <View style={{ flex: 1 }}><Text style={[s.muted, { textAlign: 'center', marginTop: 40 }]}>No messages yet.</Text></View>
+      {/* one line, only while something is still on the phone or there is no signal (tap → Outbox); the 6 h prompt as before (docs/11 spec 7) */}
+      {sync ? (
+        <StatusLine
+          status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')}
+          style={{ marginHorizontal: space.gutter, marginTop: space.md }}
+        />
+      ) : null}
+      {prompt ? (
+        <Banner
+          title={prompt.title} text={prompt.body} action={prompt.button}
+          onAction={() => { void outbox?.sendNow(); dismissPrompt(); }} onClose={dismissPrompt}
+        />
+      ) : null}
+      {error && shown === 'messages' ? <Text style={[typo.secondary, { color: colors.error, marginHorizontal: 16, marginTop: 8 }]} accessibilityLiveRegion="polite">{error}</Text> : null}
+      {shown === 'messages' ? (
+        <>
+          {showCard ? taskCard : null}
+          <View style={{ paddingHorizontal: space.gutter, paddingTop: space.md }}>{tabs}</View>
+          <ThreadList
+            caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
+            loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
+            onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+          />
+        </>
       ) : (
-        <FlatList
-          data={listData}
-          inverted
-          keyExtractor={(r) => r.key}
-          // long threads: only rows near the screen are mounted; thumbnails decode at tile size
-          initialNumToRender={10} maxToRenderPerBatch={6} windowSize={7} removeClippedSubviews
-          contentContainerStyle={{ paddingVertical: 8 }}
-          renderItem={({ item }) => (
-            <Bubble row={item} width={gridWidth} online={online} now={now} onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
-              showLabel={!item.fromServer || item.key === lastOwnKey} />
-          )}
+        <ChecklistTab
+          header={taskCard} tabs={tabs}
+          groups={groups} rows={taskRows} loading={!checkLoaded || !tasksKnown} online={online} canCapture={attach.kind === 'ready'}
+          freshness={check.freshness} images={threadImages} editing={editing}
+          refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
+          onShoot={(r) => openCamera(r)} onOpenImages={openThumbs}
         />
       )}
       <ClockSheet
@@ -374,32 +589,25 @@ export default function Thread() {
         onOutbox={() => { setClockId(null); router.push('/outbox'); }}
         onClose={() => setClockId(null)}
       />
-      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
-        <Pressable
-          onPress={() => { setMenuOpen(false); setCheckOpen(true); void loadChecklist(); }}
-          accessibilityRole="button" style={{ minHeight: 56, justifyContent: 'center' }}
-        >
-          <Text style={[s.text, { fontWeight: '600' }]}>{checklistMenuLabel(rows)}</Text>
-        </Pressable>
-        {doneItems.map((d) => (
-          <Pressable
-            key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing}
-            accessibilityRole="button" accessibilityState={{ disabled: completing }}
-            style={{ minHeight: 56, justifyContent: 'center', borderTopWidth: 1, borderTopColor: colors.border }}
+      <BottomSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={header?.case_ref ?? 'Case'}>
+        {doneItems.map((d, i) => (
+          <PressableScale
+            key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing} scaleTo={1}
+            accessibilityRole="button" accessibilityState={{ disabled: completing, busy: completing }}
+            accessibilityHint={online ? 'Asks first' : 'Needs a connection'}
+            style={[menuRow, i > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
           >
-            <Text style={[s.text, { fontWeight: '600', color: completing ? colors.muted : colors.text }]}>
-              {completing ? 'Marking done…' : d.label}
-            </Text>
-          </Pressable>
+            <Text style={[typo.bodyStrong, completing && { color: colors.text3 }]}>{completing ? 'Marking done…' : d.label}</Text>
+            {!online && !completing ? <Text style={typo.meta}>Needs a connection</Text> : null}
+          </PressableScale>
         ))}
-        <Pressable
-          onPress={() => { setMenuOpen(false); router.push('/outbox'); }}
-          accessibilityRole="button" style={{ minHeight: 56, justifyContent: 'center', borderTopWidth: 1, borderTopColor: colors.border }}
+        <PressableScale
+          onPress={() => { setMenuOpen(false); router.push('/outbox'); }} scaleTo={1}
+          accessibilityRole="button" style={[menuRow, doneItems.length > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
         >
-          <Text style={[s.text, { fontWeight: '600' }]}>{threadOutboxLabel(snapshot.items)}</Text>
-        </Pressable>
-      </Sheet>
-      <ChecklistSheet view={checkOpen ? check : null} loading={false} onClose={() => { setCheckOpen(false); setEditMessage(null); }} editing={editing} />
+          <Text style={typo.bodyStrong}>{threadOutboxLabel(snapshot.items)}</Text>
+        </PressableScale>
+      </BottomSheet>
       {viewer ? (
         <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={infoFor} actions={commentActions} />
       ) : null}
@@ -407,7 +615,6 @@ export default function Thread() {
         <FileInfoSheet key={fileSheet.file.key} file={sheetFile} view={sheetFile ? infoFor(sheetFile) : null} actions={commentActions}
           onClose={() => setFileSheet(null)} maxHeight={Math.round(height * 0.45)} />
       ) : null}
-      {id ? <Composer caseId={id} refreshKey={contextKey} /> : null}
-    </SafeAreaView>
+    </KeyboardAwareScreen>
   );
 }

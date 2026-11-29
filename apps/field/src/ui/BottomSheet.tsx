@@ -6,7 +6,7 @@ import {
   type StyleProp, type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, font, radius, size, space } from '../theme';
+import { colors, radius, size, space, typo } from '../theme';
 import { easing, timing, useReducedMotion } from './motion';
 
 export interface BottomSheetProps {
@@ -75,19 +75,20 @@ export function BottomSheet({
           style={{
             backgroundColor: colors.card, borderTopLeftRadius: radius.sheet, borderTopRightRadius: radius.sheet,
             maxHeight: winH * maxHeightRatio, paddingBottom: Math.max(insets.bottom, space.lg),
+            borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1, borderColor: colors.border,
             transform: [{ translateY }],
           }}
         >
           <View style={{ alignItems: 'center', paddingTop: space.sm, paddingBottom: space.xs }} importantForAccessibility="no-hide-descendants">
-            <View style={{ width: size.sheetHandle, height: 4, borderRadius: 2, backgroundColor: colors.border }} />
+            <View style={{ width: size.sheetHandle, height: 4, borderRadius: 2, backgroundColor: colors.text3, opacity: 0.5 }} />
           </View>
-          {title ? <Text style={[font.title, { paddingHorizontal: space.xl, paddingTop: space.sm }]} accessibilityRole="header">{title}</Text> : null}
+          {title ? <Text style={[typo.cardTitle, { paddingHorizontal: space.gutter, paddingTop: space.sm }]} accessibilityRole="header">{title}</Text> : null}
           <Body
-            {...(scroll ? { keyboardShouldPersistTaps: 'handled' as const, contentContainerStyle: [{ padding: space.xl }, contentStyle] } : { style: [{ padding: space.xl }, contentStyle] })}
+            {...(scroll ? { keyboardShouldPersistTaps: 'handled' as const, contentContainerStyle: [{ padding: space.gutter }, contentStyle] } : { style: [{ padding: space.gutter }, contentStyle] })}
           >
             {children}
           </Body>
-          {footer ? <View style={{ paddingHorizontal: space.xl, gap: space.md }}>{footer}</View> : null}
+          {footer ? <View style={{ paddingHorizontal: space.gutter, gap: space.md }}>{footer}</View> : null}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>

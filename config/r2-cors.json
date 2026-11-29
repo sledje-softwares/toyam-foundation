@@ -3,7 +3,8 @@
     {
       "allowed": {
         "origins": [
-          "https://toyam-web.sledjesoftwares.workers.dev"
+          "https://toyam-web.sledjesoftwares.workers.dev",
+          "https://toyam-foundation.sledjesoftwares.workers.dev"
         ],
         "methods": [
           "GET",

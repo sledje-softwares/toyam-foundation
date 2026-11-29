@@ -3,13 +3,15 @@
 // Used under the photo in the full-screen viewer (dark) and in the file sheet for PDFs / audio / video (light).
 // Everything shown comes from fileInfoView (src/ui-logic/fileInfo.ts); this file only lays it out.
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { COMMENT_MAX } from '../../comments/types';
 import { chipLabel, KIND_ICON, type ThreadFile } from '../../thread/model';
 import { colors } from '../../theme';
 import {
   COMMENT_PLACEHOLDER, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, type FileInfoView, type InfoComment,
 } from '../../ui-logic/fileInfo';
+import { BottomSheet, haptic, PressableScale } from '../ux';
+import { SheetNoteView, useSheetNote } from './fx';
 
 const AMBER = '#8a5a00';
 const AMBER_DARK = '#ffcc66';
@@ -19,11 +21,13 @@ export interface CommentActions {
   onSend: (f: ThreadFile, body: string) => Promise<string | null>;
   onRetry: () => void;
   onRemove: (clientCommentId: string) => void;
+  /** after a comment was saved: the note to show under the box ("Comment saved · will send when online"), or null */
+  savedNote?: () => string | null;
 }
 
 function palette(dark: boolean) {
   return dark
-    ? { text: '#fff', muted: '#c3cad3', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(31,95,191,0.75)', input: '#1c232c', border: '#3a4552', amber: AMBER_DARK, bg: '#0d1117' }
+    ? { text: '#fff', muted: '#D0D5DD', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(29,78,216,0.8)', input: '#1F2630', border: '#344054', amber: AMBER_DARK, bg: '#161B22' }
     : { text: colors.text, muted: colors.muted, chip: '#eef1f5', ownChip: '#dbe8fb', input: colors.card, border: colors.border, amber: AMBER, bg: colors.card };
 }
 
@@ -74,15 +78,15 @@ function TranscriptBlock({ text, collapsible, dark }: { text: string; collapsibl
 function SmallBtn({ label, onPress, dark, primary }: { label: string; onPress: () => void; dark: boolean; primary?: boolean }) {
   const p = palette(dark);
   return (
-    <Pressable
+    <PressableScale
       onPress={onPress} accessibilityRole="button" accessibilityLabel={label}
       style={{
-        minHeight: 40, minWidth: 72, paddingHorizontal: 12, borderRadius: 20, alignItems: 'center', justifyContent: 'center',
+        minHeight: 48, minWidth: 80, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center',
         backgroundColor: primary ? colors.primary : 'transparent', borderWidth: primary ? 0 : 1, borderColor: p.border,
       }}
     >
       <Text style={{ color: primary ? colors.onPrimary : p.text, fontSize: 15, fontWeight: '700' }}>{label}</Text>
-    </Pressable>
+    </PressableScale>
   );
 }
 
@@ -96,17 +100,29 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
   const [busy, setBusy] = useState(false);
   const canSend = draft.trim() !== '' && !busy;
 
+  const saved = useSheetNote();
+
   async function send() {
     if (!canSend) return;
     setBusy(true);
     const e = await actions.onSend(file, draft);
     setBusy(false);
     setError(e);
-    if (!e) onDraft('');
+    if (e) { haptic.error(); return; }
+    onDraft('');
+    haptic.success();
+    const note = actions.savedNote?.();
+    if (note) saved.show(note, 'info');
   }
 
   return (
-    <View style={{ backgroundColor: p.bg, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}>
+    <View
+      style={[
+        { backgroundColor: p.bg, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+        // in the viewer: a card on the black page (rounded top, firm border)
+        dark && { borderTopLeftRadius: 14, borderTopRightRadius: 14, borderWidth: 1, borderBottomWidth: 0, borderColor: p.border },
+      ]}
+    >
       <ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
           <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -118,7 +134,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
             ))}
           </View>
           {onHide ? (
-            <Pressable onPress={onHide} accessibilityRole="button" accessibilityLabel="Hide details" style={{ minHeight: 40, minWidth: 56, alignItems: 'flex-end', justifyContent: 'center' }}>
+            <Pressable onPress={onHide} accessibilityRole="button" accessibilityLabel="Hide details" hitSlop={8} style={{ minHeight: 48, minWidth: 64, alignItems: 'flex-end', justifyContent: 'center' }}>
               <Text style={{ fontSize: 15, color: p.muted, fontWeight: '600' }}>Hide</Text>
             </Pressable>
           ) : null}
@@ -138,21 +154,24 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
             <TextInput
               value={draft} onChangeText={(t) => { onDraft(t); if (error) setError(null); }}
               placeholder={COMMENT_PLACEHOLDER} placeholderTextColor={p.muted} multiline maxLength={COMMENT_MAX}
+              // keyboard Send / Done submits; a new line is not needed in a short comment
+              submitBehavior="submit" returnKeyType="send" enablesReturnKeyAutomatically onSubmitEditing={() => void send()}
               accessibilityLabel="Add comment"
               style={{
                 flex: 1, minHeight: 48, maxHeight: 120, borderWidth: 1, borderColor: p.border, borderRadius: 10, paddingHorizontal: 12,
                 paddingVertical: 10, fontSize: 16, color: p.text, backgroundColor: p.input,
               }}
             />
-            <Pressable
-              onPress={() => void send()} disabled={!canSend} accessibilityRole="button" accessibilityLabel="Send comment"
-              accessibilityState={{ disabled: !canSend }}
-              style={{ minHeight: 48, minWidth: 72, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: canSend ? colors.primary : p.border }}
+            <PressableScale
+              onPress={() => void send()} disabled={!canSend} accessibilityRole="button" accessibilityLabel={busy ? 'Saving comment' : 'Send comment'}
+              accessibilityState={{ disabled: !canSend, busy }}
+              style={{ minHeight: 48, minWidth: 72, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: canSend ? colors.action : p.border }}
             >
               {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>Send</Text>}
-            </Pressable>
+            </PressableScale>
           </View>
-          {error ? <Text style={{ fontSize: 14, color: p.amber, marginTop: 4 }}>{error}</Text> : null}
+          {error ? <Text style={{ fontSize: 14, color: p.amber, marginTop: 4 }} accessibilityLiveRegion="polite">{error}</Text> : null}
+          <SheetNoteView note={saved.note} />
         </View>
       ) : view.cannotCommentText ? (
         <Text style={{ fontSize: 15, color: p.muted, marginTop: 8 }}>{view.cannotCommentText}</Text>
@@ -161,29 +180,25 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
   );
 }
 
-/** PDFs, documents, audio and video: tap the chip → this sheet with the same info and comments. */
+/** PDFs, documents, audio and video: tap the chip → this sheet with the same info and comments (Back closes it). */
 export function FileInfoSheet({ file, view, actions, onClose, maxHeight }: {
   file: ThreadFile | null; view: FileInfoView | null; actions: CommentActions; onClose: () => void; maxHeight: number;
 }) {
   const [draft, setDraft] = useState('');
   return (
-    <Modal visible={file !== null && view !== null} transparent animationType="slide" onRequestClose={onClose}>
-      {/* padding: lifts the sheet above the keyboard (0 when the window already resized) */}
-      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-        <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
-        {file && view ? (
-          <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, paddingTop: 12, paddingBottom: 16 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 }}>
-              <Text style={{ fontSize: 22 }}>{KIND_ICON[file.kind]}</Text>
-              <Text style={{ flex: 1, fontSize: 17, fontWeight: '700', color: colors.text }} numberOfLines={2}>{chipLabel(file)}</Text>
-              <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
-                <Text style={{ fontSize: 26, color: colors.text }}>×</Text>
-              </Pressable>
-            </View>
-            <FileInfoPanel file={file} view={view} dark={false} draft={draft} onDraft={setDraft} actions={actions} maxHeight={maxHeight} />
+    <BottomSheet visible={file !== null && view !== null} onClose={onClose} scroll={false} contentStyle={{ paddingHorizontal: 0, paddingTop: 0 }}>
+      {file && view ? (
+        <View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 }}>
+            <Text style={{ fontSize: 22 }}>{KIND_ICON[file.kind]}</Text>
+            <Text accessibilityRole="header" style={{ flex: 1, fontSize: 17, fontWeight: '700', color: colors.text }} numberOfLines={2}>{chipLabel(file)}</Text>
+            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
+              <Text style={{ fontSize: 26, color: colors.text }}>×</Text>
+            </Pressable>
           </View>
-        ) : null}
-      </KeyboardAvoidingView>
-    </Modal>
+          <FileInfoPanel file={file} view={view} dark={false} draft={draft} onDraft={setDraft} actions={actions} maxHeight={maxHeight} />
+        </View>
+      ) : null}
+    </BottomSheet>
   );
 }

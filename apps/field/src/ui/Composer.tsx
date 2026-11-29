@@ -4,7 +4,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { useRouter } from 'expo-router';
-import { useState, useSyncExternalStore } from 'react';
+import { useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { attachState } from '../capture/context';
 import { drafts } from '../capture/draft';
@@ -12,9 +12,10 @@ import { buildNewItems, fileCountLine, MAX_FILES_PER_MESSAGE, MAX_TEXT, NO_TASK_
 import { CaptureError, discardPrepared, preparePicked, prepareScanPage, type Picked } from '../capture/prepare';
 import { useCaptureContext } from '../capture/useCaptureContext';
 import { scanner, type ScannedPage } from '../scan/native';
-import { colors, s } from '../theme';
-import { Sheet } from './components';
+import { colors, radius, s, space, typo } from '../theme';
+import { Icon, type IconName } from './Icon';
 import { useOffline } from './OutboxProvider';
+import { BottomSheet, haptic, PressableScale, useSnackbar } from './ux';
 
 /** Picked-file list height before it scrolls (about four 44 px rows). */
 const FILE_LIST_MAX_HEIGHT = 196;
@@ -23,7 +24,10 @@ const errorText = (e: unknown) => (e instanceof CaptureError ? e.message : 'This
 
 export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskId?: string | null; refreshKey?: number }) {
   const router = useRouter();
-  const { outbox, guardCapture } = useOffline();
+  const { outbox, guardCapture, snapshot } = useOffline();
+  const snackbar = useSnackbar();
+  // a second tap before the first send finished does nothing (state updates are not synchronous)
+  const sending = useRef(false);
   const { ctx } = useCaptureContext(caseId, taskId, refreshKey);
   const draft = useSyncExternalStore((cb) => drafts.subscribe(cb), () => drafts.get(caseId));
   const [menu, setMenu] = useState(false);
@@ -45,7 +49,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       }
     }
     drafts.addFiles(caseId, ok);
-    if (errors.size > 0) Alert.alert('Some files were not added', [...errors].join('\n'));
+    if (errors.size > 0) snackbar.show({ message: `Some files were not added. ${[...errors].join(' ')}`, kind: 'warning' });
   }
 
   const addPicked = (list: Picked[]) => addPrepared(list, (p) => preparePicked(p, 'gallery'));
@@ -103,6 +107,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
   }
 
   async function send() {
+    if (sending.current) return;
     if (!outbox) {
       Alert.alert('One moment', 'The app is still starting. Please try again.');
       return;
@@ -112,9 +117,11 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       text: draft.text, categoryCode: draft.files.length > 0 ? draft.categoryCode : null, files: draft.files,
     });
     if (!built.ok) {
+      haptic.warning();
       Alert.alert('Not sent', built.message);
       return;
     }
+    sending.current = true;
     setBusy(true);
     try {
       for (const item of built.items) {
@@ -122,9 +129,14 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
         for (const f of item.files) drafts.removeFile(caseId, f.sha256); // queued: now owned by the outbox
       }
       drafts.sent(caseId);
+      haptic.success();
+      // online the bubble itself shows "Sending…"; offline say once that it is safe on the phone
+      if (!snapshot.online) snackbar.show({ message: 'Queued · will send when online', kind: 'info', haptic: false });
     } catch {
+      haptic.error();
       Alert.alert('Not saved', 'The message could not be saved on this phone. Please try again.');
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }
@@ -133,42 +145,45 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
   const chips = attach.kind === 'ready' ? ctx?.chips ?? [] : [];
 
   return (
-    <View style={{ borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card, paddingVertical: 8 }}>
+    <View style={{ borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.card, paddingVertical: space.sm }}>
       {attach.kind !== 'ready' ? <Text style={[s.muted, { paddingHorizontal: 16, paddingBottom: 6 }]}>{attach.text}</Text> : null}
-      {chips.length > 0 ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 12, gap: 8 }}>
+      {/* category chips only once files are attached: compact and wrapping, never cut off at the edge */}
+      {chips.length > 0 && draft.files.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, paddingHorizontal: space.md, paddingBottom: space.xs }} accessibilityLabel="Category">
           {chips.map((c) => {
             const on = draft.categoryCode === c.code;
             return (
-              <Pressable
-                key={c.code}
+              <PressableScale
+                key={c.code} haptic="selection" scaleTo={0.96} hitSlop={6}
                 onPress={() => drafts.update(caseId, { categoryCode: on ? null : c.code })}
                 accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Category ${c.name}`}
                 style={{
-                  minHeight: 44, paddingHorizontal: 14, borderRadius: 22, justifyContent: 'center', borderWidth: 1,
-                  borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : colors.card,
+                  minHeight: 36, paddingHorizontal: space.md, borderRadius: radius.chip, justifyContent: 'center', flexDirection: 'row',
+                  alignItems: 'center', gap: space.xs, borderWidth: 1,
+                  borderColor: on ? colors.action : colors.border, backgroundColor: on ? colors.actionTint : colors.card,
                 }}
               >
-                <Text style={{ fontSize: 16, color: on ? colors.onPrimary : colors.text }}>{c.name}</Text>
-              </Pressable>
+                {on ? <Icon name="check" size={16} color={colors.action} /> : null}
+                <Text style={[typo.secondary, { color: on ? colors.action : colors.text, fontWeight: on ? '600' : '400' }]}>{c.name}</Text>
+              </PressableScale>
             );
           })}
-        </ScrollView>
+        </View>
       ) : null}
       {draft.files.length > 0 || preparing > 0 ? (
         // gap 5: at most ~4 rows tall, then the list scrolls, so the caption box and Send stay visible
         <ScrollView style={{ maxHeight: FILE_LIST_MAX_HEIGHT, paddingHorizontal: 16, paddingTop: 6 }} nestedScrollEnabled keyboardShouldPersistTaps="handled">
           {draft.files.length > 3 ? <Text style={s.muted}>{fileCountLine(draft.files.length)}</Text> : null}
           {draft.files.map((f) => (
-            <View key={f.sha256} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}>
+            <View key={f.sha256} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
               <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{f.original_filename ?? (f.evidence_type === 'document' ? 'Document' : 'Photo')}</Text>
-              <Pressable onPress={() => void removeFile(f)} accessibilityRole="button" accessibilityLabel="Remove this file" style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}>
+              <Pressable onPress={() => void removeFile(f)} accessibilityRole="button" accessibilityLabel={`Remove ${f.original_filename ?? 'this file'}`} style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 22, color: colors.muted }}>×</Text>
               </Pressable>
             </View>
           ))}
           {preparing > 0 ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48 }} accessibilityLiveRegion="polite">
               <ActivityIndicator color={colors.primary} />
               <Text style={s.muted}>Preparing {preparing} {preparing === 1 ? 'file' : 'files'}…</Text>
             </View>
@@ -177,9 +192,10 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 8, paddingTop: 6, gap: 8 }}>
         {attach.kind === 'ready' ? (
-          <Pressable onPress={() => setMenu(true)} accessibilityRole="button" accessibilityLabel="Add photo or file" style={round(false)}>
-            <Text style={{ fontSize: 28, color: colors.primary }}>+</Text>
-          </Pressable>
+          <PressableScale onPress={() => setMenu(true)} haptic="light" accessibilityRole="button" accessibilityLabel="Add photo or file"
+            accessibilityHint="Camera, scan, gallery or a document" style={round(false)}>
+            <Icon name="plus" color={colors.action} />
+          </PressableScale>
         ) : null}
         <TextInput
           style={[s.input, { flex: 1, maxHeight: 140, paddingVertical: 12 }]}
@@ -189,33 +205,42 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
           value={draft.text}
           onChangeText={(text) => drafts.update(caseId, { text })}
         />
-        <Pressable onPress={() => void send()} disabled={!canSend} accessibilityRole="button" accessibilityLabel="Send" style={round(true, !canSend)}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: colors.onPrimary }}>Send</Text>
-        </Pressable>
+        <PressableScale onPress={() => void send()} disabled={!canSend} haptic="light" accessibilityRole="button"
+          accessibilityLabel={busy ? 'Saving' : preparing > 0 ? 'Preparing files' : 'Send'} accessibilityState={{ disabled: !canSend, busy: busy || preparing > 0 }}
+          style={round(true, !canSend)}>
+          {busy ? <ActivityIndicator color={colors.onAction} /> : <Icon name="send" color={colors.onAction} />}
+        </PressableScale>
       </View>
-      <Sheet visible={menu} onClose={() => setMenu(false)}>
-        <MenuRow label="Camera" onPress={openCamera} />
-        {scanner ? <MenuRow label="Scan document" onPress={() => void scanDocument()} /> : null}
-        <MenuRow label="Photos from gallery" onPress={() => void pickGallery()} />
-        <MenuRow label="Document (PDF)" onPress={() => void pickDocument()} />
+      <BottomSheet visible={menu} onClose={() => setMenu(false)} title="Add to the message">
+        <MenuRow icon="camera" label="Camera" hint="Take photos now" onPress={openCamera} />
+        {scanner ? <MenuRow icon="document" label="Scan document" hint="Flat, readable pages" onPress={() => void scanDocument()} /> : null}
+        <MenuRow icon="upload" label="Photos from gallery" hint={`Up to ${MAX_FILES_PER_MESSAGE} at a time`} onPress={() => void pickGallery()} />
+        <MenuRow icon="document" label="File (PDF or image)" hint="From the phone's files" onPress={() => void pickDocument()} />
         <MenuRow label="Cancel" onPress={() => setMenu(false)} muted />
-      </Sheet>
+      </BottomSheet>
     </View>
   );
 }
 
 function round(primary: boolean, disabled = false) {
   return {
-    minWidth: 56, minHeight: 56, borderRadius: 28, paddingHorizontal: primary ? 14 : 0,
+    width: 52, height: 52, borderRadius: 26,
     alignItems: 'center' as const, justifyContent: 'center' as const,
-    backgroundColor: primary ? colors.primary : colors.bg, opacity: disabled ? 0.4 : 1,
+    backgroundColor: primary ? colors.action : colors.actionTint, opacity: disabled ? 0.4 : 1,
   };
 }
 
-function MenuRow({ label, onPress, muted }: { label: string; onPress: () => void; muted?: boolean }) {
+function MenuRow({ icon, label, hint, onPress, muted }: { icon?: IconName; label: string; hint?: string; onPress: () => void; muted?: boolean }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" style={{ minHeight: 56, justifyContent: 'center', paddingHorizontal: 8 }}>
-      <Text style={[s.text, muted && { color: colors.muted }]}>{label}</Text>
-    </Pressable>
+    <PressableScale
+      onPress={onPress} accessibilityRole="button" accessibilityLabel={label} accessibilityHint={hint}
+      style={{ minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 16, paddingHorizontal: 8, justifyContent: muted ? 'center' : 'flex-start' }}
+    >
+      {icon ? <View style={{ width: 40, alignItems: 'center' }}><Icon name={icon} color={colors.action} /></View> : null}
+      <View style={{ flex: muted ? undefined : 1 }}>
+        <Text style={[s.text, { fontWeight: muted ? '400' : '600' }, muted && { color: colors.muted }]}>{label}</Text>
+        {hint ? <Text style={[s.muted, { fontSize: 14 }]}>{hint}</Text> : null}
+      </View>
+    </PressableScale>
   );
 }
