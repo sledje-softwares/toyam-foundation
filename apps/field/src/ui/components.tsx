@@ -1,98 +1,105 @@
 // Presentational pieces for the offline experience. Text comes from src/ui-logic/offline.ts.
+// Look: docs/16 "Visual system" (src/theme.ts tokens, src/ui/kit.tsx pieces).
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
-import { colors, s } from '../theme';
+import { Pressable, Text, View } from 'react-native';
+import { colors, hairline, size, space, tones, typo } from '../theme';
 import type { Tone } from '../ui-logic/offline';
 import { BottomSheet } from './BottomSheet';
 import type { HapticKind } from './haptics';
-import { PressableScale } from './motion';
+import { Icon, type IconName } from './Icon';
+import { Button } from './kit';
 
-export const amber = { bg: colors.warningBg, border: colors.warningBorder, text: colors.warningText };
+/** @deprecated use `tones.needs` from src/theme.ts */
+export const amber = { bg: tones.needs.bg, border: tones.needs.border, text: tones.needs.fg };
 
-/** offline / warning = amber (as before), error = red, info = blue, success = green. */
+/** offline / warning = amber, error = red, info = grey, success = green. */
 export type BannerKind = 'offline' | 'warning' | 'error' | 'info' | 'success';
 
-const bannerColors: Record<BannerKind, { bg: string; border: string; text: string }> = {
-  offline: amber,
-  warning: amber,
-  error: { bg: colors.errorBg, border: colors.errorBorder, text: colors.errorText },
-  info: { bg: colors.infoBg, border: colors.infoBorder, text: colors.infoText },
-  success: { bg: colors.successBg, border: colors.successBorder, text: colors.successText },
+const bannerLook: Record<BannerKind, { c: { fg: string; bg: string; border: string }; icon: IconName }> = {
+  offline: { c: tones.needs, icon: 'wifi-off' },
+  warning: { c: tones.needs, icon: 'alert' },
+  error: { c: tones.late, icon: 'alert' },
+  info: { c: tones.info, icon: 'alert' },
+  success: { c: tones.done, icon: 'check' },
 };
 
-const toneColor = (t: Tone) => (t === 'amber' ? '#8a5a00' : colors.muted);
+const toneColor = (t: Tone) => (t === 'amber' ? tones.needs.fg : colors.text3);
 
+/** Full-width status bar under the app bar (offline / sending). Tap → Outbox. */
 export function Bar({ text, tone, onPress }: { text: string; tone: Tone; onPress?: () => void }) {
   const warm = tone === 'amber';
+  const c = warm ? tones.needs : tones.info;
   return (
     <Pressable
       onPress={onPress} accessibilityRole="button" accessibilityLabel={text}
+      android_ripple={{ color: colors.ripple }}
       style={{
-        minHeight: 56, paddingHorizontal: 16, justifyContent: 'center',
-        backgroundColor: warm ? amber.bg : colors.card, borderBottomWidth: 1, borderBottomColor: warm ? amber.border : colors.border,
+        minHeight: size.touch, paddingHorizontal: space.gutter, flexDirection: 'row', alignItems: 'center', gap: space.sm,
+        backgroundColor: c.bg, borderBottomWidth: 1, borderBottomColor: c.border,
       }}
     >
-      <Text style={{ fontSize: 17, fontWeight: '600', color: warm ? amber.text : colors.text }}>{text}</Text>
+      <Icon name={warm ? 'wifi-off' : 'upload'} size={size.iconSmall} color={c.fg} />
+      <Text style={[typo.secondary, { flex: 1, fontWeight: '600', color: c.fg }]} numberOfLines={2}>{text}</Text>
+      {onPress ? <Icon name="chevron-right" size={size.iconSmall} color={c.fg} /> : null}
     </Pressable>
   );
 }
 
 /**
- * Inline banner at the top of a screen or above a form. `kind` default "warning" (the amber offline look).
+ * Inline banner at the top of a screen or above a form. `kind` default "warning" (amber).
  * Screen readers hear it when it appears (live region).
  */
 export function Banner({ title, text, action, onAction, onClose, closeLabel = 'OK', kind = 'warning' }: {
   title?: string; text: string; action?: string; onAction?: () => void; onClose?: () => void;
   closeLabel?: string; kind?: BannerKind;
 }) {
-  const c = bannerColors[kind];
+  const { c, icon } = bannerLook[kind];
   return (
     <View
       accessibilityLiveRegion={kind === 'error' ? 'assertive' : 'polite'}
-      style={{ backgroundColor: c.bg, borderBottomWidth: 1, borderBottomColor: c.border, padding: 16, gap: 8 }}
+      style={{
+        backgroundColor: c.bg, borderBottomWidth: 1, borderBottomColor: c.border,
+        paddingHorizontal: space.gutter, paddingVertical: space.md, flexDirection: 'row', gap: space.md,
+      }}
     >
-      {title ? <Text style={{ fontSize: 17, fontWeight: '700', color: c.text }}>{title}</Text> : null}
-      <Text style={{ fontSize: 16, lineHeight: 22, color: c.text }}>{text}</Text>
-      {action || onClose ? (
-        <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
-          {action ? <Btn label={action} onPress={onAction} compact /> : null}
-          {onClose ? <Btn label={closeLabel} onPress={onClose} compact secondary /> : null}
+      <Icon name={icon} size={size.iconSmall} color={c.fg} style={{ marginTop: 1 }} />
+      <View style={{ flex: 1, gap: space.sm }}>
+        <View style={{ gap: 2 }}>
+          {title ? <Text style={[typo.bodyStrong, { color: c.fg }]}>{title}</Text> : null}
+          <Text style={[typo.secondary, { color: title ? colors.text : c.fg, fontWeight: title ? '400' : '600' }]}>{text}</Text>
         </View>
-      ) : null}
+        {action || onClose ? (
+          <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap', marginLeft: -space.md }}>
+            {action ? <Button label={action} onPress={onAction} variant="quiet" tone={kind === 'error' ? 'danger' : undefined} /> : null}
+            {onClose ? <Button label={closeLabel} onPress={onClose} variant="quiet" /> : null}
+          </View>
+        ) : null}
+      </View>
     </View>
   );
 }
 
 /**
- * Standard button: 56 dp tall, press feedback (scale + ripple), optional haptic.
- * `secondary` = outlined; `tone="danger"` = red (destructive); `busy` shows a spinner and blocks presses.
+ * Legacy button, same props as before, drawn with `Button`: primary (blue, 52 dp) or `secondary` (blue outline, 48 dp);
+ * `tone="danger"` = red; `busy` shows a spinner and blocks presses; `hint` = accessibility hint.
+ * Without `compact` it takes `flex: 1` as before. New code: `Button` from src/ui/kit.tsx.
  */
-export function Btn({ label, onPress, secondary, compact, tone, disabled, busy, haptic, accessibilityLabel }: {
+export function Btn({ label, onPress, secondary, compact, tone, disabled, busy, haptic, accessibilityLabel, hint, icon }: {
   label: string; onPress?: () => void; secondary?: boolean; compact?: boolean;
   tone?: 'danger'; disabled?: boolean; busy?: boolean; haptic?: HapticKind | false; accessibilityLabel?: string;
+  hint?: string; icon?: IconName;
 }) {
-  const danger = tone === 'danger';
-  const fill = secondary ? colors.card : danger ? colors.error : colors.primary;
-  const fg = secondary ? (danger ? colors.error : colors.text) : colors.onPrimary;
   return (
-    <PressableScale
-      onPress={busy ? undefined : onPress} disabled={disabled} haptic={haptic}
-      accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
-      ripple={secondary ? true : colors.rippleOnPrimary}
-      style={{
-        minHeight: 56, borderRadius: 10, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: fill, borderWidth: 1, borderColor: secondary ? (danger ? colors.errorBorder : colors.border) : fill,
-        flex: compact ? undefined : 1, flexDirection: 'row', gap: 10,
-      }}
-    >
-      {busy ? <ActivityIndicator color={fg} /> : null}
-      <Text style={{ fontSize: 18, fontWeight: '700', color: fg }}>{label}</Text>
-    </PressableScale>
+    <Button
+      label={label} onPress={onPress} variant={secondary ? 'secondary' : 'primary'} tone={tone} disabled={disabled}
+      busy={busy} haptic={haptic} accessibilityLabel={accessibilityLabel} accessibilityHint={hint} icon={icon}
+      compact={compact} flex={!compact}
+    />
   );
 }
 
 export function Fresh({ text, tone }: { text: string; tone: Tone }) {
-  return <Text style={{ fontSize: 14, color: toneColor(tone), marginTop: 4 }}>{text}</Text>;
+  return <Text style={[typo.meta, { fontSize: 13, lineHeight: 18, color: toneColor(tone), marginTop: 2 }]}>{text}</Text>;
 }
 
 /** Bottom sheet (animated, Back closes, keyboard-aware). Thin wrapper over BottomSheet, kept for existing callers. */
@@ -105,16 +112,20 @@ export function ClockSheet({ view, onSend, onOutbox, onClose }: {
   onSend: () => void; onOutbox: () => void; onClose: () => void;
 }) {
   return (
-    <Sheet visible={view !== null} onClose={onClose}>
+    <Sheet visible={view !== null} onClose={onClose} title={view?.title}>
       {view ? (
-        <View style={{ gap: 12 }}>
-          <Text style={s.title}>{view.title}</Text>
-          <Text style={s.text}>{view.body}</Text>
-          {view.reason ? <Text style={[s.text, { color: '#8a5a00', fontWeight: '600' }]}>{view.reason}</Text> : null}
-          <Text style={[s.muted, { fontWeight: '600' }]}>{view.lastTry}</Text>
-          <View style={{ gap: 12, marginTop: 8 }}>
-            <Btn label={view.primary} onPress={onSend} />
-            <Btn label={view.secondary} onPress={onOutbox} secondary />
+        <View style={{ gap: space.md }}>
+          <Text style={typo.body}>{view.body}</Text>
+          {view.reason ? (
+            <View style={{ flexDirection: 'row', gap: space.sm, alignItems: 'center' }}>
+              <Icon name="alert" size={size.iconSmall} color={tones.needs.fg} />
+              <Text style={[typo.bodyStrong, { flex: 1, color: tones.needs.fg }]}>{view.reason}</Text>
+            </View>
+          ) : null}
+          <Text style={typo.meta}>{view.lastTry}</Text>
+          <View style={{ gap: space.md, marginTop: space.sm, paddingTop: space.md, borderTopWidth: hairline, borderTopColor: colors.border }}>
+            <Button label={view.primary} onPress={onSend} icon="upload" />
+            <Button label={view.secondary} onPress={onOutbox} variant="secondary" />
           </View>
         </View>
       ) : null}

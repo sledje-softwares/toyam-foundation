@@ -7,29 +7,134 @@ import { useSnackbar, useConfirm, BottomSheet, PressableScale, haptic, formatDmy
 ```
 
 Users are field operators on mid-range Android phones, often outdoors, one-handed, with a flaky network.
-So: tap targets of **48 dp or more** (buttons and inputs are 56), body text **18**, short animations, and
+So: tap targets of **48 dp or more**, body text **16** (≥ 7:1 contrast), short animations, and
 nothing that depends on a gesture library. Every animation turns instant when the phone's
-"Remove animations" setting is on.
+"Remove animations" setting is on. The look follows docs/16 ("Visual system"); see **Design system** below.
 
 `SnackbarProvider` and `ConfirmProvider` are mounted in `app/_layout.tsx` (outside `OutboxProvider`), so every
 screen can use them, the drain page included. The docs/11 offline behaviours are unchanged: the offline bar, clock
 sheet, outbox and checklist keep their texts (`src/ui-logic/offline.ts`). These helpers only change how things look
 and move.
 
-## 1. Theme tokens (`src/theme.ts`)
+## 0. Design system (docs/16 "Visual system")
 
-| export | contents |
+Tokens in `src/theme.ts`, pieces in `src/ui/kit.tsx`, `src/ui/Icon.tsx`, `src/ui/AppHeader.tsx`; all exported from
+`src/ui/ux.ts`. Pure text logic in `src/ui-logic/progressSummary.ts`, `statusLine.ts`, `initials.ts` (tested).
+
+**Rules.** Grey screen, white cards with a 1 dp border, no shadows. One emphasised element per card. Colour always
+comes with a label. Blue = action, green = done, amber = needs you, red = failed / late, grey = info; orange
+(`colors.brand`) on sign-in only. No hint lines under things unless the brief asks for one.
+
+### Tokens
+
+| export | values |
 |---|---|
-| `colors` | the original keys (`bg card text muted primary onPrimary badge border error`), plus `primaryDark`, the status sets `success* / warning* / error* / info*` (`…Bg`, `…Border`, `…Text`), `overlay`, `inverse / onInverse / inverseAction` (snackbar), `skeleton`, `ripple`, `rippleOnPrimary`. Every text pair has at least 4.5:1 contrast. |
-| `space` | `xxs 2, xs 4, sm 8, md 12, lg 16, xl 20, xxl 24, xxxl 32` |
-| `size` | `touch 48` (minimum tap target), `control 56` (button / input height), `iconButton 48`, `gutter 16`, `sheetHandle 40` |
-| `radius` | `sm 8, md 10, lg 12, sheet 20, pill 999` |
-| `font` | StyleSheet: `caption 14, small 16, body 18, bodyStrong, label 16/600, button 18/700, title 22, h1 26` (with line heights) |
-| `motion` | `{ duration, press }` from `src/ui-logic/motion.ts`: `duration.fast 100, base 180, slow 260, toast 200, shimmer 1200`; `press.scale 0.97`, `press.opacity 0.85` |
-| `s` | the existing shared styles (unchanged) |
+| `colors` | surfaces `screen #EEF1F4`, `card #FFF`, `border #D3D9E0`, `field #F2F4F7` (input fill), `track #E4E7EC`; text `text #101828`, `text2 #475467`, `text3 #667085`; `action #1D4ED8`, `actionPressed #1E40AF`, `actionTint #E8EEFC`, `onAction`; `brand #E36C0A`; `overlay`, `inverse / onInverse / inverseAction`, `skeleton`, `ripple`, `rippleOnPrimary` |
+| `tones` | `done` `#067647 on #E7F6EC`, `needs` `#93370D on #FEF0C7`, `late` `#B42318 on #FDECEA`, `info` `#344054 on #F2F4F7`; each `{ fg, bg, border }` |
+| `typo` | `screenTitle 22/28 bold`, `cardTitle 18/24 600`, `body 16/22`, `bodyStrong`, `secondary 15/20 text2`, `meta 15/20 text3`, `label 13/16 600 uppercase +0.4 text3`, `num` (600, tabular), `button 16 bold`, `chip 13 600` |
+| `space` | 4 dp grid: `xs 4 sm 8 md 12 lg 16 xl 20 xxl 24 xxxl 32`, plus `gutter 16`, `cardPad 16`, `betweenCards 12`, `section 24` |
+| `radius` | `card 14`, `button 12`, `chip 8`, `sheet 20` (and the old `sm md lg pill`) |
+| `size` | `touch 48`, `primary 52`, `secondary 48`, `segmented 48`, `chip 28`, `row 56`, `header 56`, `icon 24`, `iconSmall 20`, `avatar 40`, `control 56` (inputs) |
+| `hairline` | `StyleSheet.hairlineWidth` (app bar, row dividers) |
+
+**Legacy keys** still work and point at the new values (marked `@deprecated`): `bg→screen`, `muted→text2`,
+`primary→action`, `primaryDark→actionPressed`, `onPrimary→onAction`, `badge / error* → tones.late`,
+`success* → tones.done`, `warning* → tones.needs`, `info* → tones.info` (grey now, was blue). `font` and `s` are
+restyled to the new scale (`font.body` is 16, `font.title` 18 semibold, `font.h1` 22). New code: `typo`, `tones`.
+
+### Pieces
 
 ```tsx
-<Text style={font.title}>Case INV-2026-000012</Text>
+import {
+  Avatar, BottomBar, Button, Card, Chip, Facts, Icon, IconButton, ListRow, ProgressSummary, SectionLabel, Segmented,
+  StatusLine, progressSummary, progressSummaryFromRows, statusLine, typo, tones, space,
+} from '../src/ui/ux';
+import { SyncStatusLine } from '../src/ui/StatusStack';     // wired to the outbox (not in the barrel)
+import { HeaderTitle } from '../src/ui/AppHeader';
+
+// case card (case list)
+<Card onPress={open} accessibilityLabel={`${ref}, ${dueText}`} style={{ marginHorizontal: space.gutter, gap: space.xs }}>
+  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+    <Text style={[typo.cardTitle, { flex: 1 }]} numberOfLines={1}>{ref}</Text>
+    <Chip label="Overdue 2 d" tone="late" />
+  </View>
+  <Text style={typo.secondary} numberOfLines={1}>Claim 3126349032 · IndusInd</Text>
+  <Text style={typo.body}>Spot and garage inspection</Text>
+  <ProgressSummary view={progressSummary({ done: 3, total: 7, requiredLeft: 2 })} />  {/* "3 of 7 · 2 required left", amber */}
+</Card>
+
+// sync line: "Everything sent" / "3 waiting for signal" / "Sending 2 of 5" / "1 not sent"; tap → Outbox
+<SyncStatusLine />                  // case list
+<SyncStatusLine hideWhenSent />     // case screen: only when something is waiting
+<StatusLine status={statusLine(snapshot)} onPress={…} />   // pure view, e.g. in a test screen
+
+// tabs: equal halves, 48 dp, one line that shrinks to fit (never clipped)
+<Segmented value={tab} onChange={setTab} options={[
+  { key: 'checklist', label: 'Checklist', count: p.leftText },     // "4 left"
+  { key: 'messages', label: 'Messages', dot: unread > 0 },
+]} />
+
+// checklist group
+<SectionLabel right={<Text style={typo.meta}>2</Text>}>Needed</SectionLabel>
+<Card padded={false}>
+  <ListRow first title="Odometer reading" left={<Icon name="clock" color={tones.needs.fg} />}
+    right={<Button label="Shoot" icon="camera" variant="secondary" compact onPress={shoot} />} />
+  <ListRow title="Chassis and engine no." subtitle="2 photos sent · checking" right={<Chip label="Required" tone="needs" />} />
+</Card>
+
+// details (label over value; empty values are skipped)
+<Facts items={[{ label: 'Insurer', value: 'IndusInd' }, { label: 'Location', value: city }, { label: 'Instructions', value: notes }]} />
+
+// thumb-zone actions (children share the width; safe area included)
+<BottomBar>
+  <Button label="Take photos" icon="camera" variant={required ? 'primary' : 'secondary'} onPress={camera} />
+  <Button label="Mark task done" icon="check" variant={required ? 'secondary' : 'primary'} onPress={done} />
+</BottomBar>
+
+// header: menu avatar on the case list, ⋮ on the case screen, two-line title
+<Stack.Screen options={{ headerRight: () => <Avatar name={user.name} onPress={openMenu} accessibilityLabel="Menu" /> }} />
+<Stack.Screen options={{
+  headerTitle: () => <HeaderTitle title={caseRef} subtitle={`Claim ${claimNo}`} />,
+  headerRight: () => <IconButton name="more" accessibilityLabel="Case menu" onPress={openMenu} />,
+}} />
+
+<EmptyState icon="check" title="No open cases" body="New work from the office shows up here." />
+```
+
+| piece | props (besides `style`) |
+|---|---|
+| `Card` | `children, onPress?, padded = true, accessibilityLabel?, accessibilityHint?, haptic?`. With `onPress`: one 48 dp+ button, ripple, no scale. |
+| `SectionLabel` | `children: string, right?`. Uppercase 13 sp label, role header. |
+| `Chip` | `label, tone?: 'done'\|'needs'\|'late'\|'info'\|'neutral' (default), icon?`. 28 dp, radius 8. |
+| `ProgressBar` | `fraction, tone?: 'done'\|'needs'\|'neutral'\|'info', height = 6`. |
+| `ProgressSummary` | `view` from `progressSummary({ done, total, requiredLeft })` or `progressSummaryFromRows(rows)` → `{ text, tone, fraction, left, leftText, requiredLeft, allDone, empty, accessibilityLabel }`. |
+| `Button` | `label, onPress?, variant?: 'primary' (52, white on blue) \| 'secondary' (48, blue outline) \| 'quiet' (blue text), icon?: IconName, tone?: 'danger', disabled?, busy?, haptic?, accessibilityLabel?, accessibilityHint?, flex?, compact?`. Full width of its area unless `compact` / `quiet`. |
+| `Btn` (legacy) | same props as before + `hint`, `icon`; draws `Button` (secondary is now the blue outline). |
+| `IconButton` | `name, onPress?, accessibilityLabel (required), accessibilityHint?, color?, haptic = 'light'`. 48 dp. |
+| `Segmented` | `options: { key, label, count?, dot?, accessibilityLabel? }[], value, onChange`. Role tablist / tab. |
+| `StatusLine` | `status` from `statusLine({ online, items, sending })` → `{ kind: 'sent'\|'sending'\|'waiting'\|'offline'\|'failed', tone, icon, text, waiting, failed, allSent }`, `onPress?` (adds a chevron). `failed` = held items ("N not sent"); the outbox never says "failed". |
+| `SyncStatusLine` | `hideWhenSent?, onPress?` (default → `/outbox`). In `src/ui/StatusStack.tsx`. |
+| `FactRow` / `Facts` | `label, value` / `items: { label, value }[]`. Label over value; empty values not rendered. |
+| `Avatar` | `name, size = 40, onPress?, accessibilityLabel?`. Initials via `initials()`; with `onPress` a 48 dp button. |
+| `ListRow` | `title, subtitle?, left?, right?, chevron?, onPress?, first?, titleStyle?`. 56 dp, hairline divider above unless `first`. Use inside `<Card padded={false}>`. |
+| `BottomBar` | `children, safeArea = true`. White, hairline top, children in equal columns. |
+| `Icon` | `name, size = 24, color = colors.text, stroke = 2`. Names: `back chevron-right chevron-down chevron-up plus camera check cross more upload clock alert wifi-off document chat send` (`ICON_NAMES`). Decorative (hidden from screen readers). Drawn with Views; replace the drawing in `Icon.tsx` only. |
+| `AppHeader` | set as the Stack `header` in `app/_layout.tsx`: white bar, hairline border, back chevron, title 18 semibold; honours `title`, `headerTitle` (string or function), `headerLeft`, `headerRight`, `headerBackVisible`. `HeaderTitle({ title, subtitle? })` for two lines. |
+| `EmptyState` | `title, body?, icon?: IconName` (64 dp circle), `actionLabel?/onAction?` (secondary button), `secondaryLabel?/onSecondary?` (quiet). |
+
+Restyled to the system (same APIs): `Banner` (icon + tone pair, quiet action buttons), `Bar`, `Fresh`, `ClockSheet`,
+`BottomSheet` / `Sheet` (card title, 16 gutter, bordered top), `Snackbar` (radius 12, 52 dp, action not upper-cased),
+confirm sheet (`Button`s; warning tone = amber alert icon + amber body), `Skeleton` / `SkeletonList`.
+
+## 1. Theme tokens (`src/theme.ts`)
+
+See section 0 for the current tokens. Kept for old code: `font` (`caption 13, small 15, body 16, bodyStrong, label 15/600,
+button 16/700, title 18/600, h1 22`, all `@deprecated`, use `typo`), `s` (shared styles, restyled), and
+`motion` = `{ duration, press }` from `src/ui-logic/motion.ts`: `duration.fast 100, base 180, slow 260, toast 200,
+shimmer 1200`; `press.scale 0.97`, `press.opacity 0.85`.
+
+```tsx
+<Text style={typo.cardTitle}>Case INV-2026-000012</Text>
 <View style={{ padding: space.lg, minHeight: size.touch }} />
 ```
 
@@ -161,9 +266,9 @@ composer's attach menu animate already. `Sheet` gained an optional `title`.
 ## 7. Buttons and banners (`src/ui/components.tsx`)
 
 - `Btn` keeps its props (`label, onPress, secondary, compact`) and adds `tone="danger"`, `disabled`, `busy`
-  (spinner, presses ignored), `haptic`, `accessibilityLabel`. It now uses `PressableScale` (scale + ripple).
-- `Banner` keeps its props and adds `kind?: 'offline'|'warning'|'error'|'info'|'success'` (default `warning`, the
-  existing amber look) and `closeLabel` (default "OK"). Live region, so screen readers hear it.
+  (spinner, presses ignored), `haptic`, `accessibilityLabel`, `hint`, `icon`. It draws `Button` (section 0).
+- `Banner` keeps its props and adds `kind?: 'offline'|'warning'|'error'|'info'|'success'` (default `warning`, amber;
+  `info` is grey now) and `closeLabel` (default "OK"). Live region, so screen readers hear it.
 
 ```tsx
 {!online ? <Banner kind="offline" text="No signal. Files are kept on the phone and sent later." /> : null}
@@ -227,7 +332,7 @@ const refresh = useRefresh(load, () => snackbar.show({ message: 'Could not refre
 ```
 
 `useRefresh(fn, onError?)` ignores a second pull while one is running. `EmptyState({ title, body?, actionLabel?,
-onAction?, secondaryLabel?, onSecondary? })`: text only (no icons or emoji), centred, fades in.
+onAction?, secondaryLabel?, onSecondary?, icon? })`: optional icon in a circle, title, one line, centred, fades in.
 
 ## 11. Screen transitions (`app/_layout.tsx`, `src/ui/transitions.ts`)
 

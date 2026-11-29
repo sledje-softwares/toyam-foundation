@@ -5,7 +5,7 @@ import {
 } from 'react';
 import { AccessibilityInfo, Animated, Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, font, radius, size, space } from '../theme';
+import { colors, radius, size, space, typo } from '../theme';
 import {
   initialSnackState, screenReaderDuration, snackAnnouncement, snackReducer, type Snack, type SnackInput, type SnackKind,
 } from '../ui-logic/snackbarQueue';
@@ -43,10 +43,10 @@ export function useSnackbarOffset(height: number) {
 }
 
 const kindStyle: Record<SnackKind, { bar: string; label: string }> = {
-  success: { bar: colors.successBorder, label: 'Done' },
+  success: { bar: '#4ADE80', label: 'Done' },
   info: { bar: colors.inverseAction, label: '' },
-  warning: { bar: colors.warningBorder, label: 'Warning' },
-  error: { bar: '#ff8a80', label: 'Error' },
+  warning: { bar: '#FBBF24', label: 'Warning' },
+  error: { bar: '#F87171', label: 'Error' },
 };
 
 export function SnackbarProvider({ children }: { children?: ReactNode }) {
@@ -129,14 +129,14 @@ function SnackHost({ snack, lift, onDone }: { snack: Snack | null; lift: number;
         <Animated.View
           accessibilityLiveRegion={snack.kind === 'error' ? 'assertive' : 'polite'}
           style={{
-            marginHorizontal: space.md, marginBottom: bottom, opacity: v,
+            marginHorizontal: space.gutter, marginBottom: bottom, opacity: v,
             transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [reduced ? 0 : 24, 0] }) }],
           }}
         >
           <View style={{
-            flexDirection: 'row', alignItems: 'center', minHeight: size.control, borderRadius: radius.lg,
-            backgroundColor: colors.inverse, borderLeftWidth: 6, borderLeftColor: kindStyle[snack.kind].bar,
-            paddingLeft: space.lg, paddingRight: space.xs, elevation: 6,
+            flexDirection: 'row', alignItems: 'center', minHeight: size.primary, borderRadius: radius.button,
+            backgroundColor: colors.inverse, borderLeftWidth: 4, borderLeftColor: kindStyle[snack.kind].bar,
+            paddingLeft: space.lg, paddingRight: space.xs,
           }}>
             <Pressable
               style={{ flex: 1, paddingVertical: space.md, minHeight: size.touch, justifyContent: 'center' }}
@@ -145,7 +145,7 @@ function SnackHost({ snack, lift, onDone }: { snack: Snack | null; lift: number;
               accessibilityLabel={`${kindStyle[snack.kind].label ? `${kindStyle[snack.kind].label}: ` : ''}${snack.message}`}
               accessibilityHint="Double tap to dismiss"
             >
-              <Text style={[font.body, { color: colors.onInverse }]}>{snack.message}</Text>
+              <Text style={[typo.body, { color: colors.onInverse }]}>{snack.message}</Text>
             </Pressable>
             {snack.action ? (
               <Pressable
@@ -154,7 +154,7 @@ function SnackHost({ snack, lift, onDone }: { snack: Snack | null; lift: number;
                 android_ripple={{ color: colors.rippleOnPrimary }}
                 style={{ minHeight: size.touch, minWidth: size.touch, paddingHorizontal: space.md, justifyContent: 'center', borderRadius: radius.md }}
               >
-                <Text style={[font.button, { color: colors.inverseAction }]}>{snack.action.label.toUpperCase()}</Text>
+                <Text style={[typo.button, { color: colors.inverseAction }]}>{snack.action.label}</Text>
               </Pressable>
             ) : null}
           </View>

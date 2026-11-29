@@ -4,6 +4,7 @@ import { ActivityIndicator, View } from 'react-native';
 import { AuthProvider, useAuth } from '../src/auth';
 import '../src/outbox/background'; // defines the background send task at module scope (5.7)
 import { colors } from '../src/theme';
+import { AppHeader } from '../src/ui/AppHeader';
 import { ConfirmProvider } from '../src/ui/Confirm';
 import { DrainScreen } from '../src/ui/DrainScreen';
 import { OutboxProvider, useOffline } from '../src/ui/OutboxProvider';
@@ -20,8 +21,8 @@ function Gate() {
   if (drain) return <DrainScreen />;
   if (loading) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color={colors.primary} />
+      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.screen }}>
+        <ActivityIndicator size="large" color={colors.action} />
       </View>
     );
   }
@@ -31,8 +32,10 @@ function Gate() {
   return (
     <Stack
       screenOptions={{
-        headerStyle: { backgroundColor: colors.card }, headerTitleStyle: { fontSize: 20 }, headerTintColor: colors.text,
-        contentStyle: { backgroundColor: colors.bg }, // no white flash between screens
+        // white bar, hairline border, back chevron, title 18 semibold (docs/16)
+        header: (props) => <AppHeader {...props} />,
+        headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text, headerShadowVisible: false,
+        contentStyle: { backgroundColor: colors.screen }, // no white flash between screens
         animation: anim.push, animationDuration: anim.reduced ? 0 : 260,
       }}
     >
