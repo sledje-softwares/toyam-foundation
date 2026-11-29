@@ -2,7 +2,7 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { checklistProgress, dueState } from "@/lib/cases";
 import { latestApproval } from "@/lib/reports";
-import { cardActions, caseMenuItems, headerAction, nextStep, type FlowTask } from "@/lib/case-flow";
+import { cardActions, caseMenuItems, headerAction, nextStep, showNextStepCard, type FlowTask } from "@/lib/case-flow";
 import type { Enums } from "@/lib/database.types";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
@@ -12,6 +12,8 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 export type CaseFlowData = {
   tasks: (FlowTask & { kind: Enums<"task_kind">; created_at: string; completed_at: string | null })[];
   latestDecision: Enums<"approval_decision"> | null;
+  /** The latest approval's comment (the reason when changes were requested). */
+  latestComments: string | null;
   outbox: { device_id: string; full_name: string; is_active: boolean; pending_count: number; reported_at: string }[];
   filesOnPhones: number;
   error: boolean;
@@ -34,6 +36,7 @@ export function caseGuidance(
     hasOwner: Boolean(c.office_owner_id),
     isOwner: c.office_owner_id === me.id,
     latestDecision: flow.latestDecision,
+    changesReason: flow.latestComments,
     tasks: flow.tasks,
     filesOnPhones: flow.filesOnPhones,
     due: dueState(c.due_at, c.status, now),
@@ -44,7 +47,8 @@ export function caseGuidance(
     { caseRef: c.case_ref, status: c.status, role: me.role, isOwner: c.office_owner_id === me.id, hasTasks: flow.tasks.length > 0 },
     primary,
   );
-  return { step, primary, menu, cardActions: cardActions(step, primary, menu) };
+  const actions = cardActions(step, primary, menu);
+  return { step, primary, menu, cardActions: actions, showCard: showNextStepCard(step, actions, primary, c.status) };
 }
 
 /**
@@ -61,13 +65,14 @@ export const loadCaseFlow = cache(async (caseId: string): Promise<CaseFlowData> 
       .order("created_at", { ascending: false }),
     supabase.from("v_case_checklist").select("task_id, status, is_mandatory, evidence_count").eq("case_id", caseId),
     supabase.from("evidence").select("task_id").eq("case_id", caseId).not("task_id", "is", null).is("withdrawn_at", null).limit(5000),
-    supabase.from("report_approvals").select("decision, requested_at").eq("case_id", caseId),
+    supabase.from("report_approvals").select("decision, requested_at, comments").eq("case_id", caseId),
     supabase.rpc("case_outbox_status", { p_case_id: caseId }),
   ]);
 
   const progress = checklistProgress(checklist.data ?? []);
   const fileCounts = new Map<string, number>();
   for (const f of files.data ?? []) if (f.task_id) fileCounts.set(f.task_id, (fileCounts.get(f.task_id) ?? 0) + 1);
+  const latest = latestApproval(approvals.data ?? []);
   const waiting = (outbox.data ?? []).filter((o) => o.pending_count > 0);
 
   return {
@@ -83,7 +88,8 @@ export const loadCaseFlow = cache(async (caseId: string): Promise<CaseFlowData> 
       checklist: progress.get(t.id) ?? null,
       files: fileCounts.get(t.id) ?? 0,
     })),
-    latestDecision: latestApproval(approvals.data ?? [])?.decision ?? null,
+    latestDecision: latest?.decision ?? null,
+    latestComments: latest?.comments ?? null,
     outbox: waiting,
     filesOnPhones: waiting.reduce((n, o) => n + o.pending_count, 0),
     error: Boolean(tasks.error),

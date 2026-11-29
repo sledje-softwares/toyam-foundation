@@ -137,7 +137,7 @@ export type EvidenceGroupModel<E> = {
   kind: GroupKind;
   /** Newest first. */
   items: E[];
-  /** Folded by default (not relevant, withdrawn). */
+  /** Folded by default (not relevant, withdrawn; the report panel's other matches). */
   folded: boolean;
   /** The tiles show their label (the group title is not the label). */
   showLabels: boolean;
@@ -214,7 +214,8 @@ export function caseEvidenceGroups<E extends GroupableItem>(items: readonly E[],
 
 /**
  * The report panel: matched files grouped by the first of the section's categories they carry (section order); files
- * placed by a field match only go to "Other matches"; then unlabelled, then not relevant (folded). The panel's own
+ * placed by a field match only go to "Other matches"; then unlabelled; then, folded, other matches (weaker) and not
+ * relevant. The panel's own
  * order inside each list (best match first) is kept. `empty`: section categories with no file, for a quiet slot.
  */
 export function panelEvidenceGroups<E extends GroupableItem>(
@@ -234,8 +235,39 @@ export function panelEvidenceGroups<E extends GroupableItem>(
     const list = byCat.get(c.id)!;
     if (list.length) groups.push({ key: `cat:${c.id}`, title: c.name, kind: "category", items: list, folded: false, showLabels: false });
   }
-  if (other.length) groups.push({ key: "other_match", title: "Other matches", kind: "other_match", items: other, folded: false, showLabels: true });
   if (panel.unlabelled.length) groups.push({ key: "unlabelled", title: "Not labelled", kind: "unlabelled", items: [...panel.unlabelled], folded: false, showLabels: false });
+  // Weaker matches (field match only): folded behind their count, like "Not relevant".
+  if (other.length) groups.push({ key: "other_match", title: "Other matches", kind: "other_match", items: other, folded: true, showLabels: true });
   if (panel.notRelevant.length) groups.push({ key: "not_relevant", title: "Not relevant", kind: "not_relevant", items: [...panel.notRelevant], folded: true, showLabels: true });
   return { groups, empty: categories.filter((c) => byCat.get(c.id)!.length === 0) };
+}
+
+// ---------------------------------------------------------------------
+// Flowing layout (case Evidence tab, grid view)
+// ---------------------------------------------------------------------
+/**
+ * The Evidence tab packs small groups side by side: the groups sit in one grid of tile columns (more columns as the
+ * container widens: 2 on a phone, 6 at a 1440 px desktop) and each group spans as many columns as it shows tiles, so
+ * "Driving licence · 1" and "FIR · 1" share a row. A group with at least a row's worth of tiles spans the full row and
+ * wraps inside it (its tiles use the same columns through subgrid). Below 32rem every group takes the full row (one
+ * column of groups on phones). Order stays the template's: no dense packing. No row gap: each group spans two rows
+ * (heading, tiles) and spaces itself, so neighbours' tiles line up under headings of different heights.
+ */
+export const FLOW_GRID = "grid grid-cols-2 gap-x-2 @lg:grid-cols-3 @2xl:grid-cols-4 @4xl:grid-cols-5 @5xl:grid-cols-6 @7xl:grid-cols-7 lg:gap-x-3";
+
+// Literal class names (Tailwind reads them from this file). Index = tiles shown; a span never exceeds the columns at
+// that width, since the narrower containers keep col-span-full.
+const FLOW_SPAN = [
+  "col-span-full",
+  "col-span-full @lg:col-span-1",
+  "col-span-full @lg:col-span-2",
+  "col-span-full @lg:col-span-3",
+  "col-span-full @2xl:col-span-4",
+  "col-span-full @4xl:col-span-5",
+  "col-span-full @5xl:col-span-6",
+] as const;
+
+/** The column span of a group showing `tiles` tiles in FLOW_GRID (full row from 7 tiles, the widest row). */
+export function flowSpan(tiles: number): string {
+  return FLOW_SPAN[Math.max(0, Math.floor(tiles))] ?? "col-span-full";
 }

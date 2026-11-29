@@ -4,7 +4,7 @@ import { useState } from "react";
 import { fileHref } from "@/lib/evidence-view-core";
 import { formatRelativeDay } from "@/lib/format";
 import { CAPTURE_LABELS, fileTypeTag, isDimmed, primaryLabel, type EvidenceItem } from "@/lib/evidence-item";
-import { isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
+import { flowSpan, isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
 import { useRovingFocus } from "@/components/ui";
 import { CachedImage } from "./cached-image";
 import { Icon, SOURCE_ICONS, TILE_BUTTON } from "./icons";
@@ -56,8 +56,12 @@ const CHIP_TONE: Record<Chip["tone"], string> = {
   neutral: "bg-surface text-slate-700 ring-slate-200",
 };
 
-/** Exceptions only (normal files show none): flagged, label to check, low section match, labelling, staff only. */
-export function tileChips(f: EvidenceItem, opts: { inSetAsideGroup?: boolean } = {}): Chip[] {
+/**
+ * Exceptions only (normal files show none): flagged, label to check, low section match, labelling, staff only.
+ * `showMatch: false` drops the low-match chip (the report panel shows it only inside the section's own categories:
+ * "Other matches" already says its files are weaker matches).
+ */
+export function tileChips(f: EvidenceItem, opts: { inSetAsideGroup?: boolean; showMatch?: boolean } = {}): Chip[] {
   const out: Chip[] = [];
   if (f.flagged) out.push({ key: "flag", text: "Flagged", tone: "danger", title: f.flagReason ?? undefined });
   if (!opts.inSetAsideGroup && f.withdrawn) out.push({ key: "withdrawn", text: "Withdrawn", tone: "neutral" });
@@ -66,7 +70,7 @@ export function tileChips(f: EvidenceItem, opts: { inSetAsideGroup?: boolean } =
     const p = primaryLabel(f.labels);
     out.push({ key: "check", text: "Check label", tone: "warning", title: p?.confidence != null ? `Labeller ${Math.round(p.confidence * 100)}% sure` : undefined });
   }
-  const low = lowMatchPercent(f.matchScore);
+  const low = opts.showMatch === false ? null : lowMatchPercent(f.matchScore);
   if (low !== null) out.push({ key: "match", text: `${low}% match`, tone: "warning", title: "Low match to this section's fields" });
   if (f.labels.length === 0 && (f.processing === "pending" || f.processing === "processing")) out.push({ key: "labelling", text: "Labelling…", tone: "info" });
   if (f.labels.length === 0 && f.processing === "failed") out.push({ key: "failed", text: "Labelling failed", tone: "danger" });
@@ -141,6 +145,7 @@ export function EvidenceTile({
   size = "md",
   showLabel = false,
   inSetAsideGroup = false,
+  showMatch = true,
   stack = 0,
   stackOpen = false,
   onToggleStack,
@@ -153,6 +158,8 @@ export function EvidenceTile({
   showLabel?: boolean;
   /** Inside the "Not relevant" / "Withdrawn" group the group says it: no chip. */
   inSetAsideGroup?: boolean;
+  /** Show a low section match as a chip (only inside the section's own category groups). */
+  showMatch?: boolean;
   stack?: number;
   stackOpen?: boolean;
   onToggleStack?: () => void;
@@ -160,7 +167,7 @@ export function EvidenceTile({
   actions?: React.ReactNode;
 }) {
   const label = primaryLabel(f.labels);
-  const chips = tileChips(f, { inSetAsideGroup });
+  const chips = tileChips(f, { inSetAsideGroup, showMatch });
   const dim = isDimmed(f) && !inSetAsideGroup;
   const openBtn = (
     <button
@@ -260,9 +267,10 @@ const GRID: Record<TileSize, string> = {
 
 function GroupHeader({ title, count, as: H = "h3", size }: { title: string; count: number; as?: "h2" | "h3"; size: TileSize }) {
   return (
-    <H className={`flex items-baseline gap-1.5 ${size === "sm" ? "text-xs" : "text-sm"} font-semibold text-text`}>
-      {title}
-      <span className="font-normal tabular-nums text-text-muted">
+    <H className={`${size === "sm" ? "text-xs" : "text-sm"} font-semibold text-text`}>
+      {title}{" "}
+      {/* Inline, so a long title in a narrow group wraps as text and the count stays at its end. */}
+      <span className="whitespace-nowrap font-normal tabular-nums text-text-muted">
         <span aria-hidden="true">· </span>
         {count}
         <span className="sr-only"> {count === 1 ? "file" : "files"}</span>
@@ -271,24 +279,13 @@ function GroupHeader({ title, count, as: H = "h3", size }: { title: string; coun
   );
 }
 
-function Tiles({
-  group,
-  layout,
-  size,
-  onOpen,
-  renderActions,
-}: {
-  group: EvidenceGroupModel<EvidenceItem>;
-  layout: ViewMode;
-  size: TileSize;
-  onOpen: (list: EvidenceItem[], id: string) => void;
-  renderActions?: (f: EvidenceItem) => React.ReactNode;
-}) {
+type TileRow = { f: EvidenceItem; stack: number; open: boolean; toggle: () => void };
+
+/** The group's tiles with near-duplicates stacked (only inside a category: same label, same picture by name). */
+function useStackedRows(group: EvidenceGroupModel<EvidenceItem>) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const { ref, onKeyDown } = useRovingFocus<HTMLUListElement>({ orientation: layout === "grid" ? "both" : "vertical" });
-  // Near-duplicates stack only inside a category (the label is the same, the name says it is the same picture).
   const stacks = group.kind === "category" ? stackNearDuplicates(group.items) : group.items.map((f) => ({ key: f.id, lead: f, rest: [] as EvidenceItem[] }));
-  const rows = stacks.flatMap((s) => {
+  const rows: TileRow[] = stacks.flatMap((s) => {
     const open = expanded.has(s.key);
     const toggle = () =>
       setExpanded((prev) => {
@@ -299,12 +296,35 @@ function Tiles({
       });
     return [s.lead, ...(open ? s.rest : [])].map((f, i) => ({ f, stack: i === 0 ? s.rest.length : 0, open, toggle }));
   });
-  // A group of set-aside files only (folded group, or the "Not relevant" view) says it once: no chip per tile.
-  const setAside = group.kind === "not_relevant" || group.kind === "withdrawn" || group.items.every(isSetAside);
   // The viewer walks every file of the group (stacked ones too), in the order shown with stacks opened.
   const walk = visibleFiles(stacks, new Set(stacks.map((s) => s.key)));
+  return { rows, walk };
+}
+
+function Tiles({
+  group,
+  rows,
+  walk,
+  layout,
+  size,
+  className,
+  onOpen,
+  renderActions,
+}: {
+  group: EvidenceGroupModel<EvidenceItem>;
+  rows: TileRow[];
+  walk: EvidenceItem[];
+  layout: ViewMode;
+  size: TileSize;
+  className: string;
+  onOpen: (list: EvidenceItem[], id: string) => void;
+  renderActions?: (f: EvidenceItem) => React.ReactNode;
+}) {
+  const { ref, onKeyDown } = useRovingFocus<HTMLUListElement>({ orientation: layout === "grid" ? "both" : "vertical" });
+  // A group of set-aside files only (folded group, or the "Not relevant" view) says it once: no chip per tile.
+  const setAside = group.kind === "not_relevant" || group.kind === "withdrawn" || group.items.every(isSetAside);
   return (
-    <ul ref={ref} onKeyDown={onKeyDown} className={layout === "grid" ? GRID[size] : "space-y-1.5"}>
+    <ul ref={ref} onKeyDown={onKeyDown} className={className}>
       {rows.map(({ f, stack, open, toggle }) => (
         <li key={f.id} data-roving-item className="flex [&>article]:w-full">
           <EvidenceTile
@@ -313,6 +333,7 @@ function Tiles({
             size={size}
             showLabel={group.showLabels}
             inSetAsideGroup={setAside}
+            showMatch={group.kind === "category"}
             stack={stack}
             stackOpen={open}
             onToggleStack={toggle}
@@ -326,14 +347,17 @@ function Tiles({
 }
 
 /**
- * A group of tiles under "Vehicle photo · 15". Folded groups (not relevant, withdrawn) start closed behind a
- * disclosure. `onOpen(list, id)` opens the viewer on `id`, walking `list` (this group's files).
+ * A group of tiles under "Vehicle photo · 15". Folded groups (not relevant, withdrawn, other matches) start closed
+ * behind a disclosure. `onOpen(list, id)` opens the viewer on `id`, walking `list` (this group's files).
+ * `flow`: the group is an item of the Evidence tab's FLOW_GRID (grid view): it spans as many columns as it shows
+ * tiles (flowSpan) and its tiles sit on the board's columns (subgrid); folded groups take the full row.
  */
 export function EvidenceGroup({
   group,
   layout = "grid",
   size = "md",
   headingLevel = "h3",
+  flow = false,
   onOpen,
   renderActions,
 }: {
@@ -341,25 +365,44 @@ export function EvidenceGroup({
   layout?: ViewMode;
   size?: TileSize;
   headingLevel?: "h2" | "h3";
+  flow?: boolean;
   onOpen: (list: EvidenceItem[], id: string) => void;
   renderActions?: (f: EvidenceItem) => React.ReactNode;
 }) {
-  const tiles = <Tiles group={group} layout={layout} size={size} onOpen={onOpen} renderActions={renderActions} />;
+  const { rows, walk } = useStackedRows(group);
+  const flowing = flow && layout === "grid";
+  const tiles = (className: string) => (
+    <Tiles group={group} rows={rows} walk={walk} layout={layout} size={size} className={className} onOpen={onOpen} renderActions={renderActions} />
+  );
+  const listClass = layout === "grid" ? GRID[size] : "space-y-1.5";
   if (group.folded) {
     return (
-      <details className="details-animated group/fold">
+      <details className={`details-animated group/fold ${flow ? "col-span-full pb-6" : ""}`}>
         <summary className="flex min-h-9 cursor-pointer list-none items-center gap-2 text-text-muted [&::-webkit-details-marker]:hidden">
           <Icon name="right" className="size-3.5 transition-transform group-open/fold:rotate-90" />
           <GroupHeader title={group.title} count={group.items.length} as={headingLevel} size={size} />
         </summary>
-        <div className="mt-2">{tiles}</div>
+        <div className="mt-2">{tiles(listClass)}</div>
       </details>
     );
   }
+  const label = `${group.title}, ${group.items.length} ${group.items.length === 1 ? "file" : "files"}`;
+  if (flowing) {
+    return (
+      // Two board rows (heading, tiles) through subgrid: headings of one row share a height, so tiles side by side
+      // start on the same line even when a long heading wraps in a narrow group.
+      <section aria-label={label} className={`row-span-2 grid grid-cols-subgrid grid-rows-subgrid ${flowSpan(rows.length)}`}>
+        <div className="col-span-full self-end pb-2">
+          <GroupHeader title={group.title} count={group.items.length} as={headingLevel} size={size} />
+        </div>
+        {tiles("col-span-full grid grid-cols-subgrid content-start gap-y-2 pb-6 lg:gap-y-3")}
+      </section>
+    );
+  }
   return (
-    <section aria-label={`${group.title}, ${group.items.length} ${group.items.length === 1 ? "file" : "files"}`} className="space-y-2">
+    <section aria-label={label} className={`space-y-2 ${flow ? "col-span-full pb-6" : ""}`}>
       <GroupHeader title={group.title} count={group.items.length} as={headingLevel} size={size} />
-      {tiles}
+      {tiles(listClass)}
     </section>
   );
 }

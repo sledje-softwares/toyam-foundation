@@ -95,6 +95,8 @@ export type NextStepInput = {
   /** The caller owns the case (office staff act only on their own cases, D44). */
   isOwner: boolean;
   latestDecision: ApprovalDecision | null;
+  /** The orchestrator's comment on the latest approval, shown when changes were requested. */
+  changesReason?: string | null;
   tasks: FlowTask[];
   /** Files still waiting on operators' phones for this case. */
   filesOnPhones: number;
@@ -203,6 +205,8 @@ export function nextStep(input: NextStepInput): NextStep {
       };
     }
     if (input.latestDecision === "changes_requested") {
+      const reason = input.changesReason?.trim();
+      if (reason) warnings.push(`Changes requested: “${reason}”`);
       return {
         ...base,
         tone: "warning",
@@ -321,6 +325,17 @@ export function caseMenuItems(
 export function cardActions(step: NextStep, primary: LinkAction | null, menu: readonly MenuItem[]): NextAction[] {
   const taken = new Set([primary?.href, ...menu.map((m) => m.href)].filter(Boolean));
   return step.actions.filter((a) => a.kind !== "link" || !taken.has(a.href));
+}
+
+/**
+ * Whether the Overview shows the Next step card: only when it adds something beyond the header's stage button (say it
+ * once) — progress (field work), warnings (overdue, required items missing, files on phones, the reason changes were
+ * requested) or a button of its own (Mark complete). With no header button at all the card is the only guidance (an
+ * unowned case for office staff), so it stays; a cancelled case says so in the stepper.
+ */
+export function showNextStepCard(step: NextStep, actions: readonly NextAction[], primary: LinkAction | null, status: CaseStatus): boolean {
+  if (step.progress.length > 0 || step.warnings.length > 0 || actions.length > 0) return true;
+  return primary === null && status !== "cancelled";
 }
 
 // ---------------------------------------------------------------------

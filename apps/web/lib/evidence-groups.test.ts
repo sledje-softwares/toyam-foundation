@@ -3,6 +3,8 @@ import type { EvidenceItem, EvidenceLabel } from "./evidence-item";
 import {
   caseEvidenceGroups,
   fileStem,
+  FLOW_GRID,
+  flowSpan,
   filterEvidence,
   fromOptions,
   lowMatchPercent,
@@ -218,11 +220,11 @@ describe("panelEvidenceGroups", () => {
     expect(groups.map((g) => [g.title, g.items.map((f) => f.id)])).toEqual([
       ["RC extract", [b.id]],
       ["Chassis photo", [a.id]],
-      ["Other matches", [c.id]],
       ["Not labelled", [u.id]],
+      ["Other matches", [c.id]],
       ["Not relevant", [nr.id]],
     ]);
-    expect(groups.find((g) => g.kind === "not_relevant")?.folded).toBe(true);
+    expect(groups.filter((g) => g.folded).map((g) => g.kind)).toEqual(["other_match", "not_relevant"]);
     expect(empty.map((e) => e.id)).toEqual(["none"]);
   });
 
@@ -232,3 +234,32 @@ describe("panelEvidenceGroups", () => {
     expect(empty).toHaveLength(3);
   });
 });
+
+describe("flowSpan", () => {
+  it("spans as many columns as tiles, full row on phones and from a row's worth of tiles", () => {
+    expect(flowSpan(1)).toBe("col-span-full @lg:col-span-1");
+    expect(flowSpan(3)).toBe("col-span-full @lg:col-span-3");
+    // 4 tiles: a 3-column container is too narrow, so the group keeps the full row there.
+    expect(flowSpan(4)).toBe("col-span-full @2xl:col-span-4");
+    expect(flowSpan(6)).toBe("col-span-full @5xl:col-span-6");
+    expect(flowSpan(7)).toBe("col-span-full");
+    expect(flowSpan(16)).toBe("col-span-full");
+    expect(flowSpan(0)).toBe("col-span-full");
+  });
+
+  it("never spans more columns than the container has at that width", () => {
+    // Container breakpoints in FLOW_GRID, narrow to wide, with their column counts.
+    const bps: [string, number][] = [["lg", 3], ["2xl", 4], ["4xl", 5], ["5xl", 6], ["7xl", 7]];
+    for (const [bp, c] of bps) expect(FLOW_GRID).toContain(`@${bp}:grid-cols-${c}`);
+    for (let n = 1; n <= 12; n++) {
+      const spans = new Map([...flowSpan(n).matchAll(/@(\w+):col-span-(\d+)/g)].map((m) => [m[1], Number(m[2])]));
+      let span = Infinity; // col-span-full
+      for (const [bp, c] of bps) {
+        span = spans.get(bp) ?? span;
+        expect(Math.min(span, c)).toBe(Math.min(n, c));
+      }
+    }
+  });
+
+});
+

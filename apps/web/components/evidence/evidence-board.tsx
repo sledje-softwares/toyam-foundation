@@ -7,6 +7,7 @@ import type { EvidenceItem } from "@/lib/evidence-item";
 import {
   caseEvidenceGroups,
   filterEvidence,
+  FLOW_GRID,
   FROM_LABELS,
   fromOptions,
   missingCategories,
@@ -52,7 +53,8 @@ function Segmented<V extends string>({ label, value, options, onChange }: { labe
 
 /**
  * Case Evidence tab: "Do we have the evidence we need, and which file shows what?" The checklist's required categories
- * with no file come first (amber), then one group per category in the template's order, then notes, unlabelled and,
+ * with no file come first (amber), then one group per category in the template's order (in the grid view small groups
+ * sit side by side, each as wide as its tiles), then notes, unlabelled and,
  * folded, not relevant / withdrawn. One filter row (From, Show, grid / list), kept in the URL. Tiles and the viewer
  * carry the relevance / label actions when `canEdit` (the same server actions as the report workspace).
  */
@@ -157,6 +159,15 @@ export function EvidenceBoard({
         <MissingSlots categories={missing} />
         {groups.length === 0 ? (
           <p className="rounded-md border border-dashed border-slate-300 px-3 py-8 text-center text-sm text-text-muted">No files match these filters.</p>
+        ) : view === "grid" ? (
+          // Small groups side by side (FLOW_GRID / flowSpan); the container query follows the board's width.
+          <div className="@container">
+            <div className={FLOW_GRID}>
+              {groups.map((g) => (
+                <EvidenceGroup key={g.key} group={g} layout="grid" flow headingLevel="h2" onOpen={viewer.open} renderActions={tileActions} />
+              ))}
+            </div>
+          </div>
         ) : (
           groups.map((g) => <EvidenceGroup key={g.key} group={g} layout={view} headingLevel="h2" onOpen={viewer.open} renderActions={tileActions} />)
         )}

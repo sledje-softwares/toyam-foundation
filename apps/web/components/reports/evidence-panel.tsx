@@ -16,8 +16,10 @@ type Actions = {
 
 /**
  * 7.2 "Files for this section": the same tiles as the case Evidence tab, three per row, grouped by the section's
- * evidence categories (section order); files placed by a field match only under "Other matches", then unlabelled, and
- * "Not relevant" folded. Section categories with no file show as quiet "none yet" slots. A match % shows only when low.
+ * evidence categories (section order), then unlabelled files, then the section's categories with no file as quiet
+ * "none yet" slots, then folded: "Other matches" (files placed by a field match only; the group says they are weaker,
+ * so no match % per tile) and "Not relevant". A match % shows only when low, and only inside the section's own
+ * categories.
  */
 export function EvidencePanel({
   sectionTitle,
@@ -75,10 +77,17 @@ export function EvidencePanel({
         <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">No files yet</p>
       ) : (
         <>
-          {groups.map((g) => (
-            <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
-          ))}
+          {groups
+            .filter((g) => !g.folded)
+            .map((g) => (
+              <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
+            ))}
           <MissingSlots categories={empty} tone="quiet" size="sm" />
+          {groups
+            .filter((g) => g.folded)
+            .map((g) => (
+              <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
+            ))}
         </>
       )}
       <EvidenceViewer

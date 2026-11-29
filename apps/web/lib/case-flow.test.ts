@@ -7,6 +7,7 @@ import {
   headerAction,
   nextStep,
   regionMatches,
+  showNextStepCard,
   stepCountLabel,
   stepIndex,
   suggestionReason,
@@ -200,6 +201,56 @@ describe("case header actions", () => {
     expect(cardActions(step, primary, items)).toEqual([]);
     const field = nextStep(input({ status: "field_in_progress", tasks: [task()] }));
     expect(cardActions(field, headerAction(field), []).map((a) => a.kind)).toEqual(["complete_task"]);
+  });
+});
+
+describe("next step card on the overview", () => {
+  // What the case page computes: the card's own buttons after the header button and the ⋮ menu took theirs.
+  const card = (over: Partial<NextStepInput> = {}, hasTasks = true) => {
+    const i = input(over);
+    const step = nextStep(i);
+    const primary = headerAction(step);
+    const actions = cardActions(step, primary, caseMenuItems({ ...i, hasTasks }, primary));
+    return { step, actions, show: showNextStepCard(step, actions, primary, i.status) };
+  };
+  const done = [task({ status: "completed" })];
+
+  it("is omitted when it only repeats the header button", () => {
+    expect(card({ status: "office_review", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "pending", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "pending", role: "orchestrator", isOwner: false, tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "approved", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "changes_requested", tasks: done }).show).toBe(false);
+    expect(card({ status: "closed", tasks: done }).show).toBe(false);
+    expect(card({ status: "cancelled" }).show).toBe(false);
+  });
+
+  it("shows field progress and the Mark complete button while field work is open", () => {
+    const c = card({ status: "field_in_progress", tasks: [task({ checklist: { done: 2, total: 5, mandatoryMissing: 0 } })] });
+    expect(c.show).toBe(true);
+    expect(c.step.progress).toHaveLength(1);
+    expect(c.actions.map((a) => a.kind)).toEqual(["complete_task"]);
+    // A viewer who cannot act still sees the progress.
+    expect(card({ status: "field_in_progress", isOwner: false, tasks: [task()] }).show).toBe(true);
+  });
+
+  it("shows warnings: overdue, files on phones, the reason changes were requested", () => {
+    expect(card({ status: "office_review", tasks: done, due: { kind: "overdue", label: "Overdue 2 d" } }).show).toBe(true);
+    expect(card({ status: "office_review", tasks: done, filesOnPhones: 2 }).show).toBe(true);
+    const ch = card({ status: "orchestrator_review", latestDecision: "changes_requested", changesReason: " Add the garage photos. ", tasks: done });
+    expect(ch.show).toBe(true);
+    expect(ch.step.warnings).toEqual(["Changes requested: “Add the garage photos.”"]);
+    expect(card({ status: "orchestrator_review", latestDecision: "changes_requested", changesReason: "  ", tasks: done }).step.warnings).toEqual([]);
+  });
+
+  it("shows an action of its own: Start the report beside Assign field work", () => {
+    const c = card({}, false);
+    expect(c.show).toBe(true);
+    expect(c.actions.map((a) => a.kind === "link" && a.label)).toEqual(["Start the report"]);
+  });
+
+  it("stays when the header has no button: the card is the only guidance", () => {
+    expect(card({ status: "received", hasOwner: false, isOwner: false }, false).show).toBe(true);
   });
 });
 

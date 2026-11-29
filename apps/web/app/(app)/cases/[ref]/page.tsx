@@ -24,7 +24,8 @@ function Label({ children }: { children: React.ReactNode }) {
 
 /**
  * Case Overview (docs/17 "Case page"), top to bottom: the referral brief (why the insurer referred the case and the
- * points to address), Next step, field tasks, the owner line with Reassign (orchestrator / admin only; the owner is in
+ * points to address), Next step (only when it adds to the header's button: progress, warnings or a button of its
+ * own), field tasks, the owner line with Reassign (orchestrator / admin only; the owner is in
  * the header and the History tab keeps the trail), Details.
  */
 export default async function CaseOverviewPage({ params }: { params: Promise<{ ref: string }> }) {
@@ -50,7 +51,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
     canReassign ? supabase.rpc("staff_workload") : Promise.resolve({ data: [], error: null }),
   ]);
 
-  const { step, cardActions } = caseGuidance(c, me, flow, now);
+  const { step, cardActions, showCard } = caseGuidance(c, me, flow, now);
   const details = overviewDetails(intake === "error" ? [] : intake);
   const why = c.suspicion_summary?.trim() || null;
 
@@ -86,7 +87,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
         </section>
       )}
 
-      <NextStepCard step={step} actions={cardActions} />
+      {showCard && <NextStepCard step={step} actions={cardActions} />}
 
       {(flow.error || flow.tasks.length > 0 || flow.outbox.length > 0) && (
         <section aria-labelledby="tasks-h" className="dash-card p-4 sm:p-5">
