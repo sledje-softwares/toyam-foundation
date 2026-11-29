@@ -4,7 +4,7 @@ import { useState } from "react";
 import { fileHref } from "@/lib/evidence-view-core";
 import { formatRelativeDay } from "@/lib/format";
 import { CAPTURE_LABELS, fileTypeTag, isDimmed, primaryLabel, type EvidenceItem } from "@/lib/evidence-item";
-import { lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
+import { isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
 import { useRovingFocus } from "@/components/ui";
 import { CachedImage } from "./cached-image";
 import { Icon, SOURCE_ICONS, TILE_BUTTON } from "./icons";
@@ -299,6 +299,8 @@ function Tiles({
       });
     return [s.lead, ...(open ? s.rest : [])].map((f, i) => ({ f, stack: i === 0 ? s.rest.length : 0, open, toggle }));
   });
+  // A group of set-aside files only (folded group, or the "Not relevant" view) says it once: no chip per tile.
+  const setAside = group.kind === "not_relevant" || group.kind === "withdrawn" || group.items.every(isSetAside);
   // The viewer walks every file of the group (stacked ones too), in the order shown with stacks opened.
   const walk = visibleFiles(stacks, new Set(stacks.map((s) => s.key)));
   return (
@@ -310,7 +312,7 @@ function Tiles({
             layout={layout}
             size={size}
             showLabel={group.showLabels}
-            inSetAsideGroup={group.kind === "not_relevant" || group.kind === "withdrawn"}
+            inSetAsideGroup={setAside}
             stack={stack}
             stackOpen={open}
             onToggleStack={toggle}
