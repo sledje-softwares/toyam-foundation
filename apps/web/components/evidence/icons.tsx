@@ -47,6 +47,10 @@ export function Icon({ name, className = "size-4" }: IconProps & { name: IconNam
 export const ICON_BUTTON =
   "relative z-10 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-text-muted transition-colors duration-[var(--motion-fast)] hover:bg-slate-100 hover:text-text disabled:cursor-not-allowed disabled:opacity-50 sm:size-8";
 
+/** Icon button in a tile's hover bar (pointer devices only, so 32 px; touch opens the viewer instead). */
+export const TILE_BUTTON =
+  "relative z-10 inline-flex size-8 shrink-0 items-center justify-center rounded text-text-muted transition-colors duration-[var(--motion-fast)] hover:bg-slate-100 hover:text-text disabled:cursor-not-allowed disabled:opacity-50";
+
 export const SOURCE_ICONS: Record<string, IconName> = {
   camera: "camera",
   gallery: "gallery",

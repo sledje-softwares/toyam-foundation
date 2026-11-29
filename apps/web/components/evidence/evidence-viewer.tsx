@@ -22,8 +22,8 @@ import {
   type EvidenceItem,
 } from "@/lib/evidence-item";
 import { Badge, buttonClass, ModalDialog } from "@/components/ui";
+import { LOW_CONFIDENCE } from "@/lib/evidence-groups";
 import { CachedImage } from "./cached-image";
-import { ConfidenceMeter } from "./evidence-card";
 import { Icon, SOURCE_ICONS } from "./icons";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
@@ -231,20 +231,31 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
   ];
   return (
     <div className="text-sm">
-      {f.type !== "note" && (
-        <div className="flex flex-wrap gap-2 px-4 pt-4 pb-3">
-          <a href={fileHref("evidence", f.id)} target="_blank" rel="noopener noreferrer" className={buttonClass("primary", "flex-1 sm:flex-none")}>
-            <Icon name="external" />
-            View original<span className="sr-only"> (new tab)</span>
-          </a>
-          <a href={fileHref("evidence", f.id, { download: true })} className={buttonClass("secondary", "flex-1 sm:flex-none")}>
-            <Icon name="download" />
-            Download original
-          </a>
+      {(actions || f.type !== "note") && (
+        <div role="toolbar" aria-label="File actions" className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+          {actions}
+          {f.type !== "note" && (
+            <>
+              <a href={fileHref("evidence", f.id, { download: true })} className={buttonClass("secondary")}>
+                <Icon name="download" />
+                Download
+              </a>
+              <a
+                href={fileHref("evidence", f.id)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex size-11 items-center justify-center rounded-md text-text-muted hover:bg-slate-100 hover:text-text sm:size-9"
+                title="Open original in a new tab"
+                aria-label="Open original in a new tab"
+              >
+                <Icon name="external" />
+              </a>
+            </>
+          )}
         </div>
       )}
       {states.length > 0 && (
-        <div className="flex flex-wrap gap-1 px-4 pb-3">
+        <div className="flex flex-wrap gap-1 px-4 pt-3">
           {states.map((s) => (
             <span key={s.key} title={s.title}>
               <Badge tone={s.tone}>{s.label}</Badge>
@@ -254,7 +265,19 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
         </div>
       )}
 
-      <Section title={`Labels${labels.length ? ` (${labels.length})` : ""}`}>
+      {f.description && (
+        <Section title="AI description">
+          <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>
+        </Section>
+      )}
+
+      {f.comments.length > 0 && (
+        <Section title="Operator comments">
+          <OperatorComments comments={f.comments} />
+        </Section>
+      )}
+
+      <Section title={`Labels${labels.length > 1 ? ` (${labels.length})` : ""}`}>
         {labels.length === 0 ? (
           <p className="text-text-muted">{f.type === "note" ? "Notes are not labelled." : "No label yet."}</p>
         ) : (
@@ -275,20 +298,17 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
                       {l.setAt && origin.kind !== "ai" ? ` · ${formatDmyHm(l.setAt)}` : ""}
                     </span>
                   </span>
-                  {pct !== null && <ConfidenceMeter value={pct / 100} className="shrink-0 pt-1" />}
+                  {pct !== null && pct < LOW_CONFIDENCE * 100 && (
+                    <span className="shrink-0 rounded bg-warning-soft px-1.5 py-0.5 text-xs font-medium text-warning ring-1 ring-inset ring-amber-300" title="Labeller confidence">
+                      Check label · {pct}%
+                    </span>
+                  )}
                 </li>
               );
             })}
           </ul>
         )}
-        {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
       </Section>
-
-      {f.description && (
-        <Section title="AI description">
-          <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>
-        </Section>
-      )}
 
       {paragraphs.length > 0 && (
         <Section title="Transcript" aside={<CopyButton text={f.transcript ?? ""} label="Copy" />}>
@@ -305,12 +325,6 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
       {f.ocr && (
         <Section title="Text read from the file">
           <OcrText ocr={f.ocr} />
-        </Section>
-      )}
-
-      {f.comments.length > 0 && (
-        <Section title="Operator comments">
-          <OperatorComments comments={f.comments} />
         </Section>
       )}
 
@@ -393,6 +407,8 @@ export function EvidenceViewer({
       className="overflow-hidden sm:h-[min(92vh,60rem)] sm:max-h-[92vh]"
       onKeyDown={(e) => {
         const t = e.target as HTMLElement;
+        // Keys from a dialog opened over the viewer (e.g. Change label) must not move the viewer underneath it.
+        if (t.closest("dialog") !== e.currentTarget) return;
         const a = viewerKeyAction({ key: e.key, ctrlKey: e.ctrlKey, metaKey: e.metaKey, altKey: e.altKey, targetTag: t.tagName, editable: t.isContentEditable });
         if (!a) return;
         e.preventDefault();

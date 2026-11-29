@@ -1,23 +1,20 @@
-import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { applyListParams, buildHref, parseListParams, type ListConfig, type SearchParams } from "@/lib/list-params";
-import { caseHref, parseEvidenceSource } from "@/lib/cases";
-import { EmptyState, ErrorState, FilterBar, Pagination } from "@/components/ui";
+import type { SearchParams } from "@/lib/list-params";
+import { canManageCase } from "@/lib/reports";
+import { EmptyState, ErrorState } from "@/components/ui";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, isMissingColumn, type EvidenceItem } from "@/lib/evidence-item";
-import { EvidenceGallery } from "@/components/evidence/evidence-gallery";
+import { orderedCategories, parseFrom, parseShow, parseView, type CategoryRef } from "@/lib/evidence-groups";
+import { EvidenceBoard } from "@/components/evidence/evidence-board";
+import { correctLabels, setRelevance } from "@/app/(app)/reports/[caseRef]/actions";
 import { loadCase, refParam } from "../load";
 
-const LIST: ListConfig = {
-  pageSize: 100,
-  sortable: ["server_received_at"],
-  defaultSort: { key: "server_received_at", dir: "desc" },
-};
+/** Files are grouped in the browser, so the whole case is read at once (as the report workspace does). */
+const MAX_FILES = 1000;
 
 const SELECT =
   "id, case_id, sha256, original_filename, evidence_type, mime_type, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
@@ -28,6 +25,8 @@ function one<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
 }
 
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+
 export default async function CaseEvidencePage({
   params,
   searchParams,
@@ -35,30 +34,47 @@ export default async function CaseEvidencePage({
   params: Promise<{ ref: string }>;
   searchParams: Promise<SearchParams>;
 }) {
-  await requireRole(STAFF_ROLES);
+  const me = await requireRole(STAFF_ROLES);
   const [p, sp] = await Promise.all([params, searchParams]);
   const ref = refParam(p.ref);
   const c = ref ? await loadCase(ref) : null;
   if (!c || c === "error") notFound();
-  const base = caseHref(c.case_ref, "evidence");
-
-  const list = parseListParams(sp, LIST);
-  const source = parseEvidenceSource(sp.source);
-  const flagged = sp.flagged === "1";
-  const grouped = sp.group === "label";
 
   const supabase = await createClient();
-  const run = (cols: typeof SELECT) => {
-    let query = supabase.from("evidence").select(cols, { count: "exact" }).eq("case_id", c.id);
-    if (source === "email") query = query.eq("capture_source", "email_attachment");
-    if (source === "field") query = query.neq("capture_source", "email_attachment");
-    if (flagged) query = query.eq("is_flagged", true);
-    return applyListParams(query, list, LIST);
-  };
+  const run = (cols: typeof SELECT) => supabase.from("evidence").select(cols).eq("case_id", c.id).order("server_received_at", { ascending: false }).limit(MAX_FILES);
 
-  const [firstTry, processing] = await Promise.all([run(SELECT), supabase.from("v_evidence_processing").select("evidence_id, state").eq("case_id", c.id)]);
-  const { data, count, error } = isMissingColumn(firstTry.error, "transcript") ? await run(SELECT_NO_TRANSCRIPT as typeof SELECT) : firstTry;
+  // Template order and the checklist's required categories (staff read templates under RLS): the one extra read
+  // pair this tab makes, next to the files.
+  const [firstTry, processing, sectionCats, checklists] = await Promise.all([
+    run(SELECT),
+    supabase.from("v_evidence_processing").select("evidence_id, state").eq("case_id", c.id).limit(MAX_FILES),
+    c.template_id
+      ? supabase
+          .from("case_template_section_categories")
+          .select("category_id, position, section:case_template_sections!inner(template_id, position), category:evidence_categories(name)")
+          .eq("case_template_sections.template_id", c.template_id)
+      : null,
+    c.template_id
+      ? supabase
+          .from("case_template_checklists")
+          .select("is_default, checklist:checklist_templates(checklist_template_items(category_id, is_mandatory, is_extra, position, category:evidence_categories(name)))")
+          .eq("template_id", c.template_id)
+      : null,
+  ]);
+  const { data, error } = isMissingColumn(firstTry.error, "transcript") ? await run(SELECT_NO_TRANSCRIPT as typeof SELECT) : firstTry;
   const state = new Map((processing.data ?? []).map((r) => [r.evidence_id, r.state]));
+
+  // Checklist: the default one linked to the template (else the first); extra items are optional by definition.
+  const links = checklists?.data ?? [];
+  const link = links.find((l) => l.is_default) ?? links[0] ?? null;
+  const checklistItems = [...(one(link?.checklist)?.checklist_template_items ?? [])].sort((a, b) => a.position - b.position).filter((i) => i.category_id && !i.is_extra);
+  const toRef = (id: string, cat: { name: string } | { name: string }[] | null): CategoryRef => ({ id, name: one(cat)?.name ?? "Category" });
+  const checklistCats = checklistItems.map((i) => toRef(i.category_id!, i.category));
+  const required = orderedCategories(checklistItems.filter((i) => i.is_mandatory).map((i) => toRef(i.category_id!, i.category)));
+  const sectionOrder = [...(sectionCats?.data ?? [])]
+    .sort((a, b) => (one(a.section)?.position ?? 0) - (one(b.section)?.position ?? 0) || a.position - b.position)
+    .map((r) => toRef(r.category_id, r.category));
+  const order = orderedCategories(checklistCats, sectionOrder);
 
   // Thumbnails (384 px copy, else an inline-safe original) and the viewer's image (1600 px copy) load in the browser
   // through the hash-checked file cache: the hashes of every variant come from this RLS read.
@@ -102,56 +118,28 @@ export default async function CaseEvidencePage({
     };
   });
 
-  const newestFirst = list.sort === "server_received_at" && list.dir === "desc";
-  const sortHref = buildHref(base, sp, { sort: "server_received_at", dir: newestFirst ? "asc" : "desc" });
+  // Label choices: the template's categories first, then whatever is already applied.
+  const labelOptions = orderedCategories(
+    order,
+    items.flatMap((f) => f.labels.map((l) => ({ id: l.categoryId, name: l.name }))),
+  );
 
+  if (error) return <ErrorState what="The evidence list" />;
+  if (items.length === 0 && required.length === 0) return <EmptyState title="No files yet" />;
   return (
     <>
-      <Suspense>
-        <FilterBar
-          noSearch
-          total={count ?? 0}
-          filters={[
-            {
-              name: "source",
-              label: "From",
-              options: [
-                { value: "field", label: "Field and office uploads" },
-                { value: "email", label: "Insurer email" },
-              ],
-            },
-            { name: "flagged", label: "Flagged", allLabel: "Flagged: any", options: [{ value: "1", label: "Flagged only" }] },
-            { name: "group", label: "Group", allLabel: "No grouping", options: [{ value: "label", label: "By label" }] },
-          ]}
-        />
-      </Suspense>
-      {items.length > 0 && (
-        <p className="-mt-1 mb-3">
-          <Link
-            href={sortHref}
-            aria-label={`Sorted ${newestFirst ? "newest" : "oldest"} first. Show ${newestFirst ? "oldest" : "newest"} first`}
-            className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-surface px-3 text-[13px] font-medium text-slate-700 hover:border-slate-300"
-          >
-            {newestFirst ? "Newest first" : "Oldest first"}
-            <svg aria-hidden="true" viewBox="0 0 16 16" className="h-3.5 w-3.5 text-slate-400" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-              <path d="M5 3v10M2.5 10.5L5 13l2.5-2.5M11 13V3M8.5 5.5L11 3l2.5 2.5" />
-            </svg>
-          </Link>
-        </p>
-      )}
-      {error ? (
-        <ErrorState what="The evidence list" />
-      ) : items.length === 0 ? (
-        <EmptyState filtered={Boolean(source || flagged)} title="No files yet" />
-      ) : (
-        <>
-          <h2 className="sr-only">Files of case {c.case_ref}</h2>
-          <EvidenceGallery items={items} grouped={grouped} />
-          <div className="mt-4">
-            <Pagination page={list.page} pageSize={list.pageSize} total={count ?? 0} basePath={base} searchParams={sp} />
-          </div>
-        </>
-      )}
+      <h2 className="sr-only">Files of case {c.case_ref}</h2>
+      <EvidenceBoard
+        items={items}
+        order={order}
+        required={required}
+        initial={{ from: parseFrom(first(sp.from)), show: parseShow(first(sp.show)), view: parseView(first(sp.view)) }}
+        caseRef={c.case_ref}
+        canEdit={canManageCase(me.role, c.office_owner_id, me.id)}
+        labelOptions={labelOptions}
+        actions={{ setRelevance, correctLabels }}
+      />
+      {items.length >= MAX_FILES && <p className="mt-4 text-xs text-text-muted">Showing the newest {MAX_FILES} files.</p>}
     </>
   );
 }

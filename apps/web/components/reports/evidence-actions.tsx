@@ -15,6 +15,7 @@ export function RelevanceButton({
   notRelevant,
   action,
   appearance = "icon",
+  iconClassName = ICON_BUTTON,
 }: {
   evidenceId: string;
   caseRef: string;
@@ -22,6 +23,8 @@ export function RelevanceButton({
   action: FormAction;
   /** icon: card toolbar; button: the viewer's actions. */
   appearance?: "icon" | "button";
+  /** Class of the icon button (tiles use TILE_BUTTON). */
+  iconClassName?: string;
 }) {
   const [pending, start] = useTransition();
   const label = notRelevant ? "Mark relevant" : "Mark not relevant";
@@ -57,7 +60,7 @@ export function RelevanceButton({
     );
   }
   return (
-    <button type="button" disabled={pending} className={ICON_BUTTON} aria-label={label} title={label} onClick={onClick}>
+    <button type="button" disabled={pending} className={iconClassName} aria-label={label} title={label} onClick={onClick}>
       <Icon name={notRelevant ? "eye" : "eyeOff"} className={pending ? "size-4 animate-pulse" : "size-4"} />
     </button>
   );
@@ -113,31 +116,39 @@ function LabelForm({
   );
 }
 
-/** Card toolbar: opens the label form in a dialog (a bottom sheet on phones). */
-export function LabelEditButton(props: { evidenceId: string; caseRef: string; current: string[]; options: { id: string; name: string }[]; action: FormAction; fileName: string }) {
+/** Tile toolbar or viewer bar: opens the label form in a dialog (a bottom sheet on phones). */
+export function LabelEditButton({
+  appearance = "icon",
+  iconClassName = ICON_BUTTON,
+  fileName,
+  ...props
+}: {
+  evidenceId: string;
+  caseRef: string;
+  current: string[];
+  options: { id: string; name: string }[];
+  action: FormAction;
+  fileName: string;
+  /** icon: tile toolbar; button: the viewer's action bar. */
+  appearance?: "icon" | "button";
+  iconClassName?: string;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={ICON_BUTTON} aria-label="Change label" title="Change label" aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        <Icon name="tag" />
-      </button>
-      <ModalDialog open={open} onClose={() => setOpen(false)} title="Change label" description={props.fileName} size="sm">
+      {appearance === "button" ? (
+        <Button variant="secondary" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Icon name="tag" />
+          Change label
+        </Button>
+      ) : (
+        <button type="button" className={iconClassName} aria-label="Change label" title="Change label" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Icon name="tag" />
+        </button>
+      )}
+      <ModalDialog open={open} onClose={() => setOpen(false)} title="Change label" description={fileName} size="sm">
         {open && <LabelForm {...props} onDone={() => setOpen(false)} />}
       </ModalDialog>
     </>
-  );
-}
-
-/** Viewer: the label form behind a disclosure. */
-export function LabelEditor(props: { evidenceId: string; caseRef: string; current: string[]; options: { id: string; name: string }[]; action: FormAction }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)} className="details-animated w-full text-sm">
-      <summary className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded px-1 font-medium text-primary hover:underline sm:min-h-8">
-        <Icon name="tag" />
-        Change label
-      </summary>
-      <div className="mt-2">{open && <LabelForm {...props} onDone={() => setOpen(false)} />}</div>
-    </details>
   );
 }
