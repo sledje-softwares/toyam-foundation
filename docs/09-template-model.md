@@ -71,6 +71,8 @@ sections:
         options: []               # for choice / multi_choice
         extract: {labels: [Name], within: Driver Details}   # intake parser hints
         help: optional help text
+        assist: draft             # D61, long_text only: draft | format | none (default format for long_text, none otherwise)
+        check: {kind: date, group: loss_date}   # D63: cross-verification kind and comparison group
 ```
 
 `extract` keys used by the intake parser (M3 3.5): `labels` (one or more label texts from the email table, joined in order), `within` (the block heading under which the label appears), `regex` (optional pattern with one capture group).
@@ -89,6 +91,19 @@ YAML  ──(loader script, M2 2.5)──►  JSON  ──►  public.load_evide
 - `report_layout` (D51): the loader reads the named file from `config/templates/layouts/`, embeds its asset images, validates it against this template's fields and sections, and sends it inside the JSON; `load_case_template()` stores it in `case_templates.report_layout`. The layout is part of the hashed config, so a layout change is a new version. Format: `docs/13-report-layouts.md`.
 
 - `category_map` (gap 26): the loader reads the named file from `config/templates/maps/`, validates it against this template's fields and `_categories.yaml`, and sends only the scores as `category_fields` (`{<category code>: {<field key>: score}}`); `load_case_template()` checks every code and key again (an unknown one fails the load: `category_fields.dl_document: unknown field dl_nmber`) and stores the pairs in `case_template_category_fields`. The scores are part of the hashed config, so a score change is a new version; the review metadata (`generated_by`, `reviewed`, `unmapped_fields`) is not sent, so marking a map reviewed does not.
+
+## Field attributes: `assist` and `check` (D61, D63)
+
+Both are optional, written on a field in the YAML and sent inside the field's JSON (so a change is a new template version; cases keep theirs). Design: `docs/17-phase2-intelligence.md`.
+
+| Attribute | Values | Default | Loader rules |
+|---|---|---|---|
+| `assist` | `draft` · `format` · `none` | `format` for `long_text`, `none` otherwise (the loader writes the default into the JSON) | `draft` / `format` only on `long_text`. **`draft` is refused** on the keys `final_conclusion`, `conclusion`, `investigation_status`, `repudiate_ground` and on any field in a section with key `conclusion` (rule 5: investigative conclusions stay with people). Fields filled from the email (`investigation_points`, `delay_reason`, `cause_of_loss_intimated`) and addresses stay `format`. |
+| `check` | `{kind, group?}` | none | `kind`: `date`, `datetime`, `amount`, `reg_no`, `chassis_no`, `engine_no`, `policy_no`, `claim_no`, `name`. `date` / `datetime` only on date, datetime or text fields. `group` (snake_case) joins fields that must agree; a field without a group is compared only with the intake extraction and OCR values for its own key. No other keys. |
+
+Shipped annotations: `draft` on the factual narrative fields (ICL 13, IGI OD 12, IGI theft 23); every other long_text field (73 in all) is `format`. `check` groups: `loss_date` (ICL `date_of_loss`; IGI `loss_datetime` + the three `loss_dt_*`), `intimation_date`, `vehicle_reg` (`vehicle_no`, `reg_number`), `chassis_no`, `engine_no`, `policy_no`, `claim_no`, `insured_name`, `driver_name`, `registration_date`. No template has amount fields yet.
+
+**Derived text shape.** For every long_text field the loader also writes `text_shape` and `text_markup` into the JSON, read from the template's report layout (not written in the YAML): `ordered_list` (`list` block, `ordered: true`), `bullet_list` (`list`, unordered), `lines` (`repeat` with `split: auto`), `sections` (`repeat` with `split: sections`), `merged_cell` (`{{field.x}}` in a `rowspan` cell), else `paragraphs`; when a field is used in several places the most specific shape wins. `text_markup` is true where the layout cell / paragraph has `markup: true`. Format and Draft use them so that the writers print the text correctly (docs/13 "Splitting"). Backward compatible: the database ignores keys it does not know, and an older version simply has none of the four keys (readers treat missing `assist` as the default, missing `text_shape` as `paragraphs`). Storing them needs columns on `case_template_fields` (`assist_mode`, `check_kind`, `check_group`, `text_shape`, `text_markup`) and `load_case_template()` to read the four JSON keys.
 
 ## Category → field map
 

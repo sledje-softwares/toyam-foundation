@@ -6,6 +6,22 @@ import type { IntakeConfig, IntakeTemplate } from '../../../supabase/functions/_
 import { imageSize, sniffImage, toBase64 } from '../../../supabase/functions/_shared/report/image.ts';
 import { templateInfo, validateLayout } from '../../../supabase/functions/_shared/report/validate.ts';
 
+export type AssistMode = 'draft' | 'format' | 'none';
+export type TextShape = 'paragraphs' | 'ordered_list' | 'bullet_list' | 'lines' | 'sections' | 'merged_cell';
+export interface FieldCheck { kind: string; group?: string }
+
+export interface TemplateFieldYaml {
+  key: string; label: string; type?: string; source?: string; required?: boolean; extract?: Record<string, unknown>;
+  /** D61: text assistant mode; default `format` for long_text, `none` otherwise (set by the loader). */
+  assist?: AssistMode;
+  /** D63: cross-verification kind and comparison group. */
+  check?: FieldCheck;
+  /** Derived by the loader from the report layout (long_text only). */
+  text_shape?: TextShape;
+  text_markup?: boolean;
+  [k: string]: unknown;
+}
+
 export interface TemplateYaml {
   insurer_code: string;
   claim_type: string;
@@ -16,7 +32,7 @@ export interface TemplateYaml {
     key: string;
     title: string;
     categories?: string[];
-    fields?: Array<{ key: string; label: string; type?: string; source?: string; required?: boolean; extract?: Record<string, unknown> }>;
+    fields?: TemplateFieldYaml[];
   }>;
   [k: string]: unknown;
 }
@@ -45,6 +61,7 @@ export function validateTemplate(t: TemplateYaml, categoryCodes: Set<string>): s
       keys.add(f.key);
       const re = (f.extract as { regex?: string } | undefined)?.regex;
       if (re) try { new RegExp(re, 'i'); } catch { errors.push(`bad regex in ${f.key}`); }
+      errors.push(...validateFieldAttributes(f, s.key));
     }
   }
   const p = (t.intake_rules as { subject_pattern?: string } | undefined)?.subject_pattern;
@@ -284,11 +301,112 @@ export function resolveCategoryMap(
   };
 }
 
-/** Both resolvers in the order the loaders use (layout, then map). */
+/** Resolvers in the order the loaders use: layout, map, then field attributes. */
 export function resolveTemplate(
   t: TemplateYaml, templateFile: string, categoryCodes: Iterable<string>,
 ): { config: TemplateYaml; errors: string[] } {
   const a = resolveTemplateLayout(t, templateFile);
   const b = resolveCategoryMap(a.config, templateFile, categoryCodes);
-  return { config: b.config, errors: [...a.errors, ...b.errors] };
+  return { config: resolveFieldAttributes(b.config), errors: [...a.errors, ...b.errors] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Field attributes (D61 assist, D63 check; docs/17 "Template attributes", docs/09). `assist` and `check` are written
+// in the YAML; the loader validates them, fills the `assist` default and derives `text_shape` / `text_markup` of every
+// long_text field from the report layout. All four travel in the field's JSON (a change is a new template version).
+
+export const ASSIST_MODES: readonly AssistMode[] = ['draft', 'format', 'none'];
+/** Fields that state an investigative conclusion: never `assist: draft` (rule 5, D61). */
+export const NO_DRAFT_KEYS: readonly string[] = ['final_conclusion', 'conclusion', 'investigation_status', 'repudiate_ground'];
+/** A section with this key never has draftable fields. */
+export const NO_DRAFT_SECTION = 'conclusion';
+export const CHECK_KINDS: readonly string[] = [
+  'date', 'datetime', 'amount', 'reg_no', 'chassis_no', 'engine_no', 'policy_no', 'claim_no', 'name',
+];
+const DATE_KINDS = ['date', 'datetime'];
+const DATE_COMPATIBLE_TYPES = ['date', 'datetime', 'text'];
+
+/** Static checks of one field's `assist` / `check`; pure. */
+export function validateFieldAttributes(f: TemplateFieldYaml, sectionKey: string): string[] {
+  const errors: string[] = [];
+  const type = f.type ?? 'text';
+  if (f.assist !== undefined) {
+    if (!ASSIST_MODES.includes(f.assist)) errors.push(`${f.key}: assist must be one of ${ASSIST_MODES.join(', ')}`);
+    else if (f.assist !== 'none' && type !== 'long_text') errors.push(`${f.key}: assist ${f.assist} is only for long_text fields`);
+    if (f.assist === 'draft' && (NO_DRAFT_KEYS.includes(f.key) || sectionKey === NO_DRAFT_SECTION)) {
+      errors.push(`${f.key}: assist draft is not allowed on a conclusion field (rule 5)`);
+    }
+  }
+  if (f.check !== undefined) {
+    const c = f.check as Partial<FieldCheck> | null;
+    if (!c || typeof c !== 'object' || Array.isArray(c)) errors.push(`${f.key}: check must be {kind, group?}`);
+    else {
+      if (typeof c.kind !== 'string' || !CHECK_KINDS.includes(c.kind)) errors.push(`${f.key}: check.kind must be one of ${CHECK_KINDS.join(', ')}`);
+      else if (DATE_KINDS.includes(c.kind) && !DATE_COMPATIBLE_TYPES.includes(type)) errors.push(`${f.key}: check.kind ${c.kind} needs a date, datetime or text field`);
+      if (c.group !== undefined && (typeof c.group !== 'string' || !/^[a-z][a-z0-9_]*$/.test(c.group))) errors.push(`${f.key}: check.group must be snake_case`);
+      const extra = Object.keys(c).filter((k) => k !== 'kind' && k !== 'group');
+      if (extra.length) errors.push(`${f.key}: unknown check key ${extra.join(', ')}`);
+    }
+  }
+  return errors;
+}
+
+const SHAPE_RANK: Record<TextShape, number> = { paragraphs: 0, merged_cell: 1, lines: 2, sections: 2, bullet_list: 3, ordered_list: 3 };
+const FIELD_REF = /\{\{\s*field\.([A-Za-z0-9_]+)\s*\}\}/g;
+
+/** Text shape and markup flag per field key, read from a resolved report layout (docs/17 table). */
+export function layoutTextShapes(layout: unknown): { shapes: Map<string, TextShape>; markup: Set<string> } {
+  const shapes = new Map<string, TextShape>();
+  const markup = new Set<string>();
+  const setShape = (key: unknown, shape: TextShape) => {
+    if (typeof key !== 'string') return;
+    const cur = shapes.get(key);
+    if (!cur || SHAPE_RANK[shape] > SHAPE_RANK[cur]) shapes.set(key, shape);
+  };
+  const refs = (text: unknown): string[] =>
+    typeof text === 'string' ? [...text.matchAll(FIELD_REF)].map((m) => m[1]) : [];
+  const walk = (node: unknown): void => {
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (!node || typeof node !== 'object') return;
+    const o = node as Record<string, unknown>;
+    if (o.type === 'list' && typeof o.field === 'string') {
+      setShape(o.field, o.ordered === true ? 'ordered_list' : 'bullet_list');
+      if (o.markup === true) markup.add(o.field);
+    }
+    const rep = o.repeat as Record<string, unknown> | undefined;
+    if (rep && typeof rep === 'object' && typeof rep.field === 'string') {
+      if (rep.split === 'sections') setShape(rep.field, 'sections');
+      else if (rep.split === 'auto') setShape(rep.field, 'lines');
+    }
+    const cellRefs = refs(o.text);
+    for (const k of cellRefs) {
+      if (typeof o.rowspan === 'number' && o.rowspan > 1) setShape(k, 'merged_cell');
+      if (o.markup === true) markup.add(k);
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(layout);
+  return { shapes, markup };
+}
+
+/** Fills `assist` and the layout-derived `text_shape` / `text_markup`; returns a new config (input untouched). */
+export function resolveFieldAttributes(t: TemplateYaml): TemplateYaml {
+  const { shapes, markup } = layoutTextShapes(t.report_layout);
+  return {
+    ...t,
+    sections: (t.sections ?? []).map((s) => ({
+      ...s,
+      ...(s.fields ? {
+        fields: s.fields.map((f) => {
+          const long = (f.type ?? 'text') === 'long_text';
+          const out: TemplateFieldYaml = { ...f, assist: f.assist ?? (long ? 'format' : 'none') };
+          if (long) {
+            out.text_shape = shapes.get(f.key) ?? 'paragraphs';
+            out.text_markup = markup.has(f.key);
+          }
+          return out;
+        }),
+      } : {}),
+    })),
+  };
 }

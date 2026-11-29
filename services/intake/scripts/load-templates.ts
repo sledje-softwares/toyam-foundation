@@ -8,6 +8,10 @@
 // A template's report layout (`report_layout: layouts/<x>.yaml`, docs/13-report-layouts.md) is validated, its
 // asset files are embedded, and it is loaded as part of the template JSON: load_case_template() stores it in
 // case_templates.report_layout (migration 20261117400000) and a layout change is a new template version.
+// Field attributes `assist` (D61) and `check` (D63) are validated, the `assist` default is filled and each long_text
+// field's `text_shape` / `text_markup` is derived from the layout (docs/09, docs/17); all travel in the field JSON.
+// Field attributes `assist` (D61) and `check` (D63) are validated, the `assist` default is filled and each long_text
+// field's `text_shape` / `text_markup` is derived from the layout (docs/09, docs/17); all travel in the field JSON.
 // A template's category → field map (`category_map: maps/<x>.yaml`, docs/09) is validated and sent as `category_fields`;
 // load_case_template() stores it in case_template_category_fields (migration 20261119500000); a score change is a new
 // version.
@@ -34,7 +38,9 @@ for (const file of targets) {
   const errors = [...validateTemplate(config, codes), ...layoutErrors];
   const fields = config.sections.flatMap((s) => s.fields ?? []);
   const intake = fields.filter((f) => f.source === 'intake').length;
-  const layout = (config.report_layout ? ', report layout' : ', no report layout')
+  const assist = (m: string) => fields.filter((f) => f.assist === m).length;
+  const attrs = `, assist ${assist('draft')} draft / ${assist('format')} format, ${fields.filter((f) => f.check).length} checks`;
+  const layout = attrs + (config.report_layout ? ', report layout' : ', no report layout')
     + (config.category_fields ? `, category map (${Object.values(config.category_fields as Record<string, object>).reduce((n, m) => n + Object.keys(m).length, 0)} pairs)` : ', no category map');
   console.log(`${basename(file)}: ${config.insurer_code}/${config.claim_type}/${config.variant ?? 'general'} — ${config.sections.length} sections, ${fields.length} fields (${intake} intake)${layout}`);
   for (const e of errors) console.log(`  ✖ ${e}`);
