@@ -162,6 +162,8 @@ unmapped_fields:                # reviewed: fields no file is evidence for (visi
 
 ## Adding an insurer
 
+Full runbook, starter template, authoring prompt and the catalogue of insurers and case types: **`docs/18-new-case-type/`**. In short:
+
 1. Collect 20–30 emails (incl. follow-ups) and 2–3 completed reports (M0).
 2. Add missing categories to `_categories.yaml` (with file-name / text patterns seen in the samples).
 3. Copy the closest template, adjust `intake_rules` against real subjects, then sections and fields against the report layout.

@@ -1,0 +1,93 @@
+# Starter template. Copy to config/templates/<insurer>-<claim>-<variant>.yaml and replace every <…>.
+# Runbook: docs/18-new-case-type/README.md. Key reference: docs/09-template-model.md.
+# This file sits outside config/templates on purpose so the loader never loads it.
+#
+# Source: <which sample mails / reports this was written from; no personal data>
+
+insurer_code: <CODE>                 # = Admin → Insurers "Short code"
+claim_type: <motor>                  # enum: health | motor | death | personal_accident | property | other
+variant: <od>                        # lower-case key: od, theft, cashless, reimbursement, death, ...
+name: <Insurer> — <Claim type> <variant> investigation
+requires_approval: true
+output_formats: [pdf, docx]
+default_output_format: pdf
+report_layout: layouts/<insurer>-<claim>-<variant>.yaml
+category_map: maps/<insurer>-<claim>-<variant>.yaml
+
+intake_rules:
+  sender_domains: [<insurer-domain.com>]
+  # Sibling templates of the same insurer share this pattern; the variant group picks the template.
+  # e.g. "<VARIANT> || <claim no> || <insured>"
+  subject_pattern: '^(?:(?:re|fw|fwd):\s*)*(<OD|THEFT>)\s*\|\|\s*(\d{6,})\s*\|\|\s*([^|]+?)\s*$'
+  subject_groups: {variant: 1, insurer_claim_no: 2, insured_name: 3}
+  table_parser: label_value_two_column
+  investigation_points: {starts_after: '<text before the numbered points>', until: '<heading after them>'}
+  attachments_as_evidence: true
+
+report_email:
+  reply_on_thread: true
+  cc_from_original: true
+  subject: 'Re: {{original_subject}}'
+  attachment_name: '{{insurer_claim_no}}_{{insured_name}}_IR'
+
+checklists:
+  - {name: <Exact checklist name from Admin → Checklists>, default: true}
+
+judgement:                           # the insurer's own outcome wording, from the sample reports
+  outcomes:
+    - key: recommended
+      label: Claim recommended
+      sets: {investigation_status: <Recommended>, repudiate_ground: null}
+    - key: repudiate
+      label: Repudiation recommended
+      sets: {investigation_status: <Repudiate>}
+    - key: discretion
+      label: Left to insurer discretion
+      sets: {investigation_status: <Insurer discretion>, repudiate_ground: null}
+
+draft_prompt: |
+  <Insurer> <claim type> <variant> investigation report for <department>. The report must establish <the question the
+  investigation answers>.
+  Establish: <the points this insurer wants checked, in order, from its instructions and the sample reports>.
+  <Section notes, only for sections with a special shape: "Observations: a numbered list (1. 2. 3.), one finding each,
+  covering every trigger point in order." "Written statements: one block per person, name and relation first.">
+  Conclusion: a short paragraph that states the recorded outcome and the reasons. <Fields fixed by the outcome> are
+  fixed by the recorded outcome; do not rephrase them.
+  Tone: formal English, factual, third person, past tense for what was done and found. Write dates as dd/mm/yyyy.
+  Judgement: the office has recorded an outcome and notes. They are the human decision. The conclusion text must
+  follow them and never contradict or soften them; where the notes give reasons, restate them in plain words.
+  Evidence: state only what the supplied evidence, field values and statements support, and cite it through the refs
+  given. Do not invent facts, names, amounts, dates or places. When something needed is not available, write
+  "Not available" (or leave the field empty) rather than guess.
+  Personal data: never copy Aadhaar, driving licence, PAN or other ID numbers into prose; refer to the document by name.
+  Do not draft fields excluded from the draft; use them only as read-only context.
+
+sections:
+  # Order = the sample report's order. Field keys are unique across the template. Reuse the standard keys.
+  - key: claim
+    title: Claim details
+    fields:
+      - {key: insurer_claim_no, label: Claim no., source: intake, required: true, extract: {labels: [<Claim Number>]}, check: {kind: claim_no, group: claim_no}, draft: false}
+      - {key: policy_no, label: Policy number, source: intake, required: true, extract: {labels: [<Policy Number>]}, check: {kind: policy_no, group: policy_no}, draft: false}
+      - {key: insured_name, label: Insured name, source: intake, required: true, extract: {labels: [<Insured Name>]}, check: {kind: name, group: insured_name}}
+      - {key: date_of_loss, label: Date of loss, type: date, source: intake, extract: {labels: [<Date Of Loss>]}, check: {kind: date, group: loss_date}}
+      - {key: investigation_points, label: Points to address, type: long_text, source: intake, draft: false, help: 'Numbered points, one per line'}
+
+  - key: <evidence_section>
+    title: <Title as in the report>
+    categories: [<category_code>]      # photos of these categories appear beside this section
+    fields:
+      - {key: <field_key>, label: <Label as in the report>}
+      - {key: <choice_key>, label: <Label>, type: choice, options: ['Yes', 'No']}
+
+  - key: findings
+    title: Observations / findings
+    fields:
+      - {key: findings, label: Observations and findings (numbered), type: long_text, required: true, help: 'Start each finding with 1. 2. 3.'}
+
+  - key: conclusion
+    title: Conclusion
+    fields:
+      - {key: conclusion, label: Conclusion, type: long_text, required: true}
+      - {key: investigation_status, label: Investigation status, type: choice, required: true, options: [<Recommended>, <Repudiate>, <Insurer discretion>]}
+      - {key: repudiate_ground, label: Repudiate ground}

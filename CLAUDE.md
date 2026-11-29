@@ -19,6 +19,7 @@ A single freelance developer working with Claude. Plan work in small, independen
 - Decisions and open questions: `docs/07-decisions-and-open-questions.md`
 - M2 admin design: `docs/08-m2-admin-design.md`
 - Templates and categories: `docs/09-template-model.md`, `config/templates/`
+- Adding an insurer or case type (runbook, starter template, authoring prompt, `draft_prompt` guide, catalogue of insurers × case types): `docs/18-new-case-type/`. Update `catalogue.md` with every new template
 - Processing pipeline contract: `docs/10-processing-pipeline.md`
 - Field app: `docs/11-field-app.md`
 - Schema: all files in `supabase/migrations/` (latest `20261129000000_sec_db_fixes.sql`)
