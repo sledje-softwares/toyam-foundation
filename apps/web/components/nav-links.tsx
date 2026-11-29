@@ -31,6 +31,12 @@ const ICONS: Record<NavIcon, React.ReactNode> = {
       <path d="M13.5 3.5v4h4M8.5 12.5h7M8.5 16h5" />
     </>
   ),
+  approvals: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="M8.5 12.2l2.5 2.5 4.5-5" />
+    </>
+  ),
   submissions: (
     <>
       <path d="M20.5 3.5l-8 17-3-7-7-3z" />
@@ -82,8 +88,9 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Pa
   const link = (i: NavItem) => {
     // "/intake" must not stay highlighted on its child "/intake/failed", which has its own item.
     const active =
-      pathname === i.href ||
-      (pathname.startsWith(i.href + "/") && !items.some((o) => o.href !== i.href && o.href.startsWith(i.href + "/") && (pathname === o.href || pathname.startsWith(o.href + "/"))));
+      !i.href.includes("?") &&
+      (pathname === i.href ||
+      (pathname.startsWith(i.href + "/") && !items.some((o) => o.href !== i.href && o.href.startsWith(i.href + "/") && (pathname === o.href || pathname.startsWith(o.href + "/")))));
     const count = i.badge ? badges[i.badge] : undefined;
     return (
       <li key={i.href}>
@@ -106,10 +113,12 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Pa
           >
             {ICONS[i.icon]}
           </svg>
-          <span className="flex-1">{i.label}</span>
+          <span className="min-w-0 flex-1 truncate">{i.label}</span>
           {count !== undefined && count > 0 && (
             <span
-              className={`min-w-5 rounded-full px-1.5 text-center text-xs font-semibold leading-5 text-white ${i.badgeTone === "danger" ? "bg-danger" : "bg-primary"}`}
+              className={`ml-auto min-w-5 shrink-0 rounded-full px-1.5 text-center text-xs font-semibold tabular-nums leading-5 ${
+                i.badgeTone === "danger" ? "bg-danger text-white" : active ? "bg-primary text-white" : "bg-slate-200 text-slate-700"
+              }`}
             >
               {count > 99 ? "99+" : count}
               <span className="sr-only"> waiting</span>
@@ -119,14 +128,16 @@ export function NavLinks({ items, badges = {} }: { items: NavItem[]; badges?: Pa
       </li>
     );
   };
+  const labelled = NAV_SECTIONS.filter((s) => items.some((i) => i.group === s)).length > 1;
   return (
-    <nav aria-label="Main" className="space-y-5">
+    <nav aria-label="Main" className="space-y-4">
       {NAV_SECTIONS.map((section) => {
         const list = items.filter((i) => i.group === section);
         if (list.length === 0) return null;
         return (
           <div key={section}>
-            <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-400">{section}</p>
+            {/* Group labels only when there is more than one group (Admin adds the second). */}
+            {labelled && <p className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{section}</p>}
             <ul className="space-y-0.5">{list.map(link)}</ul>
           </div>
         );

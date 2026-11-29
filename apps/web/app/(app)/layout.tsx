@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { getCurrentProfile, redirectToLogin, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { navItemsFor, type NavBadge } from "@/lib/nav";
+import { navCounts, NAV_COUNTS_SELECT, type NavCountCase } from "@/lib/nav-counts";
+import { CLOSED_STATUS_LIST, ROW_CAP } from "@/lib/dashboard";
 import { Toaster } from "@/components/ui/toaster";
 import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
@@ -20,14 +22,19 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Counts for nav badges, only for items this role sees. { intake: n } shows next to "Intake".
   const badges: Partial<Record<NavBadge, number>> = {};
   const supabase = await createClient();
-  const [intake, failedMail] = await Promise.all([
+  const canApprove = profile.role === "orchestrator" || profile.role === "admin";
+  const [intake, failedMail, work] = await Promise.all([
     items.some((i) => i.badge === "intake")
       ? supabase.from("intake_extractions").select("id", { count: "exact", head: true }).eq("status", "pending_review")
       : null,
     items.some((i) => i.badge === "failedMail")
       ? supabase.from("emails").select("id", { count: "exact", head: true }).in("status", ["failed", "retry_requested"])
       : null,
+    // One read for the "waiting for me" counts: open cases (RLS-scoped) with tasks and approvals embedded.
+    supabase.from("cases").select(NAV_COUNTS_SELECT).not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
   ]);
+  // A failed read leaves the counts out; the menu never blocks the page.
+  Object.assign(badges, navCounts({ me: profile.id, canApprove, cases: (work.data ?? []) as unknown as NavCountCase[] }));
   if (intake?.count) badges.intake = intake.count;
   if (failedMail?.count) badges.failedMail = failedMail.count;
 
