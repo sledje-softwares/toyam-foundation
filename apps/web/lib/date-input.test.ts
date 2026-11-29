@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarKeyTarget,
+  displayFieldValue,
   isoLocalToDmyHm,
   isoToDmy,
   maskDateText,
@@ -85,6 +86,17 @@ describe("display", () => {
     expect(isoToDmy("nope")).toBe("");
     expect(isoToDmy("nope", true)).toBe("nope");
     expect(isoLocalToDmyHm("2026-11-05T08:07")).toBe("05/11/2026 08:07");
+  });
+
+  it("shows stored template values as dd/mm/yyyy (hh:mm)", () => {
+    expect(displayFieldValue("datetime", "2026-11-19 21:30")).toBe("19/11/2026 21:30");
+    expect(displayFieldValue("datetime", "2026-11-19T21:30:00")).toBe("19/11/2026 21:30");
+    expect(displayFieldValue("datetime", "2026-11-19")).toBe("19/11/2026");
+    expect(displayFieldValue("date", "2026-11-19")).toBe("19/11/2026");
+    expect(displayFieldValue("date", "2026-11-19 08:05")).toBe("19/11/2026 08:05");
+    expect(displayFieldValue("date", "19 Nov, evening")).toBe("19 Nov, evening");
+    expect(displayFieldValue("text", "2026-11-19")).toBe("2026-11-19");
+    expect(displayFieldValue("date", null)).toBeNull();
   });
 });
 

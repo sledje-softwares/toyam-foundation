@@ -68,12 +68,19 @@ export function wireToText(kind: DateKind, wire: string | null | undefined): str
   return kind === "date" ? isoToDmy(wire, true) : isoLocalToDmyHm(wire, true);
 }
 
-/** Read-only display of a stored template field value: dates as dd/mm/yyyy, datetimes as dd/mm/yyyy hh:mm. */
+/**
+ * Read-only display of a stored template field value: dates as dd/mm/yyyy, datetimes as dd/mm/yyyy hh:mm. Stored
+ * datetimes may use a space instead of the "T" ("2026-11-19 21:30", intake parser and seed data); a date field holding
+ * a datetime keeps its time and a datetime field holding a bare date shows the date. Anything else is shown as stored.
+ */
 export function displayFieldValue(type: string | null | undefined, value: string | null | undefined): string | null {
   if (value == null) return null;
-  if (type === "date") return isoToDmy(value, true);
-  if (type === "datetime") return isoLocalToDmyHm(value, true);
-  return value;
+  if (type !== "date" && type !== "datetime") return value;
+  const v = value.trim();
+  const dt = parseIsoLocalDateTime(v.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, "$1T"));
+  if (dt) return toDmyHm(dt);
+  const d = parseIsoDate(v);
+  return d ? toDmy(d) : value;
 }
 
 // ---------------------------------------------------------------------------
