@@ -57,3 +57,18 @@ export function statusLine(s: StatusLineInput): StatusLineView {
   }
   return { ...base, kind: 'sent', tone: 'done', icon: 'check', text: 'Everything sent' };
 }
+
+/** Nothing on the phone, but no signal: said once, quietly (D43 offline bar). */
+export const NO_SIGNAL_LINE: StatusLineView = {
+  kind: 'offline', tone: 'needs', icon: 'wifi-off', text: 'No signal · showing what is saved on this phone', waiting: 0, failed: 0, allSent: true,
+};
+
+/**
+ * The sync card a screen shows, or null when there is nothing for the operator to do: everything sent and online is
+ * said quietly elsewhere (the case list's summary line "1 case · everything sent"), never as a card. Waiting, failed
+ * and offline states return their card (they need the operator).
+ */
+export function syncCard(v: StatusLineView, online: boolean): StatusLineView | null {
+  if (!v.allSent) return v;
+  return online ? null : NO_SIGNAL_LINE;
+}

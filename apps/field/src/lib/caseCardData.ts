@@ -3,7 +3,7 @@
 import { supabase } from './supabase';
 import type { CardExtras } from '../ui-logic/caseList';
 
-/** `openTaskIds`: only checklist items of tasks still open count toward the card's progress. */
+/** `openTaskIds`: only checklist items of tasks still open are kept; the card then counts its own task's (caseList itemsForTask). */
 export async function fetchCardExtras(openTaskIds: ReadonlySet<string> | null): Promise<Record<string, CardExtras> | null> {
   const [cases, items] = await Promise.all([
     supabase.from('cases').select('id, insurer_claim_no'),
@@ -17,7 +17,7 @@ export async function fetchCardExtras(openTaskIds: ReadonlySet<string> | null): 
       if (openTaskIds && !openTaskIds.has(String(r.task_id))) continue;
       const e = out[String(r.case_id)];
       if (!e) continue;
-      e.items.push({ done: r.status !== 'pending' || Number(r.evidence_count ?? 0) > 0, required: r.is_mandatory === true });
+      e.items.push({ done: r.status !== 'pending' || Number(r.evidence_count ?? 0) > 0, required: r.is_mandatory === true, task_id: String(r.task_id) });
     }
   }
   return out;

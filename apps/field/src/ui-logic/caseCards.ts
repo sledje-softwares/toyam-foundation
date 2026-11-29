@@ -4,18 +4,22 @@ import type { CaseRow } from '../lib/cases';
 import { formatDmy } from './dates';
 
 /** The open task of a case as the card shows it (tasks are readable by the assignee under RLS). */
-export interface TaskInfo { task_id?: string; case_id: string; title: string; due_at: string | null; status: string }
+export interface TaskInfo {
+  task_id?: string; case_id: string; title: string; due_at: string | null; status: string;
+  /** absent in lists cached before it was read */
+  created_at?: string;
+}
 
-/** The most urgent open task per case: earliest due date first, tasks without a due date last. */
+/**
+ * The current task per case: the latest open task the operator holds (same rule as the case screen, caseScreen
+ * currentTask). The card's title, due chip and checklist progress all follow this one task.
+ */
 export function taskByCase(tasks: readonly TaskInfo[]): Record<string, TaskInfo> {
   const out: Record<string, TaskInfo> = {};
   for (const t of tasks) {
     if (t.status !== 'pending' && t.status !== 'in_progress') continue;
     const cur = out[t.case_id];
-    if (!cur) { out[t.case_id] = t; continue; }
-    const a = t.due_at ? new Date(t.due_at).getTime() : Infinity;
-    const b = cur.due_at ? new Date(cur.due_at).getTime() : Infinity;
-    if (a < b) out[t.case_id] = t;
+    if (!cur || (t.created_at ?? '') > (cur.created_at ?? '')) out[t.case_id] = t;
   }
   return out;
 }

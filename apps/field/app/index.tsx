@@ -16,8 +16,8 @@ import { Banner, Sheet } from '../src/ui/components';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
-import { SyncStatusLine } from '../src/ui/StatusStack';
-import { Avatar, Card, Chip, EmptyState, ProgressBar, Segmented, SkeletonList, ThemedRefreshControl, ink, tones, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
+import { statusLine, syncCard } from '../src/ui-logic/statusLine';
+import { Avatar, Card, Chip, EmptyState, Icon, ProgressBar, Segmented, SkeletonList, StatusLine, ThemedRefreshControl, ink, tones, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
 
 export default function Cases() {
   const router = useRouter();
@@ -109,6 +109,11 @@ export default function Cases() {
     AccessibilityInfo.announceForAccessibility(t === 'open' ? 'Open cases' : 'Completed cases');
   }
 
+  // "Has everything reached the office?": said quietly in the summary line when it has and the phone is online; a card
+  // only when the operator is needed (waiting, not sent, no signal)
+  const sync = syncCard(statusLine(snapshot), snapshot.online);
+  const summary = summaryLine(split.open.length, overdue);
+
   const empty = emptyListView(tab, split[tab === 'open' ? 'completed' : 'open'].length);
   const showSkeleton = !loaded && rows.length === 0;
 
@@ -117,11 +122,19 @@ export default function Cases() {
       <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <View style={{ flex: 1 }}>
           <Text style={{ fontSize: 22, lineHeight: 28, fontWeight: '700', color: ink.primary }} accessibilityRole="header">{greeting(now, ownName)}</Text>
-          <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }}>{summaryLine(split.open.length, overdue)}</Text>
+          {sync ? (
+            <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }}>{summary}</Text>
+          ) : (
+            <View accessible accessibilityLabel={`${summary}, everything sent`} style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+              <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }}>{`${summary} · `}</Text>
+              <Icon name="check" size={16} color={tones.done.fg} />
+              <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }}> everything sent</Text>
+            </View>
+          )}
         </View>
         <Avatar name={ownName} accessibilityLabel="Menu" onPress={() => setMenuOpen(true)} />
       </View>
-      <SyncStatusLine />
+      {sync ? <StatusLine status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')} /> : null}
       <Segmented
         value={tab} onChange={switchTab}
         options={[{ key: 'open', label: 'Open', count: split.open.length }, { key: 'completed', label: 'Completed', count: split.completed.length }]}

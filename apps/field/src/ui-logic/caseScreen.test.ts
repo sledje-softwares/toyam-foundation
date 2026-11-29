@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anyChecking, captureLine, cardTask, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
-  isOpenTask, shownTask, TabMemory, taskFacts, unreadCount,
+  anyChecking, captureLine, currentTask, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
+  isOpenTask, openTasksInOrder, rowsForTask, stepTask, TabMemory, taskFacts, taskSwitch, unreadCount,
 } from './caseScreen';
 import type { ChecklistRow, TickState } from './offline';
 
@@ -72,20 +72,51 @@ describe('task card', () => {
     ]);
     expect(taskFacts(null, null)).toEqual([]);
   });
-  it('card task: open, due first, then oldest', () => {
-    const t = (id: string, due: string | null, created: string, status = 'pending') => ({ id, due_at: due, created_at: created, status });
-    expect(cardTask([t('a', null, '1'), t('b', '2026-12-05', '2'), t('c', '2026-12-01', '3', 'completed')])?.id).toBe('b');
-    expect(cardTask([t('a', null, '2'), t('b', null, '1')])?.id).toBe('b');
-    expect(cardTask([])).toBeNull();
-    expect(cardTask(null)).toBeNull();
-  });
-  it('shown task: the open one, else the newest (done)', () => {
+  it('current task: the latest open task, else the newest task (done)', () => {
     const t = (id: string, created: string, status: string) => ({ id, due_at: null, created_at: created, status });
-    expect(shownTask([t('a', '1', 'completed'), t('b', '3', 'completed'), t('c', '2', 'cancelled')])?.id).toBe('b');
-    expect(shownTask([t('a', '1', 'in_progress'), t('b', '3', 'completed')])?.id).toBe('a');
+    expect(currentTask([t('a', '1', 'completed'), t('b', '3', 'completed'), t('c', '2', 'cancelled')])?.id).toBe('b');
+    expect(currentTask([t('a', '1', 'in_progress'), t('b', '3', 'completed')])?.id).toBe('a');
+    // initial task still open + a newer re-investigation: the re-investigation
+    expect(currentTask([t('re', '2026-11-26', 'pending'), t('init', '2026-11-15', 'in_progress')])?.id).toBe('re');
+    expect(currentTask([])).toBeNull();
+    expect(currentTask(null)).toBeNull();
+    expect(openTasksInOrder([t('b', '2', 'pending'), t('x', '9', 'completed'), t('a', '1', 'in_progress')]).map((x) => x.id)).toEqual(['a', 'b']);
     expect(isOpenTask(t('a', '1', 'pending'))).toBe(true);
     expect(isOpenTask(t('a', '1', 'completed'))).toBe(false);
     expect(isOpenTask(null)).toBe(false);
+  });
+  it('task switch: current by default, the chosen one while it is open, "Task 1 of 2" only with several open', () => {
+    const t = (id: string, created: string, status: string) => ({ id, created_at: created, status });
+    const two = [t('init', '1', 'in_progress'), t('re', '2', 'pending'), t('old', '0', 'completed')];
+    const def = taskSwitch(two, null);
+    expect(def).toMatchObject({ index: 1, count: 2, label: 'Task 2 of 2' });
+    expect(def.task?.id).toBe('re');
+    expect(stepTask(def, -1)).toBe('init');
+    expect(stepTask(def, 1)).toBeNull();
+    const chosen = taskSwitch(two, 'init');
+    expect(chosen.task?.id).toBe('init');
+    expect(chosen.label).toBe('Task 1 of 2');
+    expect(stepTask(chosen, -1)).toBeNull();
+    expect(stepTask(chosen, 1)).toBe('re');
+    // a chosen task that was completed (or is unknown) falls back to the current one
+    expect(taskSwitch([t('init', '1', 'completed'), t('re', '2', 'pending')], 'init')).toMatchObject({ count: 1, label: null, index: 0 });
+    expect(taskSwitch([t('init', '1', 'completed'), t('re', '2', 'pending')], 'init').task?.id).toBe('re');
+    // no open task: the newest task, shown as done
+    const none = taskSwitch([t('a', '1', 'completed'), t('b', '2', 'cancelled')], null);
+    expect(none).toMatchObject({ count: 0, label: null, index: 0 });
+    expect(none.task?.id).toBe('b');
+    expect(taskSwitch(null, null).task).toBeNull();
+  });
+  it('checklist rows of one task only (no doubled items)', () => {
+    const r = (id: string, task: string | undefined) => ({ checklist_item_id: id, task_id: task });
+    const rows = [r('a1', 'A'), r('b1', 'B'), r('a2', 'A'), r('b2', 'B')];
+    expect(rowsForTask(rows, 'A').map((x) => x.checklist_item_id)).toEqual(['a1', 'a2']);
+    expect(rowsForTask(rows, 'C')).toEqual([]);
+    // task not known yet: never a merged list
+    expect(rowsForTask(rows, null)).toEqual([]);
+    expect(rowsForTask([r('a1', 'A'), r('a2', 'A')], null)).toHaveLength(2);
+    // caches written before task_id was read
+    expect(rowsForTask([r('x', undefined)], 'A')).toHaveLength(1);
   });
   it('mark task done becomes primary when nothing required is left', () => {
     expect(doneIsPrimary({ total: 3, requiredLeft: 0 })).toBe(true);
@@ -141,6 +172,8 @@ describe('needed / done grouping', () => {
   it('required first, then optional, in checklist order; done in checklist order', () => {
     const g = groupChecklist(rows, states, [], [], true);
     expect(g.needed.map((x) => x.id)).toEqual(['req1', 'req2', 'opt1', 'opt2']);
+    expect(g.required.map((x) => x.id)).toEqual(['req1', 'req2']);
+    expect(g.optional.map((x) => x.id)).toEqual(['opt1', 'opt2']);
     expect(g.done.map((x) => x.id)).toEqual(['done1', 'done2']);
     expect(g.needed[0]).toMatchObject({ required: true, state: 'pending', categoryCode: 'b' });
   });

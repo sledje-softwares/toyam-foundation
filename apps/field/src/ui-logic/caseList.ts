@@ -36,8 +36,18 @@ export function initials(fullName: string | null | undefined): string {
 
 export interface CardExtras {
   claim_no: string | null;
-  /** Checklist items of the case's open tasks. */
-  items: { done: boolean; required: boolean }[];
+  /** Checklist items of the case's open tasks, each with its task (absent in caches written before). */
+  items: { done: boolean; required: boolean; task_id?: string }[];
+}
+
+/**
+ * The card's checklist items: those of the card's task only (v_case_checklist has one row per item per task; two open
+ * tasks must not read "0 of 14" on a 7-item checklist). Without a known task, items of a single task only.
+ */
+export function itemsForTask(items: CardExtras['items'], taskId: string | null | undefined): CardExtras['items'] {
+  if (taskId) return items.filter((i) => i.task_id === taskId || i.task_id === undefined);
+  const ids = new Set(items.map((i) => i.task_id ?? null));
+  return ids.size <= 1 ? items : [];
 }
 
 /** "2 cases · 1 overdue" (open cases only). */
@@ -96,7 +106,7 @@ export function caseCard(row: CaseRow, task: TaskInfo | undefined, extras: CardE
   const insurer = insurerShortName(row.insurer_name);
   const facts = [extras?.claim_no ? `Claim ${extras.claim_no}` : null, insurer || null].filter(Boolean).join(' · ');
   const chip = dueChip(completed ? null : task?.due_at, now, completed);
-  const progress = completed ? null : progressView(extras?.items ?? []);
+  const progress = completed ? null : progressView(itemsForTask(extras?.items ?? [], task?.task_id));
   const newMessage = !completed && row.unread_count > 0;
   const taskTitle = !completed && task?.title ? task.title : null;
   const a11y = [row.case_ref, chip?.text, facts, taskTitle, progress?.text, newMessage ? 'New message' : null].filter(Boolean).join('. ');

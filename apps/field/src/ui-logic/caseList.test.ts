@@ -3,7 +3,7 @@ import type { CaseRow } from '../lib/cases';
 import type { OutboxItem } from '../outbox/types';
 import type { TaskInfo } from './caseCards';
 import {
-  caseCard, dueChip, greeting, initials, insurerShortName, overdueCount, pendingFileCount, progressView, sortCases, summaryLine,
+  caseCard, dueChip, greeting, initials, insurerShortName, itemsForTask, overdueCount, pendingFileCount, progressView, sortCases, summaryLine,
 } from './caseList';
 import { categoryLabel, outboxSections, sectionsRetryable } from './outboxSections';
 
@@ -91,6 +91,20 @@ describe('card', () => {
     expect(c.progress?.text).toBe('1 of 2 · 1 required left');
     expect(c.newMessage).toBe(true);
     expect(JSON.stringify(c)).not.toContain('assigned');
+  });
+  it('progress counts the card task\'s items only (two tasks with the same checklist are not merged)', () => {
+    const items = [
+      ...Array.from({ length: 7 }, (_, i) => ({ done: i < 2, required: i < 5, task_id: 'T1' })),
+      ...Array.from({ length: 7 }, () => ({ done: false, required: true, task_id: 'T2' })),
+    ];
+    const c = caseCard(row('a'), { ...task('a', null), task_id: 'T1' }, { claim_no: null, items }, now, false);
+    expect(c.progress?.text).toBe('2 of 7 · 3 required left');
+    expect(itemsForTask(items, 'T2')).toHaveLength(7);
+    // task unknown (offline, no cache): no merged count
+    expect(itemsForTask(items, null)).toEqual([]);
+    expect(caseCard(row('a'), undefined, { claim_no: null, items }, now, false).progress).toBeNull();
+    // older cache rows without task_id still count
+    expect(itemsForTask([{ done: true, required: true }], 'T1')).toHaveLength(1);
   });
   it('without extras: insurer only, no progress', () => {
     const c = caseCard(row('a'), undefined, undefined, now, false);

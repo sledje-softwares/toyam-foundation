@@ -17,15 +17,15 @@ import {
 } from '../../src/thread/model';
 import { colors, space, typo } from '../../src/theme';
 import {
-  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, shownTask, tabMemory, taskFacts,
-  unreadCount, type CaseTab, type TaskDetails,
+  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, rowsForTask, stepTask, tabMemory, taskFacts,
+  taskSwitch, unreadCount, type CaseTab, type TaskDetails,
 } from '../../src/ui-logic/caseScreen';
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
 import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
-import { statusLine, type StatusLineView } from '../../src/ui-logic/statusLine';
+import { statusLine, syncCard } from '../../src/ui-logic/statusLine';
 import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
 import {
-  ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
+  ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, canRemoveItem,
   isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
 } from '../../src/ui-logic/checklistEdit';
 import { newUuid } from '../../src/outbox/runtime';
@@ -46,12 +46,7 @@ import {
 import { HeaderTitle } from '../../src/ui/AppHeader';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
-import { SyncStatusLine } from '../../src/ui/StatusStack';
 import { Viewer } from '../../src/ui/thread/Viewer';
-
-const NO_SIGNAL: StatusLineView = {
-  kind: 'offline', tone: 'needs', icon: 'wifi-off', text: 'No signal · showing what is saved on this phone', waiting: 0, failed: 0, allSent: true,
-};
 
 type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'>;
 
@@ -63,7 +58,10 @@ const AFTER_DELIVERY_MS = 1_200;
 const CHECKING_POLL_MS = 8_000;
 
 // Case screen (docs/16 "Case screen"): "What do I still have to capture?". Header, task card, then two tabs:
-// Checklist (NEEDED / DONE with Shoot per item, D41 ticks) and Messages (thread + composer).
+// Checklist (REQUIRED / OPTIONAL / DONE with Shoot per item, D41 ticks) and Messages (thread + composer).
+// The checklist belongs to a task: the card, checklist and progress show one task (the current one = latest open task
+// the operator holds; "Task 1 of 2" switches when they hold several), never a merged list (caseScreen taskSwitch).
+// On the Checklist tab the card scrolls away with the list and the tabs stay pinned; on Messages the card is one line.
 // Thread = server messages (case_messages under RLS p_msg_field_r: this operator's cases, visibility 'all')
 // with their files (evidence under RLS) merged with this case's outbox items by client_message_id
 // (src/thread/model.ts). The thread is marked read whenever the Messages tab is shown online (gap 9).
@@ -88,10 +86,19 @@ export default function CaseScreen() {
   } = useOffline();
   const [clockId, setClockId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [doneMenuOpen, setDoneMenuOpen] = useState(false);
   const [rows, setRows] = useState<ChecklistRow[]>([]);
   const [checkLoaded, setCheckLoaded] = useState(false);
   const [tasks, setTasks] = useState<TaskDetails[] | null>(null);
+  // false until the tasks came from the cache or a fetch was tried (no checklist is shown before its task is known)
+  const [tasksKnown, setTasksKnown] = useState(false);
+  // the task the operator switched to ("Task 1 of 2"); null = the current task
+  const [chosenTaskId, setChosenTaskId] = useState<string | null>(null);
+  const sw = useMemo(() => taskSwitch(tasks, chosenTaskId), [tasks, chosenTaskId]);
+  const prevTaskId = stepTask(sw, -1);
+  const nextTaskId = stepTask(sw, 1);
+  const switchLabel = sw.label;
+  const task = sw.task;
+  const taskOpen = isOpenTask(task);
   const [completing, setCompleting] = useState(false);
   const [editBusy, setEditBusy] = useState(false);
   const [editMessage, setEditMessage] = useState<string | null>(null);
@@ -104,7 +111,9 @@ export default function CaseScreen() {
   const { queue: comments, snapshot: commentSnap } = useComments();
   const filesRef = useRef(files.files);
   useEffect(() => { filesRef.current = files.files; }, [files.files]);
-  const { ctx } = useCaptureContext(id ?? '', undefined, contextKey);
+  // photos go to the shown task when the operator switched between several open ones (else the context's latest open task)
+  const captureTaskId = sw.count > 1 && taskOpen && task ? task.id : undefined;
+  const { ctx } = useCaptureContext(id ?? '', captureTaskId, contextKey);
   const attach = attachState(ctx, NO_TASK_TEXT);
 
   // tab: the one chosen earlier this session, else decided once the checklist is known (caseScreen.defaultTab)
@@ -145,7 +154,10 @@ export default function CaseScreen() {
         setCheckLoaded(true);
       }
       if (f) setFiles((cur) => (cur.files.length > 0 ? cur : f.data));
-      if (t) setTasks((cur) => cur ?? t.data);
+      if (t) {
+        setTasks((cur) => cur ?? t.data);
+        setTasksKnown(true);
+      }
       setReadAt((cur) => cur ?? reads[id] ?? null);
       setListUnread(list?.data.find((r) => r.case_id === id)?.unread_count ?? 0);
       if (m && m.data.length > 0) setLoaded(true);
@@ -202,6 +214,7 @@ export default function CaseScreen() {
       setTasks(t);
       void cache?.putTasks(id, t);
     }
+    setTasksKnown(true);
     return t;
   }, [id, cache]);
 
@@ -290,19 +303,20 @@ export default function CaseScreen() {
   }, [thread, confirmDelivered]);
 
   // ---------------------------------------------------------------- checklist, task card, tabs
-  const check = checklistView(rows, caseItems, online, syncedAt[`checklist:${id}`] ?? null, now);
+  // one task's items only (v_case_checklist has a row per item per task)
+  const shownTaskId = task?.id ?? null;
+  const taskRows = useMemo(() => rowsForTask(rows, shownTaskId), [rows, shownTaskId]);
+  const check = checklistView(taskRows, caseItems, online, syncedAt[`checklist:${id}`] ?? null, now);
   const states = useMemo(() => new Map(check.rows.map((r) => [r.id, r.state] as const)), [check.rows]);
   const threadFiles = useMemo(() => thread.flatMap((r) => [...r.images, ...r.others]), [thread]);
   const threadImages = useMemo(() => thread.flatMap((r) => r.images), [thread]);
   const caseDelivery = useMemo(() => deliveryItems(tracked, id), [tracked, id]);
   const groups = useMemo(
-    () => groupChecklist(rows, states, caseDelivery, threadFiles, online),
-    [rows, states, caseDelivery, threadFiles, online],
+    () => groupChecklist(taskRows, states, caseDelivery, threadFiles, online),
+    [taskRows, states, caseDelivery, threadFiles, online],
   );
   const progress = progressSummaryFromRows(check.rows);
   const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
-  const task = shownTask(tasks);
-  const taskOpen = isOpenTask(task);
   const facts = taskFacts(task, header?.insurer_name ?? null);
   const due = taskOpen ? dueChip(task?.due_at, now) : null;
 
@@ -316,10 +330,10 @@ export default function CaseScreen() {
 
   // the default tab is decided once, when the checklist is first known (a later tick does not switch tabs)
   useEffect(() => {
-    if (tab !== null || !checkLoaded) return;
+    if (tab !== null || !checkLoaded || !tasksKnown) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time default
     setTabState(defaultTab(progress.requiredLeft, null));
-  }, [tab, checkLoaded, progress.requiredLeft]);
+  }, [tab, checkLoaded, tasksKnown, progress.requiredLeft]);
   const shown: CaseTab = tab ?? 'checklist';
   const unread = unreadCount(msgs, me, readAt, listUnread);
 
@@ -415,7 +429,6 @@ export default function CaseScreen() {
 
   function askTaskDone(taskId: string) {
     setMenuOpen(false);
-    setDoneMenuOpen(false);
     if (completing) return;
     if (!online) {
       Alert.alert(OFFLINE_TITLE, OFFLINE_TEXT);
@@ -424,24 +437,25 @@ export default function CaseScreen() {
     const t = openTasks?.find((x) => x.id === taskId);
     if (!t) return;
     const waitingFiles = waiting.reduce((n, w) => n + w.files.length, 0);
-    const c = taskDoneConfirm(t, { waitingFiles, checklist: rows });
+    const itsRows = rowsForTask(rows, taskId);
+    const c = taskDoneConfirm(t, { waitingFiles, checklist: itsRows });
     // required items missing or files still on the phone: amber confirm (warning haptic); never a block
-    const careful = progress.requiredLeft > 0 || waitingFiles > 0;
+    const requiredLeft = itsRows.some((r) => r.is_mandatory === true && r.status === 'pending' && r.evidence_count === 0);
+    const careful = requiredLeft || waitingFiles > 0;
     void confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: careful ? 'warning' : 'default' })
       .then((ok) => { if (ok) void finishTask(taskId); });
   }
 
-  /** Bottom bar "Mark task done": one open task → ask; several → pick which. */
+  /** Bottom bar "Mark task done": the task on the card (the ⋮ menu lists every open task). */
   function markDone() {
-    const only = doneItems.length === 1 ? doneItems[0] : undefined;
-    if (only) askTaskDone(only.taskId);
-    else if (doneItems.length > 1) setDoneMenuOpen(true);
+    if (task && taskOpen) askTaskDone(task.id);
   }
 
   // ---------------------------------------------------------------- D57 operator-added checklist items
   // Online only, never queued. The client item id is kept for retries of the same text, so a lost answer cannot add
   // the item twice.
-  const addTarget = addTargets(openTasks)[0] ?? null;
+  // items are added to the task on the card
+  const addTarget = taskOpen ? task : null;
   const openTaskIds = useMemo(() => new Set((openTasks ?? []).map((t) => t.id)), [openTasks]);
   async function addItem(text: string): Promise<boolean> {
     setEditMessage(null);
@@ -477,7 +491,7 @@ export default function CaseScreen() {
     if (outcome.kind === 'error') { haptic.error(); setEditMessage(`${outcome.title}. ${outcome.text}`); return false; }
     return true;
   }
-  const rowById = new Map(rows.map((r) => [r.checklist_item_id, r]));
+  const rowById = new Map(taskRows.map((r) => [r.checklist_item_id, r]));
   const editing: ChecklistEditing = {
     canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove, clearMessage: () => setEditMessage(null),
     rowInfo: (rid) => {
@@ -488,17 +502,40 @@ export default function CaseScreen() {
 
   // ---------------------------------------------------------------- layout
   const footer = !id ? null : shown === 'messages' ? (
-    <Composer caseId={id} refreshKey={contextKey} />
+    <Composer caseId={id} taskId={captureTaskId} refreshKey={contextKey} />
   ) : (
     <CaseBottomBar
       canCapture={attach.kind === 'ready'} note={attach.kind === 'ready' ? null : attach.text}
       onTakePhotos={() => openCamera(null)}
-      showDone={doneItems.length > 0} donePrimary={doneIsPrimary(progress)} completing={completing} online={online}
+      showDone={taskOpen} donePrimary={doneIsPrimary(progress)} completing={completing} online={online}
       onDone={markDone}
     />
   );
   // while typing a message the task card steps aside so the thread keeps room
   const showCard = !(shown === 'messages' && keyboard.visible);
+  const sync = syncCard(statusLine(snapshot), online);
+  const switcher = switchLabel ? {
+    label: switchLabel,
+    onPrev: prevTaskId ? () => setChosenTaskId(prevTaskId) : null,
+    onNext: nextTaskId ? () => setChosenTaskId(nextTaskId) : null,
+  } : null;
+  const taskCard = (
+    <TaskCard
+      title={task?.title ?? header?.title ?? null} due={due} done={!!task && !taskOpen}
+      progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)}
+      switcher={switcher} collapsible={shown === 'messages'}
+    />
+  );
+  // counts are said once, in the task card ("0 of 7 · 5 required left"); the tab label is just "Checklist"
+  const tabs = (
+    <Segmented
+      value={shown} onChange={chooseTab}
+      options={[
+        { key: 'checklist', label: 'Checklist' },
+        { key: 'messages', label: 'Messages', count: unread > 0 ? unread : null, dot: unread > 0 },
+      ]}
+    />
+  );
 
   const menuRow = { minHeight: 56, justifyContent: 'center' as const, paddingHorizontal: 4 };
   return (
@@ -513,42 +550,34 @@ export default function CaseScreen() {
           <IconButton name="more" accessibilityLabel="Case menu" accessibilityHint="Mark task done, outbox" onPress={() => setMenuOpen(true)} />
         ),
       }} />
-      {/* one line, only while something is still on the phone (tap → Outbox); the 6 h prompt as before (docs/11 spec 7) */}
-      {!online && statusLine(snapshot).allSent ? (
-        // nothing waiting, but no signal: say so once (D43 offline bar), quietly
-        <StatusLine status={NO_SIGNAL} style={{ marginHorizontal: space.gutter, marginTop: space.md }} />
-      ) : (
-        <SyncStatusLine hideWhenSent style={{ marginHorizontal: space.gutter, marginTop: space.md }} />
-      )}
+      {/* one line, only while something is still on the phone or there is no signal (tap → Outbox); the 6 h prompt as before (docs/11 spec 7) */}
+      {sync ? (
+        <StatusLine
+          status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')}
+          style={{ marginHorizontal: space.gutter, marginTop: space.md }}
+        />
+      ) : null}
       {prompt ? (
         <Banner
           title={prompt.title} text={prompt.body} action={prompt.button}
           onAction={() => { void outbox?.sendNow(); dismissPrompt(); }} onClose={dismissPrompt}
         />
       ) : null}
-      {showCard ? (
-        <TaskCard
-          title={task?.title ?? header?.title ?? null} due={due} done={!!task && !taskOpen}
-          progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)}
-        />
-      ) : null}
-      <Segmented
-        value={shown} onChange={chooseTab} style={{ marginHorizontal: space.gutter, marginTop: space.md }}
-        options={[
-          { key: 'checklist', label: 'Checklist', count: progress.left > 0 ? `${progress.left} left` : null },
-          { key: 'messages', label: 'Messages', count: unread > 0 ? unread : null, dot: unread > 0 },
-        ]}
-      />
       {error && shown === 'messages' ? <Text style={[typo.secondary, { color: colors.error, marginHorizontal: 16, marginTop: 8 }]} accessibilityLiveRegion="polite">{error}</Text> : null}
       {shown === 'messages' ? (
-        <ThreadList
-          caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
-          loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
-          onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
-        />
+        <>
+          {showCard ? taskCard : null}
+          <View style={{ paddingHorizontal: space.gutter, paddingTop: space.md }}>{tabs}</View>
+          <ThreadList
+            caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
+            loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
+            onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+          />
+        </>
       ) : (
         <ChecklistTab
-          groups={groups} rows={rows} loading={!checkLoaded} online={online} canCapture={attach.kind === 'ready'}
+          header={taskCard} tabs={tabs}
+          groups={groups} rows={taskRows} loading={!checkLoaded || !tasksKnown} online={online} canCapture={attach.kind === 'ready'}
           freshness={check.freshness} images={threadImages} editing={editing}
           refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
           onShoot={(r) => openCamera(r)} onOpenImages={openThumbs}
@@ -578,16 +607,6 @@ export default function CaseScreen() {
         >
           <Text style={typo.bodyStrong}>{threadOutboxLabel(snapshot.items)}</Text>
         </PressableScale>
-      </BottomSheet>
-      <BottomSheet visible={doneMenuOpen} onClose={() => setDoneMenuOpen(false)} title="Which task is done?">
-        {doneItems.map((d, i) => (
-          <PressableScale
-            key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing} scaleTo={1} accessibilityRole="button"
-            style={[menuRow, i > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
-          >
-            <Text style={typo.bodyStrong}>{d.label}</Text>
-          </PressableScale>
-        ))}
       </BottomSheet>
       {viewer ? (
         <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={infoFor} actions={commentActions} />

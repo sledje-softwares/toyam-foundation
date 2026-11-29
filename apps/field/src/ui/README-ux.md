@@ -64,23 +64,26 @@ import { HeaderTitle } from '../src/ui/AppHeader';
   <ProgressSummary view={progressSummary({ done: 3, total: 7, requiredLeft: 2 })} />  {/* "3 of 7 · 2 required left", amber */}
 </Card>
 
-// sync line: "Everything sent" / "3 waiting for signal" / "Sending 2 of 5" / "1 not sent"; tap → Outbox
-<SyncStatusLine />                  // case list
-<SyncStatusLine hideWhenSent />     // case screen: only when something is waiting
-<StatusLine status={statusLine(snapshot)} onPress={…} />   // pure view, e.g. in a test screen
+// sync line: "3 waiting for signal" / "Sending 2 of 5" / "1 not sent" / "No signal · …"; tap → Outbox
+// Everything sent + online is never a card: syncCard() returns null and the case list says it in its summary line
+// ("1 case · ✓ everything sent"). Only states that need the operator render the card.
+const card = syncCard(statusLine(snapshot), snapshot.online);
+{card ? <StatusLine status={card} onPress={card.allSent ? undefined : openOutbox} /> : null}
+<SyncStatusLine hideWhenSent />     // connected version (renders nothing while everything is sent)
 
-// tabs: equal halves, 48 dp, one line that shrinks to fit (never clipped)
+// tabs: equal halves, 48 dp, one line that shrinks to fit (never clipped). Counts are said once (in the task card),
+// so the Checklist tab has no "4 left"; Messages keeps its unread count + dot.
 <Segmented value={tab} onChange={setTab} options={[
-  { key: 'checklist', label: 'Checklist', count: p.leftText },     // "4 left"
-  { key: 'messages', label: 'Messages', dot: unread > 0 },
+  { key: 'checklist', label: 'Checklist' },
+  { key: 'messages', label: 'Messages', count: unread || null, dot: unread > 0 },
 ]} />
 
-// checklist group
-<SectionLabel right={<Text style={typo.meta}>2</Text>}>Needed</SectionLabel>
+// checklist: sections REQUIRED / OPTIONAL / DONE (no per-row "Required" chip, no counts on the labels);
+// one ~64 dp row per item: 24 dp mark | text (≤ 2 lines) + muted state line | small Shoot (40 dp, 48 dp hit area)
+<SectionLabel>Required</SectionLabel>
 <Card padded={false}>
-  <ListRow first title="Odometer reading" left={<Icon name="clock" color={tones.needs.fg} />}
-    right={<Button label="Shoot" icon="camera" variant="secondary" compact onPress={shoot} />} />
-  <ListRow title="Chassis and engine no." subtitle="2 photos sent · checking" right={<Chip label="Required" tone="needs" />} />
+  <ListRow first title="Odometer reading" subtitle="2 photos sent · checking"
+    right={<Button label="Shoot" icon="camera" variant="secondary" small onPress={shoot} />} />
 </Card>
 
 // details (label over value; empty values are skipped)
@@ -109,11 +112,11 @@ import { HeaderTitle } from '../src/ui/AppHeader';
 | `Chip` | `label` (or `text`), `tone?: 'done'\|'needs'\|'late'\|'info'\|'neutral'` (default) or a colour name `'blue'\|'green'\|'amber'\|'red'\|'grey'`, `icon?`. 28 dp, radius 8. |
 | `ProgressBar` | `fraction, tone?: 'done'\|'needs'\|'neutral'\|'info'` or a colour name, `warn?` (= needs), `height = 6`. Grows to fill a row (`flexGrow: 1`). |
 | `ProgressSummary` | `view` from `progressSummary({ done, total, requiredLeft })` or `progressSummaryFromRows(rows)` → `{ text, tone, fraction, left, leftText, requiredLeft, allDone, empty, accessibilityLabel }`. |
-| `Button` | `label, onPress?, variant?: 'primary' (52, white on blue) \| 'secondary' (48, blue outline) \| 'quiet' (blue text), icon?: IconName, tone?: 'danger', disabled?, busy?, haptic?, accessibilityLabel?, accessibilityHint?, flex?, compact?`. Full width of its area unless `compact` / `quiet`. |
+| `Button` | `label, onPress?, variant?: 'primary' (52, white on blue) \| 'secondary' (48, blue outline) \| 'quiet' (blue text), icon?: IconName, tone?: 'danger', disabled?, busy?, haptic?, accessibilityLabel?, accessibilityHint?, flex?, compact?, small?`. Full width of its area unless `compact` / `quiet` / `small`. `small`: 40 dp tall with a 4 dp hitSlop (48 dp target), for a button inside a dense row (checklist Shoot). |
 | `Btn` (legacy) | same props as before + `hint`, `icon`; draws `Button` (secondary is now the blue outline). |
 | `IconButton` | `name, onPress?, accessibilityLabel (required), accessibilityHint?, color?, haptic = 'light'`. 48 dp. |
 | `Segmented` | `options: { key, label, count?, dot?, accessibilityLabel? }[], value, onChange`. Role tablist / tab. |
-| `StatusLine` | `status` from `statusLine({ online, items, sending })` → `{ kind: 'sent'\|'sending'\|'waiting'\|'offline'\|'failed', tone, icon, text, waiting, failed, allSent }`, `onPress?` (adds a chevron). `failed` = held items ("N not sent"); the outbox never says "failed". |
+| `StatusLine` | `status` from `statusLine({ online, items, sending })` (or `syncCard(view, online)`: null when everything is sent and online, `NO_SIGNAL_LINE` when sent but offline) → `{ kind: 'sent'\|'sending'\|'waiting'\|'offline'\|'failed', tone, icon, text, waiting, failed, allSent }`, `onPress?` (adds a chevron). `failed` = held items ("N not sent"); the outbox never says "failed". |
 | `SyncStatusLine` | `hideWhenSent?, onPress?` (default → `/outbox`). In `src/ui/StatusStack.tsx`. |
 | `FactRow` / `Facts` | `label, value` / `items: { label, value }[]`. Label over value; empty values not rendered. |
 | `Avatar` | `name` (or ready `text` initials), `size = 40, onPress?, accessibilityLabel?` (alias `label`). Initials via `initials()`; with `onPress` a 48 dp button. |

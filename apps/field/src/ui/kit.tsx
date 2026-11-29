@@ -147,12 +147,17 @@ export interface ButtonProps {
   flex?: boolean;
   /** width of its content instead of the full width of its area */
   compact?: boolean;
+  /** 40 dp tall (hit area still 48 dp via hitSlop), for a button inside a dense row; implies `compact` */
+  small?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
+/** Extra touch area around a 40 dp `small` button, so the target stays 48 dp. */
+const SMALL_SLOP = { top: 4, bottom: 4, left: 4, right: 4 };
+
 export function Button({
   label, onPress, variant = 'primary', icon, tone, disabled, busy, haptic, accessibilityLabel, accessibilityHint,
-  flex, compact, style,
+  flex, compact, small, style,
 }: ButtonProps) {
   const danger = tone === 'danger';
   const accent = danger ? tones.late.fg : colors.action;
@@ -160,13 +165,13 @@ export function Button({
   const quiet = variant === 'quiet';
   const fg = primary ? colors.onAction : accent;
   const box: ViewStyle = {
-    minHeight: primary ? size.primary : size.secondary,
+    minHeight: small ? 40 : primary ? size.primary : size.secondary,
     borderRadius: radius.button,
-    paddingHorizontal: quiet ? space.md : space.xl,
+    paddingHorizontal: quiet || small ? space.md : space.xl,
     alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: space.sm,
     backgroundColor: primary ? accent : quiet ? 'transparent' : colors.card,
     ...(variant === 'secondary' ? { borderWidth: 1.5, borderColor: accent } : null),
-    ...(flex ? { flex: 1 } : compact || quiet ? { alignSelf: 'flex-start' } : { alignSelf: 'stretch' }),
+    ...(flex ? { flex: 1 } : compact || quiet || small ? { alignSelf: 'flex-start' } : { alignSelf: 'stretch' }),
   };
   const labelStyle: TextStyle = { ...typo.button, color: fg, flexShrink: 1, textAlign: 'center' };
   return (
@@ -175,6 +180,7 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!disabled, busy: !!busy }}
       ripple={primary ? colors.rippleOnPrimary : true}
+      hitSlop={small ? SMALL_SLOP : undefined}
       style={[box, style]}
     >
       {busy ? <ActivityIndicator color={fg} /> : icon ? <Icon name={icon} size={size.iconSmall} color={fg} /> : null}

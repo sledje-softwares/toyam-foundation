@@ -55,10 +55,10 @@ Keyboard Next → Go (existing). Errors inline under the field, in red with an a
 
 ```
  Good morning, Feroz                    (·)  ← initials avatar → menu: Outbox, Sign out
- 2 cases · 1 overdue
- ┌ status line ───────────────────────────┐
- │ ✓ Everything sent        │ or  ⬆ 3 waiting for signal  (amber, tap → Outbox)
- └────────────────────────────────────────┘
+ 2 cases · 1 overdue · ✓ everything sent      ← all sent and online: said here, quietly (no card)
+ ┌ status line (only when it needs you) ──┐
+ │ ⬆ 3 waiting for signal              ›  │  amber, tap → Outbox; also "1 not sent" (red), "Sending 2 of 5",
+ └────────────────────────────────────────┘  "No signal · showing what is saved on this phone"
  [ Open 2 | Completed 2 ]                 segmented control, equal halves, 48 dp, no clipping
 
  ┌────────────────────────────────────────┐
@@ -69,6 +69,8 @@ Keyboard Next → Go (existing). Errors inline under the field, in red with an a
  └────────────────────────────────────────┘
 ```
 
+The card shows the case's **current task** (the latest open task the operator holds): its title, due chip and its own checklist progress (never items of two tasks added together).
+
 Order: overdue first, then by due date. A blue dot + "New message" line only when the office wrote something unread. Pull to refresh; skeleton cards; empty state "No open cases. New work from the office shows up here."
 
 ### Case screen — "What do I still have to capture?"
@@ -77,20 +79,24 @@ Order: overdue first, then by due date. A blue dot + "New message" line only whe
  ←  INV-2026-000002                      ⋮
     Claim 3126349032
  ┌────────────────────────────────────────┐
+ │ ‹          TASK 1 OF 2               › │  only when the operator holds several open tasks on the case
  │ Spot and garage inspection   Due 3 Dec │
- │ ▓▓▓▓▓░░░  3 of 7 · 2 required left     │
+ │ ▓▓▓▓▓░░░  3 of 7 · 2 required left     │  the only place counts appear
  │ Details ▾   (insurer, location, instructions — collapsed)
- └────────────────────────────────────────┘
- [ Checklist 4 left | Messages • 1 ]       segmented control
+ └────────────────────────────────────────┘  scrolls away with the checklist
+ [ Checklist | Messages • 1 ]              segmented control, pinned at the top while the list scrolls
 
- Checklist tab:
- NEEDED
+ Checklist tab (items of the task on the card only):
+ REQUIRED
  ┌────────────────────────────────────────┐
- │ ○  Odometer reading        REQUIRED    │
- │                           [ 📷 Shoot ]│  secondary button per row
+ │ ○  Odometer reading         [📷 Shoot] │  one ~64 dp row: 24 dp mark | text | small Shoot (40 dp, 48 dp hit)
  ├────────────────────────────────────────┤
- │ ○  Chassis and engine no.  REQUIRED    │
- │                           [ 📷 Shoot ]│
+ │ ◷  Chassis and engine no.   [📷 Shoot] │
+ │    2 photos sent · checking            │  muted second line only when there is a capture state
+ └────────────────────────────────────────┘
+ OPTIONAL
+ ┌────────────────────────────────────────┐
+ │ ○  Photo with insured       [📷 Shoot] │
  └────────────────────────────────────────┘
  DONE
  ┌────────────────────────────────────────┐
@@ -104,7 +110,8 @@ Order: overdue first, then by due date. A blue dot + "New message" line only whe
 
 - "Shoot" sets the draft category to the item's `category_code` and opens the camera; the camera's Done queues the photos with that category (existing draft + camera flow). Items without a category open the camera with no category.
 - Items tick when the server labels and matches the files (D41); between capture and tick show "2 photos sent · checking" in grey, so the operator knows it worked.
-- Messages tab: the current thread and composer. System events ("Field work assigned …") become a small centred grey line, not a paragraph. Own text messages: blue bubble, white text; office messages: white card with border and a small "Office" label. Category chips in the composer only appear when files are attached, as a compact wrapping row (not cut off at the edge).
+- The checklist belongs to a task. The card shows the current task (latest open task the operator holds); with several open tasks "Task 1 of 2" ‹ › switches the card, checklist, progress, Shoot / Take photos, Add item and Mark task done to that task. Required-ness is said once, by the REQUIRED / OPTIONAL section (no per-row chip, no counts on section labels or the tab).
+- Messages tab: the current thread and composer. The task card shrinks to one line ("Spot and garage inspection · 3 of 7 · 2 required left ▾", tap to expand) so the thread gets the room. System events ("Field work assigned …") become a small centred grey line, not a paragraph. Own text messages: blue bubble, white text; office messages: white card with border and a small "Office" label. Messages with photos or files have no bubble: the thumbnails on their own (radius 12), then caption and the meta line ("5 files · 21:18 ✓✓", "Seen by the office") in secondary colour, on the right for own messages; ✓✓ seen in action blue. Category chips in the composer only appear when files are attached, as a compact wrapping row (not cut off at the edge).
 - The status line from the case list appears under the header when anything is waiting.
 
 ### Outbox — "Has everything reached the office?"

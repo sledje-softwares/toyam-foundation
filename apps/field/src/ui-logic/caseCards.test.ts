@@ -8,13 +8,13 @@ const now = new Date('2026-11-29T10:00:00Z');
 
 describe('case cards', () => {
   it('shows the due date as dd/mm/yyyy', () => expect(caseCardView(row, { case_id: 'c1', title: 'T', due_at: '2026-12-05T10:00:00Z', status: 'pending' }, 0, now, false).dueText).toBe('Due 05/12/2026'));
-  it('picks earliest due task, ignores closed', () => {
+  it('picks the latest open task (current task), ignores closed', () => {
     const m = taskByCase([
-      { case_id: 'c1', title: 'B', due_at: '2026-12-02T00:00:00Z', status: 'pending' },
-      { case_id: 'c1', title: 'A', due_at: '2026-12-01T00:00:00Z', status: 'in_progress' },
-      { case_id: 'c1', title: 'Z', due_at: '2026-11-01T00:00:00Z', status: 'completed' },
+      { case_id: 'c1', title: 'Re-investigation', due_at: '2026-12-02T00:00:00Z', status: 'pending', created_at: '2026-11-26T00:00:00Z' },
+      { case_id: 'c1', title: 'Initial', due_at: '2026-12-01T00:00:00Z', status: 'in_progress', created_at: '2026-11-15T00:00:00Z' },
+      { case_id: 'c1', title: 'Z', due_at: '2026-11-01T00:00:00Z', status: 'completed', created_at: '2026-11-27T00:00:00Z' },
     ]);
-    expect(m.c1?.title).toBe('A');
+    expect(m.c1?.title).toBe('Re-investigation');
   });
   it('overdue badge and waiting count', () => {
     const v = caseCardView(row, { case_id: 'c1', title: 'Visit', due_at: '2026-11-28T00:00:00Z', status: 'pending' }, 3, now, false);

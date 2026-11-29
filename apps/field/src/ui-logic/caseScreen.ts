@@ -99,25 +99,72 @@ export function taskFacts(task: Pick<TaskDetails, 'instructions' | 'reason' | 'l
   return out;
 }
 
-/** The task the card shows: the open one due first (no due date last), then the oldest. */
-export function cardTask<T extends Pick<TaskDetails, 'status' | 'due_at' | 'created_at'>>(tasks: readonly T[] | null | undefined): T | null {
-  const open = (tasks ?? []).filter((t) => t.status === 'pending' || t.status === 'in_progress');
-  open.sort((a, b) => {
-    const da = a.due_at ? Date.parse(a.due_at) : Infinity;
-    const db = b.due_at ? Date.parse(b.due_at) : Infinity;
-    if (da !== db) return da - db;
-    return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
-  });
-  return open[0] ?? null;
+// ------------------------------------------------------------------ which task (the checklist belongs to a task)
+
+type TaskLike = Pick<TaskDetails, 'id' | 'status' | 'created_at'>;
+
+const isOpen = (t: Pick<TaskDetails, 'status'>) => t.status === 'pending' || t.status === 'in_progress';
+const byCreated = (a: Pick<TaskDetails, 'created_at'>, b: Pick<TaskDetails, 'created_at'>) =>
+  a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
+
+/** The operator's open tasks on the case, oldest first (the order of "Task 1 of 2"). */
+export function openTasksInOrder<T extends TaskLike>(tasks: readonly T[] | null | undefined): T[] {
+  return (tasks ?? []).filter(isOpen).sort(byCreated);
 }
 
-/** The card's task: the open one (cardTask), else the newest task (shown as done). */
-export function shownTask<T extends Pick<TaskDetails, 'status' | 'due_at' | 'created_at'>>(tasks: readonly T[] | null | undefined): T | null {
-  const open = cardTask(tasks);
-  if (open) return open;
+/**
+ * The operator's current task on the case: the latest open task they hold; without an open task, the newest task
+ * (shown as done). Same rule on the case list card and the case screen, and the camera's default task
+ * (capture/context openTaskId).
+ */
+export function currentTask<T extends TaskLike>(tasks: readonly T[] | null | undefined): T | null {
+  const open = openTasksInOrder(tasks);
+  if (open.length > 0) return open[open.length - 1] ?? null;
   let newest: T | null = null;
   for (const t of tasks ?? []) if (!newest || t.created_at > newest.created_at) newest = t;
   return newest;
+}
+
+export interface TaskSwitch<T> {
+  /** the task the card, checklist and progress show */
+  task: T | null;
+  /** 0-based position among the open tasks (0 when there is no open task) */
+  index: number;
+  /** open tasks the operator can switch between; the switch shows only when > 1 */
+  count: number;
+  /** "Task 2 of 2", or null when there is nothing to switch */
+  label: string | null;
+  /** the open tasks in switch order */
+  open: T[];
+}
+
+/**
+ * The task shown on the case screen: the one the operator switched to (`chosenId`, while it is still open), else the
+ * current task (currentTask). Several open tasks are never merged into one list; the card offers "Task 1 of 2".
+ */
+export function taskSwitch<T extends TaskLike>(tasks: readonly T[] | null | undefined, chosenId: string | null | undefined): TaskSwitch<T> {
+  const open = openTasksInOrder(tasks);
+  const chosen = chosenId ? open.findIndex((t) => t.id === chosenId) : -1;
+  const index = chosen >= 0 ? chosen : Math.max(0, open.length - 1);
+  const task = open.length > 0 ? open[index] ?? null : currentTask(tasks);
+  return { task, index, count: open.length, label: open.length > 1 ? `Task ${index + 1} of ${open.length}` : null, open };
+}
+
+/** The task id of the neighbour in switch order (`step` -1 / +1), clamped; null when there is nothing to switch to. */
+export function stepTask(sw: Pick<TaskSwitch<TaskLike>, 'index' | 'open'>, step: -1 | 1): string | null {
+  const next = sw.open[sw.index + step];
+  return next ? next.id : null;
+}
+
+/**
+ * Checklist rows of one task (v_case_checklist has one row per item per task; a case with an initial task and a
+ * re-investigation would otherwise show every item twice). `taskId` null = the task is not known yet: rows are
+ * kept only when they all belong to one task (or carry no task id, caches written before task_id was read).
+ */
+export function rowsForTask<R extends { task_id?: string | null }>(rows: readonly R[], taskId: string | null | undefined): R[] {
+  if (taskId) return rows.filter((r) => r.task_id === taskId || r.task_id === undefined);
+  const ids = new Set(rows.map((r) => r.task_id ?? null));
+  return ids.size <= 1 ? [...rows] : [];
 }
 
 export const isOpenTask = (t: Pick<TaskDetails, 'status'> | null | undefined): boolean => !!t && (t.status === 'pending' || t.status === 'in_progress');
@@ -196,14 +243,19 @@ export function captureLine(
 }
 
 export interface ChecklistGroups {
-  /** not ticked: required first, then optional, each in checklist order */
+  /** not ticked: required first, then optional, each in checklist order (= required + optional) */
   needed: ItemRow[];
+  /** not ticked and required ("REQUIRED" section) */
+  required: ItemRow[];
+  /** not ticked and optional ("OPTIONAL" section) */
+  optional: ItemRow[];
   /** ticked, in checklist order */
   done: ItemRow[];
 }
 
 /**
- * NEEDED and DONE. `rows` come in checklist order (v_case_checklist.position); `states` from checklistView (done /
+ * REQUIRED, OPTIONAL (together: needed) and DONE. Required-ness is said once, by the section, never per row.
+ * `rows` are one task's rows (rowsForTask) in checklist order (v_case_checklist.position); `states` from checklistView (done /
  * pending / todo; a hollow pending tick is not done).
  */
 export function groupChecklist(
@@ -222,10 +274,9 @@ export function groupChecklist(
     };
   });
   const needed = all.filter((r) => r.state !== 'done');
-  return {
-    needed: [...needed.filter((r) => r.required), ...needed.filter((r) => !r.required)],
-    done: all.filter((r) => r.state === 'done'),
-  };
+  const required = needed.filter((r) => r.required);
+  const optional = needed.filter((r) => !r.required);
+  return { needed: [...required, ...optional], required, optional, done: all.filter((r) => r.state === 'done') };
 }
 
 /** True while any not-ticked item has files that reached the office (the checklist is re-read soon). */
