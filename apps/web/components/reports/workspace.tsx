@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { ActionResult, LinkResult, PanelFile, SectionState, WorkspaceSection } from "@/lib/reports";
 import { adjacentSectionKey, nextMissingRequired, overallProgress, sectionSearch, sectionStatus, type SectionPanel } from "@/lib/report-workspace";
-import { formatDateTime } from "@/lib/format";
-import { Badge, ModalDialog, useConfirm, useShortcut } from "@/components/ui";
+import { formatDmyHm } from "@/lib/format";
+import { ModalDialog, useConfirm, useShortcut } from "@/components/ui";
 import { EvidencePanel } from "./evidence-panel";
 import { PlannedNote } from "./planned";
-import { focusField, SectionEditor, SourceBadge, ValueText } from "./section-editor";
+import { focusField, SectionEditor, SourceMark, ValueText } from "./section-editor";
 import { ProgressBar, SectionNav, StatusMark } from "./section-nav";
 import { GOTO_EVENT, type GotoDetail } from "./goto";
 import { useMediaQuery } from "./ux-local";
@@ -27,8 +27,8 @@ const btn =
 /**
  * The report's sections, switched in the browser (no server round trip): `?section=` is updated with
  * history.pushState so a link or a refresh opens the same section and Back returns to the previous one.
- * Wide screens: section list | form | files. Below xl the list is a select bar on top; below lg the files open in a
- * bottom sheet.
+ * From xl (1280 px): section list | form | files (sticky, own scroll). Below xl the list is a select bar on top and
+ * the files open in a drawer from the right (a bottom sheet on phones).
  */
 export function ReportWorkspace({
   caseId,
@@ -76,7 +76,8 @@ export function ReportWorkspace({
 
   const confirm = useConfirm();
   const finePointer = useMediaQuery("(pointer: fine)", true);
-  const wide = useMediaQuery("(min-width: 1024px)", true);
+  // Files beside the form from 1280 px (with the section list: three columns); below that, a drawer.
+  const wide = useMediaQuery("(min-width: 1280px)", true);
   const contentRef = useRef<HTMLDivElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -199,7 +200,7 @@ export function ReportWorkspace({
   );
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-6 xl:grid-cols-[15rem_minmax(0,1fr)_24rem]">
+    <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[15rem_minmax(0,1fr)_24rem] xl:gap-6">
       <aside className="hidden xl:sticky xl:top-4 xl:block xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
         <SectionNav sections={sections} active={section.key} dirtyKey={dirtyKey} onSelect={(k) => void go(k)} />
       </aside>
@@ -244,29 +245,26 @@ export function ReportWorkspace({
 
         <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border px-4 py-3">
           <div className="min-w-0">
-            <p className="text-xs text-text-muted tabular-nums">
-              Section {index + 1} of {sections.length}
-            </p>
             <h2 id="section-h" ref={headingRef} tabIndex={-1} className="flex scroll-mt-32 items-center gap-2 text-base font-semibold outline-none">
               <StatusMark s={section} />
               <span className="min-w-0 break-words">{section.title}</span>
+              <span className="sr-only">
+                , section {index + 1} of {sections.length}
+              </span>
             </h2>
-            <p className="mt-0.5 text-xs text-text-muted tabular-nums">
-              {section.filled}/{section.total} filled
-              {status.missing > 0 ? <span className="text-warning"> · {status.label}</span> : section.requiredTotal > 0 ? " · all required filled" : ""}
-              {section.lastUpdatedAt && <> · last change {formatDateTime(section.lastUpdatedAt)}</>}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {total.requiredFilled < total.requiredTotal ? (
-              <button type="button" className={btn} onClick={jumpMissing} title="Alt+M">
-                Next missing required
-                <Badge tone="warning">{total.requiredTotal - total.requiredFilled}</Badge>
-              </button>
-            ) : (
-              total.requiredTotal > 0 && <span className="text-sm text-success">✓ All required fields filled</span>
+            {(status.missing > 0 || section.lastUpdatedAt) && (
+              <p className="mt-0.5 text-xs text-text-muted tabular-nums">
+                {status.missing > 0 && <span className="text-warning">{status.label}</span>}
+                {status.missing > 0 && section.lastUpdatedAt && " · "}
+                {section.lastUpdatedAt && <>Last change {formatDmyHm(section.lastUpdatedAt)}</>}
+              </p>
             )}
           </div>
+          {total.requiredFilled < total.requiredTotal && (
+            <button type="button" className={btn} onClick={jumpMissing} title="Alt+M" aria-keyshortcuts="Alt+M">
+              Next empty required
+            </button>
+          )}
         </div>
 
         <div ref={contentRef} key={section.key} className="animate-fade-in space-y-4 px-4 pt-4 pb-0">
@@ -294,8 +292,11 @@ export function ReportWorkspace({
                       {f.label}
                       {f.required && <span aria-hidden="true" className="text-danger"> *</span>}
                     </dt>
-                    <dd className="mt-1 text-sm">
-                      <ValueText f={f} /> <SourceBadge f={f} />
+                    <dd className="mt-1 flex items-start gap-1.5 text-sm">
+                      <span className="min-w-0">
+                        <ValueText f={f} />
+                      </span>
+                      <SourceMark f={f} className="mt-0.5" />
                     </dd>
                   </div>
                 ))}
@@ -319,12 +320,28 @@ export function ReportWorkspace({
       </section>
 
       {wide ? (
-        <aside aria-labelledby="files-h" className="lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto">
+        // ≥ 1280 px: the files stay beside the form and scroll on their own.
+        <aside aria-label="Files for this section" className="sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain">
           {filesPanel}
         </aside>
       ) : (
-        <ModalDialog open={sheetOpen} onClose={() => setSheetOpen(false)} title={`Files for “${section.title}”`} size="lg">
-          {filesPanel}
+        // Narrower: a drawer from the right (a bottom sheet on phones, from the dialog's own phone styles).
+        <ModalDialog
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          title={`Files for “${section.title}”`}
+          bare
+          // open:flex only: a display utility on a closed <dialog> would override the browser's display: none.
+          className="overflow-hidden open:flex open:flex-col sm:my-0! sm:mr-0! sm:ml-auto! sm:h-dvh! sm:max-h-dvh! sm:w-[28rem]! sm:max-w-[calc(100%-3rem)]! sm:rounded-none! sm:rounded-l-lg! sm:border-y-0! sm:border-r-0!"
+        >
+          <div className="flex shrink-0 items-center justify-end border-b border-border px-2 py-1">
+            <button type="button" className={btn} onClick={() => setSheetOpen(false)} aria-label="Close files">
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [&>.dash-card]:rounded-none [&>.dash-card]:border-0 [&>.dash-card]:shadow-none">{filesPanel}</div>
         </ModalDialog>
       )}
     </div>

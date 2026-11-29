@@ -63,6 +63,49 @@ export function reportStage(status: CaseStatus, approvals: ApprovalLite[] | null
 }
 
 // ---------------------------------------------------------------------
+// Reports list (docs/17 "Reports list": which report should I work on next?)
+// ---------------------------------------------------------------------
+/**
+ * The one stage chip of a list row: "Changes requested" replaces "In progress" when the latest approval asked for
+ * changes (the exception is what matters); null for a cancelled case.
+ */
+export function listStage(status: CaseStatus, approvals: ApprovalLite[] | null | undefined): { label: string; tone: Tone } | null {
+  const s = reportStage(status, approvals);
+  if (!s) return null;
+  if (s === "in_progress" && latestApproval(approvals)?.decision === "changes_requested") return APPROVAL_DECISIONS.changes_requested;
+  return REPORT_STAGES[s];
+}
+
+/** Highest report version of a case (0 = none generated yet). */
+export function latestVersionNo(reports: { version: number }[] | null | undefined): number {
+  return Math.max(0, ...(reports ?? []).map((r) => r.version));
+}
+
+/** Office staff see only their own cases (D44), so an Owner column or filter would only repeat their own name. */
+export function showOwnerColumn(role: UserRole): boolean {
+  return role !== "office";
+}
+
+/** The default list order puts these first (by due date, so overdue ones lead), then the sent reports. */
+export const OPEN_LIST_STATUSES: CaseStatus[] = [...STAGE_STATUSES.in_progress, "orchestrator_review"];
+
+/**
+ * Splits one page's row range (inclusive, as .range()) over two ordered queries: the first holding `firstTotal`
+ * rows, the second the rest. null = that query is not needed for this page.
+ */
+export function splitPageRange(
+  from: number,
+  to: number,
+  firstTotal: number,
+): { first: [number, number] | null; second: [number, number] | null } {
+  const n = Math.max(0, firstTotal);
+  return {
+    first: from < n ? [from, Math.min(to, n - 1)] : null,
+    second: to >= n ? [Math.max(0, from - n), to - n] : null,
+  };
+}
+
+// ---------------------------------------------------------------------
 // Progress
 // ---------------------------------------------------------------------
 export type ProgressRow = { case_id: string; required_total: number | null; required_filled: number | null; fields_total: number | null; fields_filled: number | null };
@@ -366,6 +409,33 @@ export const VALUE_SOURCES: Record<FieldSource, { label: string; tone: Tone }> =
   suggestion: { label: "Suggestion", tone: "success" },
   llm: { label: "AI", tone: "warning" },
 };
+
+/**
+ * Where a value came from, shown only when it was not typed by office staff (docs/17: provenance as a small mark with
+ * a tooltip). `office` → null.
+ */
+export const VALUE_ORIGINS: Record<Exclude<FieldSource, "office">, { label: string; tip: string; icon: "mail" | "file" | "ai" }> = {
+  email_parser: { label: "From email", tip: "Read from the insurer's email", icon: "mail" },
+  suggestion: { label: "From a file", tip: "Accepted from a value read in a file", icon: "file" },
+  llm: { label: "Filled by AI", tip: "Filled by AI: check it", icon: "ai" },
+};
+
+export type ValueOrigin = (typeof VALUE_ORIGINS)[keyof typeof VALUE_ORIGINS];
+
+export function valueOrigin(source: FieldSource | null | undefined): ValueOrigin | null {
+  if (!source || source === "office") return null;
+  return VALUE_ORIGINS[source] ?? null;
+}
+
+/**
+ * The single, short hint line under a report field: a value stored in a format the input cannot show comes first
+ * (it needs attention), else the template's help text. null = no hint line.
+ */
+export function fieldHint(f: { asText: boolean; value: string; help: string | null }): string | null {
+  if (f.asText) return `Stored as “${f.value}”, not in the expected format.`;
+  const help = f.help?.trim();
+  return help ? help : null;
+}
 
 export type WorkspaceField = {
   id: string;

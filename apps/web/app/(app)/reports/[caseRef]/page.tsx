@@ -2,11 +2,20 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDmyHm } from "@/lib/format";
 import type { SearchParams } from "@/lib/list-params";
-import { approvalModel, canManageCase, dueLabel, editLock, REPORT_STAGES, reportStage, workspaceTotals } from "@/lib/reports";
-import { isStale, lastChange, lockBanner, primaryAction, readinessChecklist } from "@/lib/report-workspace";
-import { Badge, buttonClass, ErrorState, InlineAlert, PageHeader, StatusBadge } from "@/components/ui";
+import { approvalModel, canManageCase, dueLabel, editLock, workspaceTotals } from "@/lib/reports";
+import {
+  approvalCardMode,
+  isStale,
+  lastChange,
+  lockBanner,
+  primaryAction,
+  readinessChecklist,
+  slimBarItems,
+  slimGenerateReason,
+} from "@/lib/report-workspace";
+import { buttonClass, ErrorState, InlineAlert, PageHeader } from "@/components/ui";
 import { ApprovalCard } from "@/components/reports/approval-card";
 import { SendCard } from "@/components/reports/send-card";
 import { ReportWorkspace } from "@/components/reports/workspace";
@@ -52,10 +61,7 @@ export default async function ReportWorkspacePage({
   // Relevance and labels stay open after approval (they do not change the values); ownership as D44.
   const filesEditable = canManageCase(me.role, c.office_owner_id, me.id);
   const totals = workspaceTotals(ws.sections);
-  const stage = reportStage(
-    c.status,
-    ws.versions.flatMap((v) => (v.approval ? [v.approval] : [])),
-  );
+  const insuredName = ws.valuesByKey.insured_name?.trim() || null;
   const approval = approvalModel({
     role: me.role,
     ownsCase,
@@ -68,14 +74,22 @@ export default async function ReportWorkspacePage({
   const lastValueChangeAt = lastChange(ws.sections.map((s) => s.lastUpdatedAt));
   const latestLite = latestRow ? { version: latestRow.version, created_at: latestRow.created_at } : null;
   const primary = primaryAction({ editable: lock.editable, approval, stale: isStale(latestLite, lastValueChangeAt) });
+  const requiredMissing = totals.requiredTotal - totals.requiredFilled;
+  const firstMissingSection = ws.sections.find((s) => s.requiredFilled < s.requiredTotal)?.key ?? null;
+  const tasksHref = `/cases/${encodeURIComponent(c.case_ref)}#tasks-h`;
   const readiness = readinessChecklist({
-    requiredMissing: totals.requiredTotal - totals.requiredFilled,
-    firstMissingSection: ws.sections.find((s) => s.requiredFilled < s.requiredTotal)?.key ?? null,
+    requiredMissing,
+    firstMissingSection,
     openTasks: ws.openTasks,
-    tasksHref: `/cases/${encodeURIComponent(c.case_ref)}#tasks-h`,
+    tasksHref,
     latest: latestLite,
     lastValueChangeAt,
   });
+  // Nothing to approve yet while required fields are empty and no version exists: a slim bar instead of the card.
+  const slim =
+    approvalCardMode({ requiredMissing, versions: ws.versions.length }) === "slim"
+      ? { items: slimBarItems({ requiredMissing, firstMissingSection, openTasks: ws.openTasks, tasksHref }), reason: slimGenerateReason(requiredMissing) }
+      : null;
   const banner = lockBanner({
     role: me.role,
     ownsCase,
@@ -117,14 +131,33 @@ export default async function ReportWorkspacePage({
 
   return (
     <>
+      {/* Ref + insured name; one muted line of facts (the stage lives in the approval card, the owner is the user). */}
       <PageHeader
         title={c.case_ref}
         breadcrumbs={[{ label: "Reports", href: "/reports" }, { label: c.case_ref }]}
-        badges={
-          <>
-            {stage && <Badge tone={REPORT_STAGES[stage].tone}>{REPORT_STAGES[stage].label}</Badge>}
-            <StatusBadge kind="case_status" value={c.status} />
-          </>
+        badges={insuredName ? <span className="min-w-0 break-words text-lg font-normal text-text sm:text-xl">{insuredName}</span> : undefined}
+        description={
+          <span className="flex flex-wrap gap-x-2 gap-y-0.5">
+            <span>Claim {c.insurer_claim_no}</span>
+            <span aria-hidden="true">·</span>
+            <span>{c.insurer?.name ?? "Unknown insurer"}</span>
+            {sent && ws.lastSubmission ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Sent {formatDmyHm(ws.lastSubmission.submitted_at)}</span>
+              </>
+            ) : (
+              c.due_at && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className={due?.overdue && !sent ? "font-medium text-danger" : undefined}>
+                    Due {formatDate(c.due_at)}
+                    {due && !sent && ` (${due.text})`}
+                  </span>
+                </>
+              )
+            )}
+          </span>
         }
         actions={
           ws.template ? (
@@ -135,33 +168,6 @@ export default async function ReportWorkspacePage({
           ) : undefined
         }
       />
-      <p className="-mt-4 mb-5 flex flex-wrap gap-x-2 gap-y-0.5 text-sm text-text-muted">
-        <span>{c.insurer?.name ?? "Unknown insurer"}</span>
-        <span aria-hidden="true">·</span>
-        <span>Claim {c.insurer_claim_no}</span>
-        {ws.template && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>
-              {ws.template.name} v{ws.template.version}
-              {!ws.template.is_active && " (older version)"}
-            </span>
-          </>
-        )}
-        <span aria-hidden="true">·</span>
-        <span>Owner {c.owner ?? "unassigned"}</span>
-        <span aria-hidden="true">·</span>
-        <span className={due?.overdue && !sent ? "font-medium text-danger" : undefined}>
-          Due {formatDate(c.due_at)}
-          {due && !sent && ` (${due.text})`}
-        </span>
-        {ws.lastSubmission && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>Sent {formatDateTime(ws.lastSubmission.submitted_at)}</span>
-          </>
-        )}
-      </p>
 
       {banner && (
         <div className="mb-4">
@@ -196,6 +202,7 @@ export default async function ReportWorkspacePage({
             model={approval}
             primary={primary}
             readiness={readiness}
+            slim={slim}
             versions={ws.versions}
             outputFormats={ws.template.output_formats}
             editable={lock.editable}

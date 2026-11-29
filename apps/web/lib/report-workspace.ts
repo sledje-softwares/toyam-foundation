@@ -47,6 +47,16 @@ export function sectionStatus(s: SectionCounts): SectionStatus {
   return { state: "empty", missing: 0, label: "Nothing filled (all optional)" };
 }
 
+/**
+ * The quiet line under a section in the section list (docs/17): "x/y filled", plus the required fields left when
+ * there are any; nothing for an untouched section with no required field left.
+ */
+export function sectionNavMeta(s: SectionCounts): { filled: string; missing: number } | null {
+  const missing = sectionStatus(s).missing;
+  if (missing === 0 && s.filled === 0) return null;
+  return { filled: `${s.filled}/${s.total} filled`, missing };
+}
+
 export type OverallProgress = SectionCounts & {
   /** 0–100, by required fields (by all fields when the template has no required ones). */
   percent: number;
@@ -194,7 +204,49 @@ export function readinessChecklist(input: {
   ];
 }
 
-export type PrimaryKind = "generate" | "request" | "approve_own" | "decide" | "waiting" | "send" | "blocked" | "none";
+/**
+ * The versions & approval card is a slim bar while required fields are still empty and nothing was generated
+ * (docs/17): there is nothing to approve yet and the next step is writing. It opens into the full card once every
+ * required field is filled or a version exists.
+ */
+export function approvalCardMode(input: { requiredMissing: number; versions: number }): "slim" | "full" {
+  return input.requiredMissing > 0 && input.versions === 0 ? "slim" : "full";
+}
+
+export type SlimItem = {
+  id: "required" | "tasks";
+  text: string;
+  /** Opens the section with the first empty required field. */
+  section: string | null;
+  /** Opens the field tasks. */
+  href: string | null;
+  actionLabel: string | null;
+};
+
+/** What the slim bar says: the required fields left (with a way to the first), and open field work if any. */
+export function slimBarItems(input: { requiredMissing: number; firstMissingSection: string | null; openTasks: number; tasksHref: string }): SlimItem[] {
+  const items: SlimItem[] = [];
+  const n = input.requiredMissing;
+  if (n > 0) {
+    items.push({
+      id: "required",
+      text: `${n} required ${n === 1 ? "field" : "fields"} left`,
+      section: input.firstMissingSection,
+      href: null,
+      actionLabel: input.firstMissingSection ? "Go to first" : null,
+    });
+  }
+  const t = input.openTasks;
+  if (t > 0) items.push({ id: "tasks", text: `${t} field ${t === 1 ? "task" : "tasks"} open`, section: null, href: input.tasksHref, actionLabel: "See tasks" });
+  return items;
+}
+
+/** Why Generate is not offered yet in the slim bar (the count is already on the bar). */
+export function slimGenerateReason(requiredMissing: number): string {
+  return requiredMissing === 1 ? "Fill the required field first." : "Fill the required fields first.";
+}
+
+export type PrimaryKind ="generate" | "request" | "approve_own" | "decide" | "waiting" | "send" | "blocked" | "none";
 
 export type PrimaryAction = { kind: PrimaryKind; label: string; hint: string | null };
 
