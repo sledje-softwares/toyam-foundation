@@ -2,19 +2,25 @@
 // Shots are compressed, copied into the app sandbox (never the gallery) and hashed while the operator
 // keeps shooting; Done queues them with the composer's caption and category chip. Opened from a checklist row
 // ("Shoot", case screen) the draft's category is that item's and the bottom bar names the item (`item` param).
+// Without camera access the screen asks once per open (system prompt), then shows "Allow camera" or, when the
+// permission is permanently denied, "Open settings"; it re-checks when the app comes back. Location is asked only
+// after the preview is up (src/ui-logic/cameraAccess.ts) and never blocks a photo.
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, BackHandler, Image, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
+import { ActivityIndicator, Alert, Animated, AppState, BackHandler, Image, Linking, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { drafts } from '../src/capture/draft';
 import { buildNewItems, gpsFrom, type PreparedFile } from '../src/capture/item';
 import { CaptureError, discardPrepared, prepareCameraShot } from '../src/capture/prepare';
 import type { Gps } from '../src/outbox/types';
-import { colors, s } from '../src/theme';
-import { Banner, Btn } from '../src/ui/components';
+import { colors, s, size, space } from '../src/theme';
+import { cameraGate, cameraGateText, locationStep, shouldAutoAskCamera } from '../src/ui-logic/cameraAccess';
+import { Banner } from '../src/ui/components';
+import { EmptyState } from '../src/ui/EmptyState';
 import { Icon } from '../src/ui/Icon';
+import { IconButton } from '../src/ui/kit';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { EnterItem, haptic, PressableScale, timing, useConfirm, useReducedMotion, useSnackbar } from '../src/ui/ux';
 
@@ -27,7 +33,10 @@ export default function Camera() {
   const router = useRouter();
   const { outbox, storage, guardCapture, snapshot } = useOffline();
   const online = snapshot.online;
-  const [perm, requestPerm] = useCameraPermissions();
+  const [perm, requestPerm, getPerm] = useCameraPermissions();
+  const gate = cameraGate(perm);
+  const askedCamera = useRef(false);
+  const [previewReady, setPreviewReady] = useState(false);
   const cam = useRef<CameraView>(null);
   const [torch, setTorch] = useState(false);
   const [shots, setShots] = useState<Shot[]>([]);
@@ -44,15 +53,38 @@ export default function Camera() {
   const sent = useRef(false);
   const closed = useRef(false);
 
-  // GPS: asked once, politely; refusal is fine, photos go without location.
+  // Camera: the system prompt once per open (opening the camera is the request); "Only this time" grants simply ask
+  // again on the next open. Re-read when the app comes back (from the phone settings or a system prompt).
   useEffect(() => {
+    if (!shouldAutoAskCamera(gate, askedCamera.current)) return;
+    askedCamera.current = true;
+    requestPerm().catch(() => undefined);
+  }, [gate, requestPerm]);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') getPerm().catch(() => undefined); });
+    return () => sub.remove();
+  }, [getPerm]);
+
+  // GPS: asked once per open and only after the preview is up (never stacked on the camera prompt); refusal is
+  // fine, photos go without location.
+  useEffect(() => {
+    if (!previewReady) return;
     let sub: Location.LocationSubscription | null = null;
     let live = true;
     void (async () => {
-      let p = await Location.getForegroundPermissionsAsync();
-      if (p.status !== 'granted' && p.canAskAgain) p = await Location.requestForegroundPermissionsAsync();
+      let step;
+      try {
+        let p = await Location.getForegroundPermissionsAsync();
+        step = locationStep({ previewReady, perm: p, askedThisOpen: false });
+        if (step === 'ask') {
+          p = await Location.requestForegroundPermissionsAsync();
+          step = locationStep({ previewReady, perm: p, askedThisOpen: true });
+        }
+      } catch {
+        step = 'none';
+      }
       if (!live) return;
-      if (p.status !== 'granted') {
+      if (step !== 'use') {
         setGpsNote(NO_GPS_TEXT);
         return;
       }
@@ -71,7 +103,7 @@ export default function Camera() {
       live = false;
       sub?.remove();
     };
-  }, []);
+  }, [previewReady]);
 
   // Leaving without Send: remove the unsent shots from the sandbox.
   useEffect(() => {
@@ -184,17 +216,24 @@ export default function Camera() {
     }
   }
 
-  if (!perm) return <View style={[s.screen, { backgroundColor: '#000' }]} />;
-  if (!perm.granted) {
+  if (gate === 'loading') return <View style={[s.screen, { backgroundColor: '#000' }]} />;
+  const gateText = cameraGateText(gate);
+  if (gateText) {
+    // One question: why can't I take photos and how do I fix it? One action: ask again / open the phone settings.
     return (
-      <SafeAreaView style={[s.screen, s.pad]}>
-        <Stack.Screen options={{ title: 'Camera' }} />
-        <Text style={s.title}>Camera</Text>
-        <Text style={[s.text, { marginTop: 12 }]}>The app needs the camera to take photos for your cases. Photos stay inside the app and are not saved to your gallery.</Text>
-        {perm.canAskAgain ? <Btn label="Allow camera" onPress={() => void requestPerm()} /> : (
-          <Text style={[s.muted, { marginTop: 12 }]}>Camera access is turned off. Allow it for this app in the phone settings.</Text>
-        )}
-        <Btn label="Back" secondary onPress={() => router.back()} />
+      <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
+        <View style={{ minHeight: size.header, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space.xs }}>
+          <IconButton name="cross" accessibilityLabel="Close camera" onPress={() => void close()} />
+        </View>
+        <EmptyState
+          icon="camera" title={gateText.title} body={gateText.body}
+          actionLabel={gateText.actionLabel} actionVariant="primary"
+          onAction={gateText.action === 'ask'
+            ? () => { requestPerm().catch(() => undefined); }
+            : () => { Linking.openSettings().catch(() => undefined); }}
+          secondaryLabel={gateText.dismissLabel} onSecondary={() => void close()}
+          style={{ paddingBottom: size.header + space.xxxl }}
+        />
       </SafeAreaView>
     );
   }
@@ -204,7 +243,7 @@ export default function Camera() {
       <Stack.Screen options={{ headerShown: false }} />
       {storage.banner ? <Banner kind="warning" text={storage.banner} /> : null}
       <View style={{ flex: 1 }}>
-        <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter={false} />
+        <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter={false} onCameraReady={() => setPreviewReady(true)} />
         <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: flash }} />
       </View>
       {gpsNote ? <Text style={{ color: '#fff', fontSize: 15, padding: 8, backgroundColor: '#0008' }}>{gpsNote}</Text> : null}
