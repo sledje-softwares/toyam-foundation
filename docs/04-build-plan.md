@@ -22,6 +22,7 @@ Status legend: ✅ done · 🟡 in progress · 🗄 database layer done (migrati
 | M9 | Dashboard & Alerts | Workload, ageing, turnaround, escalations | 3 | 🟡 dashboard structure ✅; cost tile after 6.10 |
 | M10 | Security, Audit & Compliance | Access tests, devices, backups, archive, retention | 2 | 🟡 RLS tested; archive jobs pending |
 | M11 | Testing, Pilot & Rollout | UAT, training, two-week pilot, go-live | 10 | ⬜ |
+| P2 | Phase 2 — Intelligence | Format, formatter box, AI drafts with evidence references, cross-verification, gap checklist (docs/17) | — | ⬜ design only; hosted waits for Q22 |
 | | **Total** | | **≈ 76 working days (≈ 15 weeks)** | |
 
 ## 2. Module breakdown
@@ -172,6 +173,28 @@ Workload per office employee and operator; ageing vs. TAT; turnaround per stage 
 ### M11 — Testing, Pilot & Rollout (10 days) ⬜
 
 Acceptance testing; training; two-week pilot (one insurer, 2–3 operators) in parallel with WhatsApp; fixes; go-live.
+
+### Phase 2 — Intelligence (design `docs/17-phase2-intelligence.md`, D58–D67)
+
+Office-side writing help and checks in the report workspace. Text features use Anthropic Claude (D59, 2026-11-30; DeepSeek later); hosted use with real case data waits for Q22, local development uses the `stub` provider. Work packages WP1–WP7 for parallel worktrees: docs/17 "Work packages".
+
+| # | Piece | Output | Status |
+|---|---|---|---|
+| P2.1 | Template assist and check attributes | YAML `assist: draft \| format \| none`, `check: {kind, group}`; loader derives `text_shape` / `text_markup` from the layout; draft refused on conclusion fields; migration `20261130000000_template_field_assist` (D61) | ⬜ |
+| P2.2 | Model usage log, limits, budget | `model_calls`, `report_assist_begin` / `report_assist_finish`, per-user / per-case limits, monthly budget with 80 % alert (D65; also closes 6.10's cost table) | ⬜ |
+| P2.3 | Text adapter, redaction, prompts | `_shared/assist`: `anthropic` / `stub` / `off` adapters, ID-number redaction, delimiting, deterministic cached prefix, output parser and shape joiners (D59, D66) | ⬜ |
+| P2.4 | Edge function `report-assist` | Actions `format`, `draft`, `crosscheck` (with the internal name check); caller's JWT for reads, staff and scope checks, error codes, README | ⬜ |
+| P2.5 | Provenance on save | `save_case_field_values(…, p_assist)`; `source = 'llm'` on an unchanged model output, `edited` otherwise (D62); migration `20261130200000_assist_value_source` | ⬜ |
+| P2.6 | Format action and preview | Format on every long-text field (or its selection), preview with Replace / Insert / Discard, undo toast, "AI · not saved" badge (D60) | ⬜ |
+| P2.7 | Sticky formatter box | Collapsed button, docked panel / bottom sheet at 390 px, Alt+J, in-memory state across sections, Copy / Insert / Replace into the last focused field (D60) | ⬜ |
+| P2.8 | Draft with evidence references | Draft / Redraft on `assist: draft` fields, "Draft empty fields" per section, reference chips, unsupported paragraphs, gaps (D61) | ⬜ |
+| P2.9 | Cross-check rules | `_shared/crosscheck` normalisers and comparisons for dates, amounts, vehicle / policy / claim numbers, names (D63) | ⬜ |
+| P2.10 | Name check and acknowledgements | LLM verdicts for unsettled name pairs, cache `name_match_verdicts`, `crosscheck_acknowledgements` + `acknowledge_crosscheck`; migration `20261130300000_crosscheck` | ⬜ |
+| P2.11 | Mismatch badges | Badge and popover beside the field (sources, reason, Use this value, Values are fine), counts in the section nav | ⬜ |
+| P2.12 | Gap checklist | Advisory readiness items: evidence per section, mandatory checklist items, unanswered office message, mismatches, empty draftable fields, placeholders (D64) | ⬜ |
+| P2.13 | Draft evaluation | 10 synthetic cases, invented-fact / unsupported / ID-number counts, model choice for Draft; needs Q22 | ⬜ |
+| P2.14 | Security review and probes | Injection, scope, provenance forgery, redaction; `services/sectest` probes | ⬜ |
+| P2.15 | Audio statement transcription | Deferred until voice notes (5.9) exist (D67) | ⬜ deferred |
 
 ## 3. Sequence and milestones
 
