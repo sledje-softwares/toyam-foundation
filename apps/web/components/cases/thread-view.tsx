@@ -29,7 +29,7 @@ function Files({ files }: { files: ThreadFile[] }) {
   return (
     <ul className="mt-2 flex flex-wrap gap-2 text-xs">
       {files.map((f) => (
-        <li key={f.id} className="max-w-full truncate rounded border border-border bg-surface px-2 py-1">
+        <li key={f.id} className="max-w-full truncate rounded-lg border border-slate-200 bg-surface px-2 py-1">
           <span aria-hidden="true">{f.evidence_type === "photo" ? "▣" : f.evidence_type === "audio" ? "♪" : "▤"} </span>
           {f.original_filename || `${f.evidence_type} file`}
           {f.comments && f.comments.length > 0 && (
@@ -102,7 +102,7 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
 
         if (m.kind === "request") {
           return (
-            <li key={m.id} className={`rounded border border-blue-300 bg-primary-soft p-3 text-sm ${enter}`}>
+            <li key={m.id} className={`rounded-xl border border-blue-200 bg-primary-soft/70 p-3 text-sm ${enter}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="info">Request</Badge>
                 {m.task && (
@@ -124,7 +124,7 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
         return (
           <li
             key={m.id}
-            className={`rounded border p-3 text-sm ${staff ? "border-l-4 border-amber-300 border-l-amber-500 bg-warning-soft" : "border-border bg-surface"} ${enter}`}
+            className={`rounded-xl border p-3 text-sm ${staff ? "border-l-4 border-amber-200 border-l-amber-400 bg-warning-soft" : "border-slate-200 bg-surface"} ${enter}`}
           >
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">{m.sender?.full_name ?? "Unknown"}</span>

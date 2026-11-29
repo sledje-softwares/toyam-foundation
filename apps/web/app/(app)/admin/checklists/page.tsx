@@ -35,7 +35,7 @@ export default async function ChecklistsPage({ searchParams }: { searchParams: P
       .limit(2000),
     supabase.from("insurers").select("id, name").order("name"),
   ]);
-  const header = <PageHeader title="Checklists" breadcrumbs={[{ label: "Admin" }, { label: "Checklists" }]} actions={<ButtonLink href={`${BASE}/new`}>New checklist</ButtonLink>} />;
+  const header = <PageHeader title="Checklists" titleHidden actions={<ButtonLink href={`${BASE}/new`}>New checklist</ButtonLink>} />;
   if (tpl.error) {
     return (
       <>

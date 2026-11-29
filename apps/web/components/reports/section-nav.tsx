@@ -64,7 +64,7 @@ export function SectionNav({
   const total = overallProgress(sections);
 
   return (
-    <nav aria-label="Report sections" className="rounded border border-border bg-surface">
+    <nav aria-label="Report sections" className="dash-card overflow-hidden">
       <div className="border-b border-border px-3 py-3">
         <h2 className="mb-2 text-sm font-semibold">Sections</h2>
         <ProgressBar percent={total.percent} text={total.text} />

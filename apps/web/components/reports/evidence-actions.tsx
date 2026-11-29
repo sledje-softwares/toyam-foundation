@@ -98,12 +98,12 @@ function LabelForm({
         });
       }}
     >
-      <div className="max-h-64 overflow-y-auto rounded border border-border p-1">
+      <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 p-1">
         {options.map((o) => (
           <Checkbox key={o.id} name="category_id" value={o.id} label={o.name} defaultChecked={current.includes(o.id)} className="w-full" />
         ))}
       </div>
-      <p className="text-xs text-text-muted">Up to 5. Clear every box to remove the label. Your choice replaces the AI&apos;s.</p>
+      <p className="text-xs text-text-muted">Up to 5</p>
       <div className="flex justify-end">
         <Button type="submit" variant="secondary" disabled={pending}>
           {pending ? "Saving…" : "Save label"}

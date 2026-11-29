@@ -10,12 +10,10 @@ import {
   FIELD_SOURCE_LABELS,
   intakeFieldRows,
   isTerminal,
-  newTaskHref,
   REASON_MAX,
   TASK_KIND_LABELS,
 } from "@/lib/cases";
 import { nextStep, taskHref } from "@/lib/case-flow";
-import { canRaiseTask } from "@/lib/tasks";
 import { Badge, ErrorState, StatusBadge } from "@/components/ui";
 import { NextStepCard } from "@/components/cases/next-step-card";
 import { ReassignForm, RetryAssignButton } from "@/components/cases/reassign-form";
@@ -37,9 +35,9 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 
 function Card({ title, id, actions, children }: { title: string; id: string; actions?: React.ReactNode; children: React.ReactNode }) {
   return (
-    <section aria-labelledby={id} className="scroll-mt-20 rounded border border-border bg-surface p-4 sm:p-5">
+    <section aria-labelledby={id} className="dash-card scroll-mt-20 p-4 sm:p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 id={id} className="text-lg font-semibold">
+        <h2 id={id} className="text-base font-semibold">
           {title}
         </h2>
         {actions}
@@ -126,43 +124,38 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
       <NextStepCard step={step} className="lg:col-span-2" />
 
       <div className="space-y-4 sm:space-y-6">
-        <Card
-          title="Field tasks"
-          id="tasks-h"
-          actions={
-            canRaiseTask(c.status) && (
-              <Link href={newTaskHref(c.case_ref)} className="inline-flex min-h-11 items-center text-sm text-primary underline hover:no-underline sm:min-h-0">
-                Assign field task
-              </Link>
-            )
-          }
-        >
+        <Card title="Field tasks" id="tasks-h">
           {flow.error ? (
             <ErrorState what="The field tasks" />
           ) : flow.tasks.length === 0 ? (
-            <p className="text-sm text-text-muted">No field work yet.</p>
+            <p className="text-sm text-slate-400">None yet</p>
           ) : (
-            <ul className="-mx-2 divide-y divide-border text-sm">
+            <ul className="space-y-2 text-sm">
               {flow.tasks.map((t) => {
                 const p = t.checklist;
                 return (
                   <li key={t.id}>
-                    <Link href={taskHref(t.id)} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded px-2 py-2.5 hover:bg-primary-soft">
-                      <span className="font-medium text-primary">{t.title}</span>
-                      <span className="text-text-muted">{TASK_KIND_LABELS[t.kind]}</span>
-                      <span>{t.assignee ?? "Unassigned"}</span>
-                      <StatusBadge kind="task_status" value={t.status} />
-                      {p && (
-                        <span className={p.mandatoryMissing ? "text-warning" : "text-text-muted"}>
-                          Checklist {p.done}/{p.total}
-                          {p.mandatoryMissing > 0 && ` · ${p.mandatoryMissing} required missing`}
+                    <Link
+                      href={taskHref(t.id)}
+                      className="flex items-start gap-3 rounded-xl border border-slate-200/80 px-3.5 py-2.5 transition-colors hover:border-primary/40 hover:bg-primary-soft/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium text-primary">{t.title}</span>
+                        <span className="mt-0.5 block text-xs text-text-muted">
+                          {[TASK_KIND_LABELS[t.kind], t.assignee ?? "Unassigned", `${t.files} ${t.files === 1 ? "file" : "files"}`].join(" · ")}
+                          {p && (
+                            <span className={p.mandatoryMissing ? "font-medium text-warning" : ""}>
+                              {" · "}Checklist {p.done}/{p.total}
+                              {p.mandatoryMissing > 0 && ` · ${p.mandatoryMissing} required missing`}
+                            </span>
+                          )}
                         </span>
-                      )}
-                      <span className="text-text-muted">
-                        {t.files} {t.files === 1 ? "file" : "files"}
                       </span>
-                      <span className="text-text-muted sm:ml-auto">
-                        {t.completed_at ? `Done ${formatRelativeDay(t.completed_at, now)}` : t.due_at ? `Due ${formatDate(t.due_at)}` : ""}
+                      <span className="flex shrink-0 flex-col items-end gap-1">
+                        <StatusBadge kind="task_status" value={t.status} />
+                        <span className="whitespace-nowrap text-xs text-text-muted">
+                          {t.completed_at ? `Done ${formatRelativeDay(t.completed_at, now)}` : t.due_at ? `Due ${formatDate(t.due_at)}` : ""}
+                        </span>
                       </span>
                     </Link>
                   </li>
@@ -171,7 +164,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
             </ul>
           )}
           {flow.outbox.length > 0 && (
-            <div className="mt-3 rounded bg-warning-soft p-3 text-sm text-warning">
+            <div className="mt-3 rounded-xl border border-amber-200 bg-warning-soft p-3 text-sm text-warning">
               <p className="font-medium">Files still on phones</p>
               <ul className="mt-1 space-y-0.5">
                 {flow.outbox.map((o) => (
@@ -186,7 +179,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
           )}
         </Card>
 
-        <Card title="Intake fields" id="intake-h">
+        <Card title="Details" id="intake-h">
           <dl className="mb-4 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-2 text-sm">
             {details.map((d) => (
               <div key={d.label} className="contents">
@@ -196,7 +189,7 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
             ))}
           </dl>
           {c.suspicion_summary && (
-            <p className="mb-4 whitespace-pre-wrap rounded bg-bg p-3 text-sm">
+            <p className="mb-4 whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm">
               <span className="font-medium">Why it was referred: </span>
               {c.suspicion_summary}
             </p>
@@ -204,9 +197,9 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
           {fieldDefs.error || values.error ? (
             <ErrorState what="The intake fields" />
           ) : !c.template_id ? (
-            <p className="text-sm text-text-muted">This case has no template, so it has no intake fields.</p>
+            <p className="text-sm text-slate-400">No template</p>
           ) : intake.length === 0 ? (
-            <p className="text-sm text-text-muted">The template has no intake fields.</p>
+            <p className="text-sm text-slate-400">No intake fields</p>
           ) : (
             <dl className="grid grid-cols-1 gap-x-4 border-t border-border pt-4 text-sm sm:grid-cols-[minmax(8rem,max-content)_1fr] sm:gap-y-2">
               {intake.map((f, i) => {
@@ -257,13 +250,12 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
               <ReassignForm caseId={c.id} caseRef={c.case_ref} options={options} action={reassignCaseAction} reasonMax={REASON_MAX} />
             </div>
           )}
-          {!canReassign && <p className="mt-3 text-xs text-text-muted">Only an orchestrator or admin can reassign a case.</p>}
 
           <h3 className="mt-5 text-sm font-semibold">Recent assignments</h3>
           {assignments.error ? (
             <p className="mt-1 text-sm text-danger">Could not load the assignment history.</p>
           ) : (assignments.data ?? []).length === 0 ? (
-            <p className="mt-1 text-sm text-text-muted">None yet.</p>
+            <p className="mt-1 text-sm text-slate-400">None yet</p>
           ) : (
             <ol className="mt-2 space-y-2 text-sm">
               {(assignments.data ?? []).map((a) => (
@@ -278,8 +270,8 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
             </ol>
           )}
           <p className="mt-3 text-sm">
-            <Link href={caseHref(c.case_ref, "history")} className="text-primary underline hover:no-underline">
-              Full history
+            <Link href={caseHref(c.case_ref, "history")} className="font-medium text-primary hover:underline">
+              Full history →
             </Link>
           </p>
         </Card>

@@ -18,7 +18,7 @@ import {
 } from "@/lib/cases";
 import { CLAIM_TYPE_LABELS, CLAIM_TYPES, isClaimType } from "@/lib/checklists";
 import { STATUS_MAPS } from "@/components/ui/badge";
-import { Badge, ButtonLink, DataTable, EmptyState, ErrorState, FilterBar, Pagination, PageHeader, StatusBadge, type Column } from "@/components/ui";
+import { Badge, ButtonLink, buttonClass, DataTable, EmptyState, ErrorState, FilterBar, Pagination, PageHeader, StatusBadge, type Column } from "@/components/ui";
 
 export const metadata = { title: "Cases" };
 
@@ -116,22 +116,40 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
 
   type Row = (typeof rows)[number];
   const allColumns: Column<Row>[] = [
-    { key: "case_ref", header: "Case ref", sortable: true, cell: (r) => r.case_ref },
-    { key: "insurer", header: "Insurer", cell: (r) => one(r.insurers)?.code ?? "—" },
-    { key: "claim_no", header: "Claim no.", cell: (r) => <span className="block max-w-40 truncate">{r.insurer_claim_no}</span> },
+    {
+      key: "case_ref",
+      header: "Case",
+      sortable: true,
+      // Ref in bold with the claim number under it (search covers both).
+      cell: (r) => (
+        <span className="block">
+          <span className="block whitespace-nowrap">{r.case_ref}</span>
+          <span className="block max-w-44 truncate text-xs font-normal text-text-muted">{r.insurer_claim_no}</span>
+        </span>
+      ),
+    },
+    {
+      key: "insurer",
+      header: "Insurer",
+      cell: (r) => (
+        <span className="whitespace-nowrap">
+          {one(r.insurers)?.code ?? "—"}
+          <span className="text-text-muted"> · {CLAIM_TYPE_LABELS[r.claim_type]}</span>
+        </span>
+      ),
+    },
     {
       key: "insured",
       header: "Insured",
       cell: (r) => <span className="block max-w-48 truncate">{insured.get(r.id) ?? <span className="text-text-muted">—</span>}</span>,
     },
-    { key: "claim_type", header: "Type", mobile: "hide", cell: (r) => CLAIM_TYPE_LABELS[r.claim_type] },
     { key: "status", mobile: "badge", header: "Status", cell: (r) => <StatusBadge kind="case_status" value={r.status} /> },
     {
       key: "owner",
       header: "Owner",
       cell: (r) => one(r.owner)?.full_name ?? <Badge tone="warning">Unassigned</Badge>,
     },
-    { key: "received_at", header: "Received", sortable: true, mobile: "hide", cell: (r) => formatDate(r.received_at) },
+    { key: "received_at", header: "Received", sortable: true, mobile: "hide", cell: (r) => <span className="whitespace-nowrap">{formatDate(r.received_at)}</span> },
     {
       key: "due_at",
       header: "Due",
@@ -139,8 +157,8 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
       cell: (r) => {
         const d = dueState(r.due_at, r.status, now);
         return (
-          <span className="flex flex-wrap items-center gap-2">
-            {formatDate(r.due_at)}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="whitespace-nowrap">{formatDate(r.due_at)}</span>
             {d.kind !== "done" && d.kind !== "none" && <Badge tone={d.tone}>{d.label}</Badge>}
           </span>
         );
@@ -158,24 +176,22 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
     <>
       <PageHeader
         title="Cases"
+        titleHidden
         actions={
           <>
             {ownerChoice && (
               <Link
                 href={buildHref(BASE, sp, { owner: mine ? null : "me" })}
                 aria-pressed={mine}
-                className="text-sm text-primary underline hover:no-underline"
+                className={buttonClass("secondary")}
               >
-                {mine ? "Show everyone's cases" : "Show my cases"}
+                {mine ? "Everyone's cases" : "My cases"}
               </Link>
             )}
             <ButtonLink href="/cases/new">New case</ButtonLink>
           </>
         }
       />
-      {!ownerChoice && (
-        <p className="mb-4 max-w-3xl text-sm text-text-muted">Cases assigned to you. An orchestrator assigns and reassigns cases.</p>
-      )}
       <Suspense>
         <FilterBar
           searchLabel="Search ref, claim no. or insured"
@@ -225,16 +241,7 @@ export default async function CasesPage({ searchParams }: { searchParams: Promis
             list={list}
             caption="Cases"
             empty={
-              <EmptyState
-                filtered={filtered}
-                title={ownerChoice ? "No open cases" : "No open cases assigned to you"}
-                description={
-                  ownerChoice
-                    ? "Cases are created from insurer emails, on their own or from the intake review. A case that came another way can be created here."
-                    : "An orchestrator assigns cases to you, or create one for a claim that did not arrive by email."
-                }
-                action={{ label: "Create a case", href: "/cases/new" }}
-              />
+              <EmptyState filtered={filtered} title="No open cases" action={{ label: "New case", href: "/cases/new" }} />
             }
           />
           <Pagination page={list.page} pageSize={list.pageSize} total={count ?? 0} basePath={BASE} searchParams={sp} />

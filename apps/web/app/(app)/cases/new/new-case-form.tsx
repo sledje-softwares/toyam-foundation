@@ -232,7 +232,7 @@ function CaseFieldsForm({
       <section className="space-y-4 rounded border border-border bg-surface p-4">
         <h2 className="text-base font-semibold">Assignment</h2>
         {owners ? (
-          <Field id={ctrlId("owner")} label="Owner" hint="Automatic assignment follows the assignment rules and availability." error={state.fieldErrors.owner}>
+          <Field id={ctrlId("owner")} label="Owner" error={state.fieldErrors.owner}>
             {(p) => (
               <Select {...p} name="owner" defaultValue={v("owner")[0] ?? AUTO_OWNER} options={[{ value: AUTO_OWNER, label: "Assign automatically" }, ...owners]} />
             )}
@@ -358,13 +358,11 @@ export function NewCaseForm({
                   <p className="flex min-h-9 flex-wrap items-center gap-x-2 text-sm">
                     <span className="font-medium">{templateLabel(insurer.templates[0])}</span>
                     <span className="text-text-muted">{insurer.templates[0].name}</span>
-                    <span className="text-xs text-text-muted">(the only one in use)</span>
                   </p>
                 </>
               ) : (
                 <fieldset>
                   <legend className="text-sm font-medium">Template</legend>
-                  <p className="text-xs text-text-muted">Arrow keys move between templates.</p>
                   <div className="mt-2 grid gap-2">
                     {insurer.templates.map((t) => {
                       const on = t.id === templateId;
@@ -400,7 +398,6 @@ export function NewCaseForm({
 
       {template ? (
         <div ref={formBox}>
-          <p className="mb-3 text-sm text-text-muted">Fill the fields the insurer gave you. The rest of the report is filled later in the report workspace.</p>
           <CaseFieldsForm
             key={template.id}
             templateId={template.id}
@@ -411,8 +408,8 @@ export function NewCaseForm({
           />
         </div>
       ) : (
-        <p className="rounded border border-dashed border-border-input px-4 py-6 text-center text-sm text-text-muted">
-          {insurer ? "Choose a template to see its fields." : "Choose the insurer first. Its template is picked for you when it has only one."}
+        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-6 text-center text-sm text-text-muted">
+          {insurer ? "Choose a template" : "Choose an insurer"}
         </p>
       )}
     </div>

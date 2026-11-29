@@ -16,9 +16,7 @@ export function StatusStepper({
 
   if (s.ended === "cancelled") {
     return (
-      <p className="mb-4 rounded border border-border bg-surface px-3 py-2 text-sm text-text-muted">
-        <span className="font-medium text-danger">Cancelled.</span> This case left the normal flow.
-      </p>
+      <p className="text-sm font-medium text-danger">Cancelled</p>
     );
   }
 
@@ -40,7 +38,7 @@ export function StatusStepper({
           {s.steps.map((st) => (
             <span
               key={st.key}
-              className={`h-1.5 flex-1 rounded-full ${st.state === "done" ? "bg-primary" : st.state === "current" ? "bg-primary/60" : "bg-slate-200"}`}
+              className={`h-1.5 flex-1 rounded-full ${st.state === "done" ? "bg-blue-600" : st.state === "current" ? "bg-blue-400" : "bg-slate-200"}`}
             />
           ))}
         </div>
@@ -55,26 +53,26 @@ export function StatusStepper({
                 aria-hidden="true"
                 className={`grid size-5 shrink-0 place-items-center rounded-full text-[10px] font-semibold ${
                   st.state === "done"
-                    ? "bg-primary text-white"
+                    ? "bg-blue-600 text-white"
                     : st.state === "current"
-                      ? "bg-surface text-primary ring-2 ring-primary"
+                      ? "bg-surface text-blue-700 ring-2 ring-blue-600"
                       : "bg-slate-100 text-text-muted"
                 }`}
               >
                 {st.state === "done" ? "✓" : i + 1}
               </span>
-              <span className={st.state === "current" ? "font-semibold text-primary" : st.state === "done" ? "text-text" : "text-text-muted"}>
+              <span className={st.state === "current" ? "font-semibold text-blue-700" : st.state === "done" ? "text-text" : "text-text-muted"}>
                 {st.label}
               </span>
               <span className="sr-only">{st.state === "done" ? " (done)" : st.state === "current" ? " (current step)" : ""}</span>
             </span>
             {i < s.steps.length - 1 && (
-              <span aria-hidden="true" className={`mx-2 h-0.5 min-w-3 flex-1 rounded ${st.state === "done" ? "bg-primary" : "bg-slate-200"}`} />
+              <span aria-hidden="true" className={`mx-2 h-0.5 min-w-3 flex-1 rounded ${st.state === "done" ? "bg-blue-600" : "bg-slate-200"}`} />
             )}
           </li>
         ))}
       </ol>
-      {s.ended === "closed" && <p className="mt-1 hidden text-xs text-text-muted lg:block">Closed after submission.</p>}
+      {s.ended === "closed" && <p className="mt-1 hidden text-xs text-text-muted lg:block">Closed</p>}
     </nav>
   );
 }

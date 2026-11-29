@@ -22,7 +22,7 @@ type Actions = {
 };
 
 const btn =
-  "inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded border border-border-input bg-surface px-3 text-sm font-medium text-text hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:min-w-9";
+  "inline-flex h-11 min-w-11 items-center justify-center gap-1 rounded-full border border-slate-200 bg-surface px-3 text-sm font-medium text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 sm:h-9 sm:min-w-9";
 
 /**
  * The report's sections, switched in the browser (no server round trip): `?section=` is updated with
@@ -204,7 +204,7 @@ export function ReportWorkspace({
         <SectionNav sections={sections} active={section.key} dirtyKey={dirtyKey} onSelect={(k) => void go(k)} />
       </aside>
 
-      <section aria-labelledby="section-h" className="min-w-0 rounded border border-border bg-surface">
+      <section aria-labelledby="section-h" className="dash-card min-w-0">
         {/* Below xl: the section list as a select, with previous / next and the files button. */}
         <div className="sticky top-14 z-20 space-y-2 rounded-t border-b border-border bg-surface/95 px-3 py-2 backdrop-blur lg:top-0 xl:hidden">
           <div className="flex items-center gap-2">
@@ -218,7 +218,7 @@ export function ReportWorkspace({
               id="section-select"
               value={section.key}
               onChange={(e) => void go(e.target.value)}
-              className="h-11 min-w-0 flex-1 rounded border border-border-input bg-surface px-2 text-base font-medium sm:h-9 sm:text-sm"
+              className="h-11 min-w-0 flex-1 rounded-full border border-slate-300 bg-surface px-3 text-base font-medium sm:h-9 sm:text-sm"
             >
               {sections.map((s, i) => {
                 const st = sectionStatus(s);
@@ -310,13 +310,11 @@ export function ReportWorkspace({
               </div>
             </>
           )}
-          <div className="pb-4">
-            <PlannedNote piece="7.4" title="Suggested values">
-              {panelData?.pendingSuggestions
-                ? `${panelData.pendingSuggestions} ${panelData.pendingSuggestions === 1 ? "suggestion is" : "suggestions are"} waiting for this section's fields. Accepting or rejecting them here comes next.`
-                : "Values read from the files will be offered here to accept or reject, with the file they came from."}
-            </PlannedNote>
-          </div>
+          <PlannedNote piece="7.4" title="Suggested values">
+            {panelData?.pendingSuggestions
+              ? `${panelData.pendingSuggestions} ${panelData.pendingSuggestions === 1 ? "suggestion is" : "suggestions are"} waiting for this section's fields. Accepting or rejecting them here comes next.`
+              : "Values read from the files will be offered here to accept or reject, with the file they came from."}
+          </PlannedNote>
         </div>
       </section>
 

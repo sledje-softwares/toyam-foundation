@@ -68,13 +68,15 @@ export function DataTable<Row>({
                   key={c.key}
                   href={buildHref(basePath, searchParams, { sort: n.sort, dir: n.dir })}
                   aria-current={active ? "true" : undefined}
-                  className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 ${
-                    active ? "border-primary bg-primary-soft font-medium text-primary" : "border-border bg-surface text-text"
+                  className={`inline-flex min-h-8 items-center gap-1 rounded-full border px-3 text-[13px] transition-colors ${
+                    active ? "border-primary/40 bg-primary-soft font-medium text-primary" : "border-slate-200 bg-surface text-text hover:border-slate-300"
                   }`}
                 >
                   {c.header}
                   {active && (
-                    <span aria-label={list.dir === "asc" ? "ascending" : "descending"}>{list.dir === "asc" ? "▲" : "▼"}</span>
+                    <span role="img" aria-label={list.dir === "asc" ? "ascending" : "descending"}>
+                      {list.dir === "asc" ? <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3"><path d="M6 3l3.5 5h-7z" fill="currentColor" /></svg> : <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3"><path d="M6 9L2.5 4h7z" fill="currentColor" /></svg>}
+                    </span>
                   )}
                 </Link>
               );
@@ -84,13 +86,13 @@ export function DataTable<Row>({
         <RovingRows>
         <ul aria-label={caption} className="space-y-2">
           {rows.map((row) => (
-            <li key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="relative rounded border border-border bg-surface p-3 [&_a:not([data-roving-target])]:relative [&_a:not([data-roving-target])]:z-10 [&_button]:relative [&_button]:z-10">
+            <li key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="relative rounded-xl border border-slate-200/90 bg-surface p-3.5 shadow-[0_1px_2px_rgb(15_23_42/0.04)] transition-colors hover:border-slate-300 [&_a:not([data-roving-target])]:relative [&_a:not([data-roving-target])]:z-10 [&_button]:relative [&_button]:z-10">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 {first && (
                   <p className="mr-auto min-w-0 break-words text-sm font-semibold">
                     {rowHref ? (
                       // The link covers the card (after:inset-0), so the whole card is the tap target.
-                      <Link href={rowHref(row)} data-roving-target className="text-primary underline after:absolute after:inset-0 after:rounded hover:no-underline">
+                      <Link href={rowHref(row)} data-roving-target className="text-primary after:absolute after:inset-0 after:rounded-xl hover:underline">
                         {cell(row, first)}
                       </Link>
                     ) : (
@@ -122,10 +124,10 @@ export function DataTable<Row>({
         </RovingRows>
       </div>
       {/* Tablets and up: the table. */}
-      <RovingRows className="hidden overflow-x-auto rounded border border-border bg-surface md:block">
+      <RovingRows className="dash-card hidden overflow-x-auto md:block">
         <table className="w-full border-collapse text-sm">
           <caption className="sr-only">{caption}</caption>
-          <thead className="sticky top-0 bg-slate-100 text-left text-xs uppercase tracking-wide text-text-muted">
+          <thead className="sticky top-0 border-b border-slate-200 bg-slate-50/90 text-left text-[11px] uppercase tracking-[0.06em] text-slate-500 backdrop-blur">
             <tr>
               {columns.map((c) => {
                 const active = c.sortable && list.sort === c.key;
@@ -136,15 +138,17 @@ export function DataTable<Row>({
                     key={c.key}
                     scope="col"
                     aria-sort={ariaSort}
-                    className={`px-3 py-2 font-medium ${c.align === "right" ? "text-right" : ""} ${c.width ?? ""}`}
+                    className={`px-4 py-2.5 font-semibold first:pl-5 last:pr-5 ${c.align === "right" ? "text-right" : ""} ${c.width ?? ""}`}
                   >
                     {c.sortable ? (
                       <Link
                         href={buildHref(basePath, searchParams, { sort: n.sort, dir: n.dir })}
-                        className="inline-flex min-h-8 items-center gap-1 uppercase hover:underline"
+                        className={`group/sort inline-flex min-h-8 items-center gap-1 uppercase transition-colors hover:text-text ${active ? "text-text" : ""}`}
                       >
                         {c.header}
-                        <span aria-hidden="true">{active ? (list.dir === "asc" ? "▲" : "▼") : ""}</span>
+                        <span className={active ? "text-primary" : "text-slate-300 opacity-0 group-hover/sort:opacity-100"}>
+                          {active && list.dir === "desc" ? <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3"><path d="M6 9L2.5 4h7z" fill="currentColor" /></svg> : <svg aria-hidden="true" viewBox="0 0 12 12" className="h-3 w-3"><path d="M6 3l3.5 5h-7z" fill="currentColor" /></svg>}
+                        </span>
                       </Link>
                     ) : (
                       c.header
@@ -156,13 +160,13 @@ export function DataTable<Row>({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="border-t border-border hover:bg-primary-soft">
+              <tr key={rowKey(row)} data-roving-item={rowHref ? "" : undefined} className="border-t border-slate-100 transition-colors first:border-t-0 hover:bg-slate-50/80">
                 {columns.map((c, i) => {
                   const content = cell(row, c);
                   return (
-                    <td key={c.key} className={`h-10 px-3 py-2 align-middle ${c.align === "right" ? "text-right" : ""}`}>
+                    <td key={c.key} className={`h-12 px-4 py-2.5 align-middle first:pl-5 last:pr-5 ${c.align === "right" ? "text-right" : ""}`}>
                       {i === 0 && rowHref ? (
-                        <Link href={rowHref(row)} data-roving-target className="font-medium text-primary underline hover:no-underline">
+                        <Link href={rowHref(row)} data-roving-target className="font-medium text-primary hover:underline">
                           {content}
                         </Link>
                       ) : (

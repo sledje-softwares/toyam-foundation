@@ -307,7 +307,7 @@ export function SectionEditor({
             <ul className="list-disc space-y-0.5 pl-5">
               {errorKeys.map((k) => (
                 <li key={k}>
-                  <button type="button" className="text-left underline hover:no-underline" onClick={() => formRef.current && focusField(formRef.current, k)}>
+                  <button type="button" className="text-left hover:underline" onClick={() => formRef.current && focusField(formRef.current, k)}>
                     {fields.find((f) => f.key === k)?.label}: {errors[k]}
                   </button>
                 </li>

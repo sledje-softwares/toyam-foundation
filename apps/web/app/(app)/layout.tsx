@@ -1,15 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentProfile, redirectToLogin, STAFF_ROLES } from "@/lib/auth";
-import { ROLE_LABELS } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
-import { NAV_ITEMS, type NavBadge } from "@/lib/nav";
-import { NavLinks } from "@/components/nav-links";
+import { navItemsFor, type NavBadge } from "@/lib/nav";
 import { Toaster } from "@/components/ui/toaster";
 import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
-import { SignOutForm } from "@/components/file-cache/sign-out-form";
 import { AppShell } from "@/components/app-shell";
+import { AppSidebar } from "@/components/app-sidebar";
 import { CommandPalette, CommandTrigger } from "@/components/command/command-palette";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -18,7 +16,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Field users never use the web app.
   if (!STAFF_ROLES.includes(profile.role)) redirect("/login?error=field");
 
-  const items = NAV_ITEMS.filter((i) => i.roles.includes(profile.role));
+  const items = navItemsFor(profile.role);
   // Counts for nav badges, only for items this role sees. { intake: n } shows next to "Intake".
   const badges: Partial<Record<NavBadge, number>> = {};
   const supabase = await createClient();
@@ -41,25 +39,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             Claims Investigation
           </Link>
         }
-        sidebar={
-          <>
-            <div className="mb-3 px-1">
-              <CommandTrigger />
-            </div>
-            <NavLinks items={items} badges={badges} />
-            <div className="mt-6 border-t border-border px-3 pt-4 text-sm">
-              <p className="font-medium">{profile.full_name}</p>
-              <p className="text-text-muted">{ROLE_LABELS[profile.role]}</p>
-              <p className="mt-2">
-                <Link href="/account" className="text-primary underline hover:no-underline">
-                  My account
-                </Link>
-              </p>
-              {/* Wipes the browser file cache, then signs out. */}
-              <SignOutForm className="mt-2" />
-            </div>
-          </>
-        }
+        sidebar={<AppSidebar user={profile} items={items} badges={badges} />}
       >
         <FileCacheProvider userId={profile.id}>{children}</FileCacheProvider>
       </AppShell>

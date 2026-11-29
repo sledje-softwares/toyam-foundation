@@ -171,22 +171,7 @@ export default async function SubmissionsPage({ searchParams }: { searchParams: 
 
   return (
     <>
-      <PageHeader
-        title="Submissions"
-        actions={
-          <span className="flex flex-wrap items-center gap-3">
-            <Link href="/reports" className="text-sm text-primary underline hover:no-underline">
-              Reports
-            </Link>
-            <ManualSubmissionDialog action={recordManualSubmission} />
-          </span>
-        }
-      />
-      <p className="mb-4 max-w-3xl text-sm text-text-muted">
-        Every report sent to an insurer: when, how and to whom, and whether the insurer has acknowledged it. Record the
-        insurer&apos;s acknowledgement, a report uploaded to a portal or delivered another way, close a case once the insurer
-        has acknowledged it, or reopen a sent case on an insurer&apos;s query. Office staff act on the cases they own; orchestrators and admins on all.
-      </p>
+      <PageHeader title="Submissions" titleHidden actions={<ManualSubmissionDialog action={recordManualSubmission} />} />
       <Suspense>
         <FilterBar
           searchLabel="Search case ref or claim no."

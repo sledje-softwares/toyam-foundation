@@ -71,11 +71,11 @@ export function BuildWarnings({
           <>
             {" "}
             {onSection ? (
-              <button type="button" onClick={() => onSection(key)} className="whitespace-nowrap font-medium underline hover:no-underline">
+              <button type="button" onClick={() => onSection(key)} className="whitespace-nowrap font-medium hover:underline">
                 Open “{title(key)}” →
               </button>
             ) : sectionHref ? (
-              <Link href={sectionHref(key)} className="whitespace-nowrap font-medium underline hover:no-underline">
+              <Link href={sectionHref(key)} className="whitespace-nowrap font-medium hover:underline">
                 Open “{title(key)}” →
               </Link>
             ) : null}

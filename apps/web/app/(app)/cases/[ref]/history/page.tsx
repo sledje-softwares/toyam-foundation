@@ -64,14 +64,14 @@ export default async function CaseHistoryPage({ params }: { params: Promise<{ re
   return (
     <div className="max-w-4xl">
       {fields.error && (
-        <p className="mb-3 text-sm text-danger">Field changes could not be loaded; status and assignment history are shown.</p>
+        <p className="mb-3 text-sm text-danger">Field changes could not be loaded.</p>
       )}
       {entries.length === 0 ? (
         <EmptyState title="No history yet" />
       ) : (
-        <ol className="divide-y divide-border rounded border border-border bg-surface text-sm" aria-label="Case history, newest first">
+        <ol className="dash-card divide-y divide-slate-100 overflow-hidden text-sm" aria-label="Case history, newest first">
           {entries.map((e) => (
-            <li key={e.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-4 py-3">
+            <li key={e.key} className="flex flex-wrap items-start gap-x-3 gap-y-1 px-5 py-3">
               <time dateTime={e.at} className="w-40 shrink-0 text-text-muted">
                 {formatDateTime(e.at)}
               </time>

@@ -34,7 +34,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
   if (users.error) {
     return (
       <>
-        <PageHeader title="Users" breadcrumbs={[{ label: "Admin" }, { label: "Users" }]} />
+        <PageHeader title="Users" titleHidden />
         <ErrorState what="Users" />
       </>
     );
@@ -97,11 +97,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <PageHeader
-        title="Users"
-        breadcrumbs={[{ label: "Admin" }, { label: "Users" }]}
-        actions={<ButtonLink href="/admin/users/new">Add user</ButtonLink>}
-      />
+      <PageHeader title="Users" titleHidden actions={<ButtonLink href="/admin/users/new">Add user</ButtonLink>} />
       <Suspense>
         <FilterBar
           searchLabel="Search name, email or mobile"

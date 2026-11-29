@@ -50,7 +50,7 @@ export function SendCard({
   const testTo = mode?.mode === "test" ? mode.testTo : null;
   const busy = sends.some((s) => s.status === "queued" || s.status === "sending");
   return (
-    <section aria-labelledby="send-h" className="mb-6 rounded border border-border bg-surface p-4">
+    <section aria-labelledby="send-h" className="dash-card mb-6 p-4 sm:p-5">
       <h2 id="send-h" className="text-base font-semibold">
         Send to insurer
       </h2>
