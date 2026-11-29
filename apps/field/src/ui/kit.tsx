@@ -3,7 +3,7 @@
 import { Children, type ReactNode } from 'react';
 import { ActivityIndicator, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, hairline, radius, size, space, tones, typo, type StatusTone } from '../theme';
+import { colors, hairline, radius, size, space, tones, typo, type ColorTone, type StatusTone } from '../theme';
 import { initials } from '../ui-logic/initials';
 import type { ProgressSummaryView, ProgressTone } from '../ui-logic/progressSummary';
 import type { StatusLineView } from '../ui-logic/statusLine';
@@ -47,48 +47,59 @@ export function SectionLabel({ children, right, style }: { children: string; rig
 
 // ------------------------------------------------------------------ Chip
 
-export type ChipTone = StatusTone | 'neutral';
+export type ChipTone = StatusTone | ColorTone | 'neutral';
 
 const chipColors = (t: ChipTone) =>
   t === 'neutral' ? { fg: colors.text2, bg: colors.card, border: colors.border } : { ...tones[t], border: tones[t].bg };
 
 /**
  * Status chip: 28 dp, radius 8, label always shown (never colour alone).
- * done = green, needs = amber, late = red, info = grey, neutral = outlined.
+ * done = green, needs = amber, late = red, info = grey, blue = action tint, neutral = outlined.
+ * `text` is an alias of `label` (either one).
  */
-export function Chip({ label, tone = 'neutral', icon, style }: { label: string; tone?: ChipTone; icon?: IconName; style?: StyleProp<ViewStyle> }) {
+export function Chip({ label, text, tone = 'neutral', icon, style }: {
+  label?: string; text?: string; tone?: ChipTone; icon?: IconName; style?: StyleProp<ViewStyle>;
+}) {
   const c = chipColors(tone);
+  const shown = label ?? text ?? '';
   return (
     <View
-      accessible accessibilityRole="text" accessibilityLabel={label}
+      accessible accessibilityRole="text" accessibilityLabel={shown}
       style={[{
         flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: space.xs, minHeight: size.chip,
         paddingHorizontal: space.sm + 2, borderRadius: radius.chip, backgroundColor: c.bg, borderWidth: 1, borderColor: c.border,
       }, style]}
     >
       {icon ? <Icon name={icon} size={14} color={c.fg} /> : null}
-      <Text style={[typo.chip, { color: c.fg }]} numberOfLines={1}>{label}</Text>
+      <Text style={[typo.chip, { color: c.fg }]} numberOfLines={1}>{shown}</Text>
     </View>
   );
 }
 
 // ------------------------------------------------------------------ ProgressBar / ProgressSummary
 
-const progressFill: Record<ProgressTone | 'info', string> = {
+export type ProgressBarTone = ProgressTone | 'info' | ColorTone;
+
+const progressFill: Record<ProgressBarTone, string> = {
   done: tones.done.fg, needs: tones.needs.fg, neutral: tones.info.fg, info: colors.action,
+  blue: colors.action, green: tones.done.fg, amber: tones.needs.fg, red: tones.late.fg, grey: tones.info.fg,
 };
 
-/** Thin bar (6 dp). `tone`: done green, needs amber, neutral grey, info blue (only while something is moving). */
-export function ProgressBar({ fraction, tone = 'neutral', height = 6, style }: {
-  fraction: number; tone?: ProgressTone | 'info'; height?: number; style?: StyleProp<ViewStyle>;
+/**
+ * Thin bar (6 dp) that grows to fill a row (flexGrow 1). `tone`: done green, needs amber, neutral grey, info blue
+ * (colour names blue / green / amber / red / grey also work). `warn` = shorthand for tone "needs".
+ */
+export function ProgressBar({ fraction, tone = 'neutral', warn, height = 6, style }: {
+  fraction: number; tone?: ProgressBarTone; warn?: boolean; height?: number; style?: StyleProp<ViewStyle>;
 }) {
   const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  const fill = progressFill[warn ? 'needs' : tone];
   return (
     <View
       importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
-      style={[{ height, borderRadius: height / 2, backgroundColor: colors.track, overflow: 'hidden' }, style]}
+      style={[{ flexGrow: 1, height, borderRadius: height / 2, backgroundColor: colors.track, overflow: 'hidden' }, style]}
     >
-      <View style={{ height, width: `${Math.round(f * 100)}%`, borderRadius: height / 2, backgroundColor: progressFill[tone] }} />
+      <View style={{ height, width: `${Math.round(f * 100)}%`, borderRadius: height / 2, backgroundColor: fill }} />
     </View>
   );
 }
@@ -302,22 +313,27 @@ export function Facts({ items, style }: { items: readonly { label: string; value
 
 // ------------------------------------------------------------------ Avatar
 
-/** Initials in a blue-tint circle. With `onPress` it is a 48 dp button (e.g. the case-list menu). */
-export function Avatar({ name, size: d = size.avatar, onPress, accessibilityLabel, style }: {
-  name: string | null | undefined; size?: number; onPress?: () => void; accessibilityLabel?: string; style?: StyleProp<ViewStyle>;
+/**
+ * Initials in a blue-tint circle. With `onPress` it is a 48 dp button (e.g. the case-list menu).
+ * `name` → initials via `initials()`; or pass ready `text`. `label` is an alias of `accessibilityLabel`.
+ */
+export function Avatar({ name, text, size: d = size.avatar, onPress, accessibilityLabel, label, style }: {
+  name?: string | null; text?: string; size?: number; onPress?: () => void; accessibilityLabel?: string; label?: string;
+  style?: StyleProp<ViewStyle>;
 }) {
+  const a11y = accessibilityLabel ?? label;
   const circle = (
     <View
       importantForAccessibility={onPress ? 'no-hide-descendants' : 'auto'}
       style={{ width: d, height: d, borderRadius: d / 2, backgroundColor: colors.actionTint, borderWidth: 1, borderColor: '#C7D4F7', alignItems: 'center', justifyContent: 'center' }}
     >
-      <Text style={{ fontSize: Math.round(d * 0.4), fontWeight: '700', color: colors.action }} allowFontScaling={false}>{initials(name)}</Text>
+      <Text style={{ fontSize: Math.round(d * 0.4), fontWeight: '700', color: colors.action }} allowFontScaling={false}>{text || initials(name)}</Text>
     </View>
   );
-  if (!onPress) return <View style={style} accessible accessibilityLabel={accessibilityLabel ?? name ?? undefined}>{circle}</View>;
+  if (!onPress) return <View style={style} accessible accessibilityLabel={a11y ?? name ?? text}>{circle}</View>;
   return (
     <PressableScale
-      onPress={onPress} haptic="light" accessibilityLabel={accessibilityLabel ?? 'Menu'}
+      onPress={onPress} haptic="light" accessibilityLabel={a11y ?? 'Menu'}
       style={[{ minWidth: size.touch, minHeight: size.touch, alignItems: 'center', justifyContent: 'center', borderRadius: size.touch / 2 }, style]}
     >
       {circle}

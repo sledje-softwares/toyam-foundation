@@ -1,6 +1,6 @@
 // One import for the UX toolkit (docs: src/ui/README-ux.md).
 //   import { useSnackbar, useConfirm, BottomSheet, PressableScale, haptic, formatDmy } from '../src/ui/ux';
-export { colors, font, hairline, motion, radius, s, size, space, tones, typo, type StatusTone } from '../theme';
+export { colors, font, hairline, ink, motion, radius, s, size, space, tones, typo, type ColorTone, type StatusTone } from '../theme';
 export { duration, motionDuration, type DurationToken } from '../ui-logic/motion';
 export { formatDmy, formatDmyTime, formatTime24, parseDmy } from '../ui-logic/dates';
 export {
@@ -22,7 +22,7 @@ export { EmptyState } from './EmptyState';
 export { ICON_NAMES, Icon, type IconName, type IconProps } from './Icon';
 export {
   Avatar, BottomBar, Button, Card, Chip, FactRow, Facts, IconButton, ListRow, ProgressBar, ProgressSummary, SectionLabel,
-  Segmented, StatusLine, type ButtonProps, type ButtonVariant, type ChipTone, type SegmentOption,
+  Segmented, StatusLine, type ButtonProps, type ButtonVariant, type ChipTone, type ProgressBarTone, type SegmentOption,
 } from './kit';
 export { AppHeader, HeaderTitle } from './AppHeader';
 export { progressSummary, progressSummaryFromRows, type ProgressCounts, type ProgressSummaryView, type ProgressTone } from '../ui-logic/progressSummary';
