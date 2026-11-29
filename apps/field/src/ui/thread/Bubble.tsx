@@ -1,10 +1,11 @@
 // One thread row: own messages on the right with ticks, office / system messages on the left.
 import { memo } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import { relativeTime } from '../../lib/time';
+import { Text, View } from 'react-native';
+import { clockTime } from '../../thread/days';
 import { rowFallbackText, rowMeta, type ThreadFile, type ThreadRow } from '../../thread/model';
 import { colors } from '../../theme';
 import { FileChips, ImageGrid } from './Attachments';
+import { PressableScale } from './fx';
 
 const BLUE = '#1e88e5';
 
@@ -38,7 +39,7 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
     >
       {row.kind === 'request' ? <Text style={{ fontSize: 14, fontWeight: '700', color: colors.muted }}>Request from the office</Text> : null}
       {row.images.length > 0 ? (
-        <ImageGrid images={row.images} width={width} online={online} onOpen={(i) => onOpenImage(row, i)} />
+        <ImageGrid images={row.images} width={width} online={online} onOpen={(i) => onOpenImage(row, i)} serverTick={row.mine && showLabel ? row.tick : null} />
       ) : null}
       {/* on the phone, tapping the bubble opens the 🕓 sheet instead */}
       <FileChips files={row.others} onOpen={row.pending ? undefined : (f) => onOpenFile(row, f)} />
@@ -49,18 +50,18 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
       ) : null}
       {row.status ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
-          <Text style={{ flex: 1, fontSize: 14, color: '#8a5a00' }}>{row.status}</Text>
+          <Text style={{ flex: 1, fontSize: 14, color: '#8a5a00' }} accessibilityLiveRegion="polite">{row.status}</Text>
           {row.retry ? (
-            <Pressable onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry sending"
-              style={{ minHeight: 40, minWidth: 72, paddingHorizontal: 12, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
-              <Text style={{ color: colors.onPrimary, fontSize: 15, fontWeight: '700' }}>Retry</Text>
-            </Pressable>
+            <PressableScale onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry sending now" hitSlop={4}
+              style={{ minHeight: 48, minWidth: 88, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
+              <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>Retry</Text>
+            </PressableScale>
           ) : null}
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 6, marginTop: 4 }}>
         {meta.count ? <Text style={{ fontSize: 13, color: colors.muted }}>{meta.count}</Text> : null}
-        <Text style={{ fontSize: 13, color: colors.muted }}>{relativeTime(row.at, now)}</Text>
+        <Text style={{ fontSize: 13, color: colors.muted }}>{clockTime(row.at, now)}</Text>
         {showLabel && meta.label ? <Text style={{ fontSize: 13, color: meta.blue ? BLUE : colors.muted }}>{meta.label}</Text> : null}
         {meta.tick ? (
           <Text style={{ fontSize: 14, fontWeight: '700', color: meta.blue ? BLUE : colors.muted }} accessibilityLabel={tickLabel(row.tick)}>
@@ -73,9 +74,10 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
   if (!row.pending || !row.clientMessageId) return body;
   const id = row.clientMessageId;
   return (
-    <Pressable onPress={() => onPending(id)} accessibilityRole="button" accessibilityLabel="Saved on this phone, tap for details">
+    <PressableScale onPress={() => onPending(id)} scaleTo={0.98} accessibilityRole="button"
+      accessibilityLabel={`${row.label ?? 'Saved on this phone'}${row.status ? `. ${row.status}` : ''}`} accessibilityHint="Shows when it will be sent">
       {body}
-    </Pressable>
+    </PressableScale>
   );
 });
 

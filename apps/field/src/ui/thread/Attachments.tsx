@@ -1,9 +1,10 @@
 // Thumbnails grid and file chips of one thread message (docs/11 "Thread attachments").
 import { memo } from 'react';
-import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
-import { chipLabel, gridLayout, KIND_ICON, LABEL, type FileState, type ThreadFile } from '../../thread/model';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { chipLabel, gridLayout, KIND_ICON, LABEL, type FileState, type ThreadFile, type Tick } from '../../thread/model';
 import { colors } from '../../theme';
 import { commentBadge } from '../../ui-logic/fileInfo';
+import { PressableScale } from './fx';
 import { useImageUri } from './useImageUri';
 
 const GAP = 4;
@@ -16,9 +17,13 @@ const STATE_TEXT: Record<Exclude<FileState, null>, string> = {
   duplicate: LABEL.duplicate,
 };
 
-function StateBadge({ state, progress }: { state: FileState; progress: number | null }) {
-  if (state === null) return null;
-  const mark = state === 'sent' ? '✓' : state === 'sending' ? `${Math.round((progress ?? 0) * 100)}%`
+/**
+ * Per-file state: 🕓 waiting, "p%" sending, ✓ sent, ⏸ held, "Sent earlier"; on the server (own newest message only)
+ * ✓ stored / ✓✓ read and labelled.
+ */
+function StateBadge({ state, progress, server }: { state: FileState; progress: number | null; server?: '✓' | '✓✓' | null }) {
+  if (state === null && !server) return null;
+  const mark = state === null ? server : state === 'sent' ? '✓' : state === 'sending' ? `${Math.round((progress ?? 0) * 100)}%`
     : state === 'held' ? '⏸' : state === 'duplicate' ? 'Sent earlier' : '🕓';
   return (
     <View style={{ position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
@@ -38,15 +43,22 @@ function CommentBadge({ f }: { f: ThreadFile }) {
   );
 }
 
-const Tile = memo(function Tile({ f, size, online, more, onPress }: {
-  f: ThreadFile; size: number; online: boolean; more: number; onPress: () => void;
+/** ✓✓ once this file is read and labelled, ✓ while the office's reading is still pending. */
+function serverMark(f: ThreadFile, tick: Tick | null | undefined): '✓' | '✓✓' | null {
+  if (!tick || f.state !== null || tick === 'clock') return null;
+  return f.processing === 'done' ? '✓✓' : '✓';
+}
+
+const Tile = memo(function Tile({ f, size, online, more, onPress, tick }: {
+  f: ThreadFile; size: number; online: boolean; more: number; onPress: () => void; tick?: Tick | null;
 }) {
   const img = useImageUri(f, 'thumb', online);
   const comments = f.comments.length;
   return (
-    <Pressable
-      onPress={onPress} accessibilityRole="imagebutton"
+    <PressableScale
+      onPress={onPress} accessibilityRole="imagebutton" scaleTo={0.95}
       accessibilityLabel={more > 0 ? `${more} more photos` : `${f.name}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${comments > 0 ? `, ${comments} ${comments === 1 ? 'comment' : 'comments'}` : ''}`}
+      accessibilityHint="Opens the photo"
       style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', backgroundColor: '#dfe3e8' }}
     >
       {img.uri ? (
@@ -69,16 +81,18 @@ const Tile = memo(function Tile({ f, size, online, more, onPress }: {
       ) : (
         <>
           <CommentBadge f={f} />
-          <StateBadge state={f.state} progress={f.progress} />
+          <StateBadge state={f.state} progress={f.progress} server={serverMark(f, tick)} />
         </>
       )}
-    </Pressable>
+    </PressableScale>
   );
 });
 
 /** Up to 6 tiles; the 6th shows "+N" when there are more. Tap → viewer at that image. */
-export function ImageGrid({ images, width, online, onOpen }: {
+export function ImageGrid({ images, width, online, onOpen, serverTick }: {
   images: readonly ThreadFile[]; width: number; online: boolean; onOpen: (index: number) => void;
+  /** own newest message on the server: per-file ✓ / ✓✓ on the tiles */
+  serverTick?: Tick | null;
 }) {
   const g = gridLayout(images.length);
   if (g.columns === 0) return null;
@@ -90,7 +104,7 @@ export function ImageGrid({ images, width, online, onOpen }: {
         const f = images[i];
         if (!f) return null;
         const more = i === g.shown.length - 1 ? g.more : 0;
-        return <Tile key={f.key} f={f} size={tileSize} online={online} more={more} onPress={() => onOpen(i)} />;
+        return <Tile key={f.key} f={f} size={tileSize} online={online} more={more} onPress={() => onOpen(i)} tick={serverTick} />;
       })}
     </View>
   );
@@ -105,7 +119,7 @@ export function FileChips({ files, onOpen }: { files: readonly ThreadFile[]; onO
   return (
     <View style={{ gap: 6, marginTop: 6 }}>
       {files.map((f) => (
-        <Pressable
+        <PressableScale
           key={f.key} disabled={!onOpen} onPress={() => onOpen?.(f)} accessibilityRole={onOpen ? 'button' : undefined}
           accessibilityLabel={`${chipLabel(f)}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${f.comments.length > 0 ? `, ${f.comments.length} comments` : ''}`}
           accessibilityHint={onOpen ? 'Shows details and comments' : undefined}
@@ -120,7 +134,7 @@ export function FileChips({ files, onOpen }: { files: readonly ThreadFile[]; onO
           ) : commentBadge(f) ? (
             <Text style={{ fontSize: 13, color: colors.muted }}>{commentBadge(f)}</Text>
           ) : null}
-        </Pressable>
+        </PressableScale>
       ))}
     </View>
   );
