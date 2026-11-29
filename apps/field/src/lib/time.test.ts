@@ -18,3 +18,9 @@ describe('relativeTime', () => {
     expect(relativeTime(ago(-60_000), now)).toBe('just now');
   });
 });
+
+describe('relativeTime older than a week', () => {
+  it('shows dd/mm/yyyy in India time', () => {
+    expect(relativeTime('2026-11-01T20:00:00Z', now)).toBe('02/11/2026');
+  });
+});
