@@ -4,7 +4,7 @@
  * latest report approval while the case is in orchestrator_review (same split as lib/reports.ts reportStage).
  */
 import type { Enums } from "@/lib/database.types";
-import { newTaskHref } from "./cases";
+import { caseHref, isTerminal, newTaskHref } from "./cases";
 
 type CaseStatus = Enums<"case_status">;
 type UserRole = Enums<"user_role">;
@@ -95,6 +95,8 @@ export type NextStepInput = {
   /** The caller owns the case (office staff act only on their own cases, D44). */
   isOwner: boolean;
   latestDecision: ApprovalDecision | null;
+  /** The orchestrator's comment on the latest approval, shown when changes were requested. */
+  changesReason?: string | null;
   tasks: FlowTask[];
   /** Files still waiting on operators' phones for this case. */
   filesOnPhones: number;
@@ -161,7 +163,7 @@ export function nextStep(input: NextStepInput): NextStep {
   const base = { warnings, progress: [] as NextStep["progress"] };
 
   if (status === "cancelled") {
-    return { ...base, warnings: [], tone: "neutral", title: "This case was cancelled", description: "No further work is expected. The history keeps what happened.", actions: [{ kind: "link", label: "View history", href: `/cases/${encodeURIComponent(caseRef)}/history`, variant: "secondary" }] };
+    return { ...base, warnings: [], tone: "neutral", title: "This case was cancelled", description: "No further work is expected. The history keeps what happened.", actions: [] };
   }
   if (status === "closed") {
     return { ...base, warnings: [], tone: "success", title: "Case closed", description: "The report was submitted and the case is closed.", actions: [{ kind: "link", label: "View report", href: reportHref(caseRef), variant: "secondary" }] };
@@ -171,8 +173,8 @@ export function nextStep(input: NextStepInput): NextStep {
       ...base,
       warnings: [],
       tone: "success",
-      title: "Report submitted",
-      description: "Record the insurer's acknowledgement in Submissions. If the insurer asks for more, reopen the case there.",
+      title: "Record the insurer's acknowledgement",
+      description: "The report was submitted. Record the acknowledgement in Submissions; if the insurer asks for more, reopen the case there.",
       actions: [
         { kind: "link", label: "Open Submissions", href: "/submissions", variant: "primary" },
         { kind: "link", label: "View report", href: reportHref(caseRef), variant: "secondary" },
@@ -184,11 +186,11 @@ export function nextStep(input: NextStepInput): NextStep {
     return {
       ...base,
       tone: "warning",
-      title: "Nobody owns this case yet",
+      title: approver ? "Assign an owner" : "Nobody owns this case yet",
       description: approver
         ? "Assign it to an office employee (or run the automatic assignment) so the work can start."
         : "An orchestrator assigns it to an office employee.",
-      actions: approver ? [{ kind: "link", label: "Assign an owner", href: "#assign-h", variant: "primary" }] : [],
+      actions: approver ? [{ kind: "link", label: "Assign an owner", href: `${caseHref(caseRef)}#assignment`, variant: "primary" }] : [],
     };
   }
 
@@ -197,16 +199,18 @@ export function nextStep(input: NextStepInput): NextStep {
       return {
         ...base,
         tone: "success",
-        title: "Report approved — send it to the insurer",
-        description: "Send the approved version on the insurer's email thread, or record a portal submission.",
-        actions: canAct ? [{ kind: "link", label: "Send the report", href: reportHref(caseRef), variant: "primary" }] : [{ kind: "link", label: "View report", href: reportHref(caseRef), variant: "secondary" }],
+        title: "Send the report to the insurer",
+        description: "The report is approved. Send the approved version on the insurer's email thread, or record a portal submission.",
+        actions: canAct ? [{ kind: "link", label: "Send to insurer", href: reportHref(caseRef), variant: "primary" }] : [{ kind: "link", label: "View report", href: reportHref(caseRef), variant: "secondary" }],
       };
     }
     if (input.latestDecision === "changes_requested") {
+      const reason = input.changesReason?.trim();
+      if (reason) warnings.push(`Changes requested: “${reason}”`);
       return {
         ...base,
         tone: "warning",
-        title: "Changes requested on the report",
+        title: "Make the requested changes",
         description: "Read the orchestrator's comments, update the report and generate a new version.",
         actions: [{ kind: "link", label: "Open the report", href: reportHref(caseRef), variant: "primary" }],
       };
@@ -238,14 +242,14 @@ export function nextStep(input: NextStepInput): NextStep {
     const actions: NextAction[] = [{ kind: "link", label: "View task", href: taskHref(t.id), variant: "primary" }];
     if (canAct)
       actions.push({ kind: "complete_task", label: "Mark complete", taskId: t.id, taskTitle: t.title, mandatoryMissing: t.checklist?.mandatoryMissing ?? 0, variant: "secondary" });
-    const who = t.assignee ?? "An operator";
+    const who = t.assignee ?? "the operator";
     const more = open.length > 1 ? ` (+${open.length - 1} more open ${open.length === 2 ? "task" : "tasks"})` : "";
     return {
       warnings,
       progress,
       tone: "info",
-      title: t.status === "pending" ? "Waiting for the operator to start" : "Field work in progress",
-      description: `${who} · “${t.title}”${more}. ${plural(t.files, "file")} received so far. The case moves to office review when the operator marks the task done.`,
+      title: t.status === "pending" ? `Waiting for ${who} to start` : `${who.charAt(0).toUpperCase()}${who.slice(1)} is collecting evidence`,
+      description: `“${t.title}”${more}. ${plural(t.files, "file")} received so far. The case moves to office review when the task is marked done.`,
       actions,
     };
   }
@@ -254,7 +258,7 @@ export function nextStep(input: NextStepInput): NextStep {
     return {
       ...base,
       tone: "primary",
-      title: "Field work is done — write the report",
+      title: "Write the report",
       description: approver
         ? "Fill the report section by section with the files beside each section, then generate and approve it."
         : "Fill the report section by section with the files beside each section, then generate it and request approval.",
@@ -280,6 +284,58 @@ export function nextStep(input: NextStepInput): NextStep {
         ]
       : [],
   };
+}
+
+// ---------------------------------------------------------------------
+// Case header: the stage's action and the ⋮ menu
+// ---------------------------------------------------------------------
+export type LinkAction = Extract<NextAction, { kind: "link" }>;
+export type MenuItem = { label: string; href: string };
+
+/**
+ * The button in the case header: the first link of the Next step (Assign field work, View task, Open the report,
+ * Review and approve / View report, Send to insurer, Open Submissions). It keeps the step's variant, so a step that
+ * only lets the user look (office waiting for approval) is not a primary button. null when there is none.
+ */
+export function headerAction(step: NextStep): LinkAction | null {
+  return step.actions.find((a): a is LinkAction => a.kind === "link") ?? null;
+}
+
+/**
+ * The case header's ⋮ menu: the secondary case actions (more field work, re-investigation, reassign), minus whatever
+ * the header button already does. Empty when the user cannot act on the case.
+ */
+export function caseMenuItems(
+  input: Pick<NextStepInput, "caseRef" | "status" | "role" | "isOwner"> & { hasTasks: boolean },
+  primary: LinkAction | null,
+): MenuItem[] {
+  const approver = APPROVERS.includes(input.role);
+  const canAct = approver || input.isOwner;
+  const items: MenuItem[] = [];
+  // Same rule as lib/tasks canRaiseTask / create_field_task (D46): no new field work once submitted.
+  if (canAct && !isTerminal(input.status)) {
+    items.push({ label: input.hasTasks ? "Assign another field task" : "Assign field task", href: newTaskHref(input.caseRef) });
+    if (input.hasTasks) items.push({ label: "Request re-investigation", href: newTaskHref(input.caseRef, "re_investigation") });
+  }
+  if (approver && !isTerminal(input.status)) items.push({ label: "Reassign owner", href: `${caseHref(input.caseRef)}#assignment` });
+  return items.filter((i) => i.href !== primary?.href);
+}
+
+/** The Next step card's buttons without those already in the header (its button and the ⋮ menu): say it once. */
+export function cardActions(step: NextStep, primary: LinkAction | null, menu: readonly MenuItem[]): NextAction[] {
+  const taken = new Set([primary?.href, ...menu.map((m) => m.href)].filter(Boolean));
+  return step.actions.filter((a) => a.kind !== "link" || !taken.has(a.href));
+}
+
+/**
+ * Whether the Overview shows the Next step card: only when it adds something beyond the header's stage button (say it
+ * once) — progress (field work), warnings (overdue, required items missing, files on phones, the reason changes were
+ * requested) or a button of its own (Mark complete). With no header button at all the card is the only guidance (an
+ * unowned case for office staff), so it stays; a cancelled case says so in the stepper.
+ */
+export function showNextStepCard(step: NextStep, actions: readonly NextAction[], primary: LinkAction | null, status: CaseStatus): boolean {
+  if (step.progress.length > 0 || step.warnings.length > 0 || actions.length > 0) return true;
+  return primary === null && status !== "cancelled";
 }
 
 // ---------------------------------------------------------------------

@@ -1,17 +1,20 @@
 import { Suspense } from "react";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatDate } from "@/lib/format";
-import { applyListParams, parseListParams, type ListConfig, type SearchParams } from "@/lib/list-params";
+import type { Enums } from "@/lib/database.types";
+import { formatDate, formatRelativeDay } from "@/lib/format";
+import { applyListParams, escapeSearchTerm, parseListParams, type ListConfig, type ListParams, type SearchParams } from "@/lib/list-params";
 import {
-  APPROVAL_DECISIONS,
   dueLabel,
   isReportStage,
-  latestApproval,
+  latestVersionNo,
   LISTED_STATUSES,
+  listStage,
+  OPEN_LIST_STATUSES,
   REPORT_STAGE_KEYS,
   REPORT_STAGES,
-  reportStage,
+  showOwnerColumn,
+  splitPageRange,
   STAGE_STATUSES,
   sumProgress,
 } from "@/lib/reports";
@@ -19,21 +22,24 @@ import { Badge, DataTable, EmptyState, ErrorState, FilterBar, Pagination, PageHe
 
 export const metadata = { title: "Reports" };
 
+type CaseStatus = Enums<"case_status">;
+
 const BASE = "/reports";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Matches no case: keeps "Awaiting approval" empty when nothing is pending. */
 const NO_ID = "00000000-0000-0000-0000-000000000000";
+/** Not a column: the default order (open reports by due date, overdue first; then the sent ones, newest first). */
+const PRIORITY = "priority";
 
 const LIST: ListConfig = {
   sortable: ["case_ref", "due_at", "updated_at"],
-  // Nearest turnaround first.
-  defaultSort: { key: "due_at", dir: "asc" },
+  defaultSort: { key: PRIORITY, dir: "asc" },
   filters: ["stage", "insurer", "owner"],
   searchColumns: ["case_ref", "insurer_claim_no"],
 };
 
 const SELECT =
-  "id, case_ref, insurer_claim_no, status, due_at, updated_at, office_owner_id, insurers(code, name), owner:profiles!cases_office_owner_id_fkey(full_name), report_approvals(decision, requested_at), reports(version)";
+  "id, case_ref, insurer_claim_no, status, due_at, updated_at, office_owner_id, owner:profiles!cases_office_owner_id_fkey(full_name), report_approvals(decision, requested_at), reports(version)";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
@@ -41,11 +47,12 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const me = await requireRole(STAFF_ROLES);
+  const showOwner = showOwnerColumn(me.role);
   const sp = await searchParams;
   const list = parseListParams(sp, LIST);
   const stage = isReportStage(list.filters.stage) ? list.filters.stage : null;
   const insurer = list.filters.insurer && GUID.test(list.filters.insurer) ? list.filters.insurer : null;
-  const ownerParam = list.filters.owner ?? "";
+  const ownerParam = showOwner ? (list.filters.owner ?? "") : "";
   const owner = ownerParam === "me" ? me.id : ownerParam === "none" || GUID.test(ownerParam) ? ownerParam : null;
 
   const supabase = await createClient();
@@ -57,22 +64,61 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
     pendingIds = [...new Set((data ?? []).map((r) => r.case_id))];
   }
 
-  let query = supabase.from("cases").select(SELECT, { count: "exact" }).not("template_id", "is", null);
-  if (!stage) query = query.in("status", LISTED_STATUSES);
-  else if (stage === "awaiting_approval") query = query.eq("status", "orchestrator_review").in("id", pendingIds.length ? pendingIds : [NO_ID]);
-  else if (stage === "approved") {
-    query = query.eq("status", "orchestrator_review");
-    if (pendingIds.length) query = query.not("id", "in", `(${pendingIds.join(",")})`);
-  } else query = query.in("status", STAGE_STATUSES[stage]);
-  if (insurer) query = query.eq("insurer_id", insurer);
-  if (owner === "none") query = query.is("office_owner_id", null);
-  else if (owner) query = query.eq("office_owner_id", owner);
-  query = applyListParams(query, { ...list, filters: {} }, LIST);
+  /** Cases with a template in these statuses, with the page's filters (no search, order or range). */
+  const build = (statuses: CaseStatus[], opts: { ids?: string[]; notIds?: string[]; head?: boolean } = {}) => {
+    let q = supabase.from("cases").select(SELECT, { count: "exact", head: opts.head ?? false }).not("template_id", "is", null).in("status", statuses);
+    if (opts.ids) q = q.in("id", opts.ids.length ? opts.ids : [NO_ID]);
+    if (opts.notIds?.length) q = q.not("id", "in", `(${opts.notIds.join(",")})`);
+    if (insurer) q = q.eq("insurer_id", insurer);
+    if (owner === "none") q = q.is("office_owner_id", null);
+    else if (owner) q = q.eq("office_owner_id", owner);
+    return q;
+  };
+  type Result = Awaited<ReturnType<typeof build>>;
+
+  const stageQuery = () =>
+    !stage
+      ? build(LISTED_STATUSES)
+      : stage === "awaiting_approval"
+        ? build(["orchestrator_review"], { ids: pendingIds })
+        : stage === "approved"
+          ? build(["orchestrator_review"], { notIds: pendingIds })
+          : build(STAGE_STATUSES[stage]);
+
+  // The default order needs two queries when nothing narrows the stage: open reports first, then the sent ones.
+  const loadRows = async (): Promise<Pick<Result, "data" | "count" | "error">> => {
+    if (list.sort !== PRIORITY) return applyListParams(stageQuery(), { ...list, filters: {} }, LIST);
+    if (stage) {
+      const order: Pick<ListParams, "sort" | "dir"> = stage === "sent" ? { sort: "updated_at", dir: "desc" } : { sort: "due_at", dir: "asc" };
+      return applyListParams(stageQuery(), { ...list, ...order, filters: {} }, LIST);
+    }
+    const term = escapeSearchTerm(list.q);
+    const search = <Q extends { or(f: string): Q }>(q: Q): Q => (term ? q.or(`case_ref.ilike.*${term}*,insurer_claim_no.ilike.*${term}*`) : q);
+    const [openHead, sentHead] = await Promise.all([search(build(OPEN_LIST_STATUSES, { head: true })), search(build(STAGE_STATUSES.sent, { head: true }))]);
+    const err = openHead.error ?? sentHead.error;
+    if (err) return { data: null, count: null, error: err };
+    const openTotal = openHead.count ?? 0;
+    const sentTotal = sentHead.count ?? 0;
+    const split = splitPageRange(list.from, list.to, openTotal);
+    const [openRes, sentRes] = await Promise.all([
+      split.first
+        ? search(build(OPEN_LIST_STATUSES)).order("due_at", { ascending: true }).order("id", { ascending: true }).range(split.first[0], split.first[1])
+        : null,
+      split.second && split.second[0] < sentTotal
+        ? search(build(STAGE_STATUSES.sent)).order("updated_at", { ascending: false }).order("id", { ascending: true }).range(split.second[0], split.second[1])
+        : null,
+    ]);
+    const error = openRes?.error ?? sentRes?.error ?? null;
+    if (error) return { data: null, count: null, error };
+    return { data: [...(openRes?.data ?? []), ...(sentRes?.data ?? [])], count: openTotal + sentTotal, error: null };
+  };
 
   const [{ data, count, error }, insurers, staff] = await Promise.all([
-    query,
+    loadRows(),
     supabase.from("insurers").select("id, name").eq("is_active", true).order("name"),
-    supabase.from("profiles").select("id, full_name").in("role", ["office", "admin"]).eq("is_active", true).order("full_name"),
+    showOwner
+      ? supabase.from("profiles").select("id, full_name").in("role", ["office", "admin"]).eq("is_active", true).order("full_name")
+      : Promise.resolve({ data: [] as { id: string; full_name: string }[] }),
   ]);
 
   const rows = data ?? [];
@@ -94,20 +140,28 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       key: "case_ref",
       header: "Case",
       sortable: true,
-      cell: (r) => (
-        <span className="block">
-          <span className="block whitespace-nowrap">{r.case_ref}</span>
-          <span className="block max-w-44 truncate text-xs font-normal text-text-muted">{r.insurer_claim_no}</span>
-        </span>
-      ),
+      cell: (r) => {
+        const name = insured.get(r.id)?.trim();
+        return (
+          <span className="block min-w-0">
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span className="whitespace-nowrap">{r.case_ref}</span>
+              {name && <span className="max-w-64 truncate font-normal text-text">{name}</span>}
+            </span>
+            <span className="block max-w-64 truncate text-xs font-normal text-text-muted">{r.insurer_claim_no}</span>
+          </span>
+        );
+      },
     },
-    { key: "insurer", header: "Insurer", cell: (r) => <span title={one(r.insurers)?.name}>{one(r.insurers)?.code ?? "—"}</span> },
-    {
-      key: "insured",
-      header: "Insured",
-      cell: (r) => <span className="block max-w-48 truncate">{insured.get(r.id) || <span className="text-text-muted">—</span>}</span>,
-    },
-    { key: "owner", header: "Owner", cell: (r) => one(r.owner)?.full_name ?? <span className="text-text-muted">Unassigned</span> },
+    ...(showOwner
+      ? [
+          {
+            key: "owner",
+            header: "Owner",
+            cell: (r: Row) => <span className="whitespace-nowrap">{one(r.owner)?.full_name ?? <span className="text-text-muted">Unassigned</span>}</span>,
+          },
+        ]
+      : []),
     {
       key: "due_at",
       header: "Due",
@@ -116,40 +170,32 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
         const due = dueLabel(r.due_at);
         const sent = (STAGE_STATUSES.sent as string[]).includes(r.status);
         return (
-          <span className="flex flex-wrap items-center gap-1">
-            {formatDate(r.due_at)}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="whitespace-nowrap">{formatDate(r.due_at)}</span>
             {due?.overdue && !sent && <Badge tone="danger">Overdue</Badge>}
           </span>
         );
       },
     },
     {
-      key: "required",
-      header: "Required",
+      key: "progress",
+      header: "Progress",
       cell: (r) => {
         const p = progress.get(r.id);
-        if (!p) return "—";
+        if (!p || p.requiredTotal === 0) return <span className="text-text-muted">—</span>;
         const done = p.requiredFilled >= p.requiredTotal;
-        const pct = p.requiredTotal ? Math.round((p.requiredFilled / p.requiredTotal) * 100) : 100;
+        const pct = Math.round((Math.min(p.requiredFilled, p.requiredTotal) / p.requiredTotal) * 100);
         return (
           <span className="flex items-center gap-2" title={`${p.requiredFilled} of ${p.requiredTotal} required fields filled`}>
-            <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-100">
-              <span className={`block h-full rounded-full ${done ? "bg-green-500" : "bg-blue-500"}`} style={{ width: `${pct}%` }} />
+            <span aria-hidden="true" className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-slate-100">
+              <span className={`block h-full rounded-full ${done ? "bg-success" : "bg-primary"}`} style={{ width: `${pct}%` }} />
             </span>
             <span className={`whitespace-nowrap text-xs tabular-nums ${done ? "font-medium text-success" : "text-text-muted"}`}>
               {p.requiredFilled}/{p.requiredTotal}
+              <span className="sr-only"> required fields filled</span>
             </span>
           </span>
         );
-      },
-    },
-    {
-      key: "version",
-      header: "Version",
-      align: "right",
-      cell: (r) => {
-        const v = Math.max(0, ...(r.reports ?? []).map((x) => x.version));
-        return v ? `v${v}` : <span className="text-text-muted">—</span>;
       },
     },
     {
@@ -157,19 +203,31 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
       mobile: "badge",
       header: "Stage",
       cell: (r) => {
-        const s = reportStage(r.status, r.report_approvals);
-        const last = latestApproval(r.report_approvals);
+        const s = listStage(r.status, r.report_approvals);
+        const v = latestVersionNo(r.reports);
         return (
-          <span className="flex flex-wrap gap-1">
-            {s ? <Badge tone={REPORT_STAGES[s].tone}>{REPORT_STAGES[s].label}</Badge> : "—"}
-            {s === "in_progress" && last?.decision === "changes_requested" && (
-              <Badge tone={APPROVAL_DECISIONS.changes_requested.tone}>{APPROVAL_DECISIONS.changes_requested.label}</Badge>
+          <span className="inline-flex items-center gap-2 whitespace-nowrap">
+            {s ? <Badge tone={s.tone}>{s.label}</Badge> : <span className="text-text-muted">—</span>}
+            {v > 0 && (
+              <span className="text-xs tabular-nums text-text-muted" title={`Latest version: v${v}`}>
+                v{v}
+              </span>
             )}
           </span>
         );
       },
     },
-    { key: "updated_at", header: "Updated", sortable: true, mobile: "hide", cell: (r) => <span className="whitespace-nowrap">{formatDate(r.updated_at)}</span> },
+    {
+      key: "updated_at",
+      header: "Last change",
+      sortable: true,
+      mobile: "hide",
+      cell: (r) => (
+        <span className="whitespace-nowrap text-text-muted" title={formatDate(r.updated_at)}>
+          {formatRelativeDay(r.updated_at)}
+        </span>
+      ),
+    },
   ];
 
   return (
@@ -182,15 +240,19 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           filters={[
             { name: "stage", label: "Stage", options: REPORT_STAGE_KEYS.map((k) => ({ value: k, label: REPORT_STAGES[k].label })) },
             { name: "insurer", label: "Insurer", options: (insurers.data ?? []).map((i) => ({ value: i.id, label: i.name })) },
-            {
-              name: "owner",
-              label: "Owner",
-              options: [
-                { value: "me", label: "Mine" },
-                { value: "none", label: "Unassigned" },
-                ...(staff.data ?? []).filter((p) => p.id !== me.id).map((p) => ({ value: p.id, label: p.full_name })),
-              ],
-            },
+            ...(showOwner
+              ? [
+                  {
+                    name: "owner",
+                    label: "Owner",
+                    options: [
+                      { value: "me", label: "Mine" },
+                      { value: "none", label: "Unassigned" },
+                      ...(staff.data ?? []).filter((p) => p.id !== me.id).map((p) => ({ value: p.id, label: p.full_name })),
+                    ],
+                  },
+                ]
+              : []),
           ]}
         />
       </Suspense>
@@ -207,9 +269,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
             searchParams={sp}
             list={list}
             caption="Reports by case"
-            empty={
-              <EmptyState filtered={filtered} title="No reports yet" />
-            }
+            empty={<EmptyState filtered={filtered} title="No reports yet" />}
           />
           <Pagination page={list.page} pageSize={list.pageSize} total={count ?? 0} basePath={BASE} searchParams={sp} />
         </>

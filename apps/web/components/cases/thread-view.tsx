@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui";
+import { EvidenceThumb } from "@/components/evidence/evidence-tile";
+import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
+import { Icon } from "@/components/evidence/icons";
 import { formatDateTime, ROLE_LABELS } from "@/lib/format";
 import { TASK_KIND_LABELS } from "@/lib/cases";
+import { taskChipIds } from "@/lib/case-page";
+import type { EvidenceItem } from "@/lib/evidence-item";
 import type { Enums } from "@/lib/database.types";
 
-export type ThreadFile = { id: string; original_filename: string | null; evidence_type: Enums<"evidence_type">; withdrawn_at: string | null; comments?: { id: string }[] | null };
+/** A file posted with a message: the same shape the evidence viewer opens. */
+export type ThreadFile = EvidenceItem;
 
 export type ThreadMessage = {
   id: string;
@@ -24,23 +30,49 @@ function StaffOnly() {
   return <Badge tone="warning">Staff only</Badge>;
 }
 
-function Files({ files }: { files: ThreadFile[] }) {
+/** A small muted chip with the task name, on the first message of a run on that task. */
+function TaskChip({ title }: { title: string }) {
+  return (
+    <span className="max-w-full truncate rounded-full bg-slate-100 px-2 py-0.5 text-xs text-text-muted" title={title}>
+      {title}
+    </span>
+  );
+}
+
+/**
+ * The message's files as 64 px thumbnails (file name on hover and for screen readers); a click opens the evidence
+ * viewer, where ← / → walk the message's files.
+ */
+function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) => void }) {
   if (files.length === 0) return null;
   return (
-    <ul className="mt-2 flex flex-wrap gap-2 text-xs">
-      {files.map((f) => (
-        <li key={f.id} className="max-w-full truncate rounded-lg border border-slate-200 bg-surface px-2 py-1">
-          <span aria-hidden="true">{f.evidence_type === "photo" ? "▣" : f.evidence_type === "audio" ? "♪" : "▤"} </span>
-          {f.original_filename || `${f.evidence_type} file`}
-          {f.comments && f.comments.length > 0 && (
-            <span className="text-text-muted" title={`${f.comments.length} operator comment(s), see Evidence`}>
-              {" "}
-              💬 {f.comments.length}
-            </span>
-          )}
-          {f.withdrawn_at && <span className="text-text-muted"> (withdrawn)</span>}
-        </li>
-      ))}
+    <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}`}>
+      {files.map((f) => {
+        const comments = f.comments.length;
+        return (
+          <li key={f.id}>
+            <button
+              type="button"
+              onClick={() => onOpen(f.id)}
+              title={f.withdrawn ? `${f.name} (withdrawn)` : f.name}
+              className={`group relative block size-16 overflow-hidden rounded-lg border border-slate-200 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${f.withdrawn ? "opacity-50" : ""}`}
+            >
+              <EvidenceThumb file={f} className="size-full" />
+              <span className="sr-only">
+                Open {f.name}
+                {f.withdrawn ? " (withdrawn)" : ""}
+                {comments > 0 ? `, ${comments} operator ${comments === 1 ? "comment" : "comments"}` : ""}
+              </span>
+              {comments > 0 && (
+                <span aria-hidden="true" className="absolute right-0.5 bottom-0.5 flex items-center gap-0.5 rounded-full bg-surface/90 px-1 text-[10px] font-medium text-text">
+                  <Icon name="comment" className="size-3" />
+                  {comments}
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -48,14 +80,17 @@ function Files({ files }: { files: ThreadFile[] }) {
 const ENTER = "transition duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none";
 
 /**
- * The case thread, oldest first. Staff-only messages (D32) are amber with a "Staff only" badge. On wide screens the
- * list scrolls inside its own box and opens at the latest message; messages that arrive after the page loaded (e.g.
- * the one just sent) slide in and are scrolled into view.
+ * The case thread, oldest first. Staff-only messages (D32) are amber with a "Staff only" badge. The task name shows
+ * once per run of messages on the same task. On wide screens the list scrolls inside its own box and opens at the latest
+ * message; messages that arrive after the page loaded (e.g. the one just sent) slide in and are scrolled into view.
  */
 export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
   const [initialIds] = useState(() => new Set(messages.map((m) => m.id)));
   const box = useRef<HTMLOListElement>(null);
   const count = useRef(messages.length);
+  const chips = useMemo(() => taskChipIds(messages), [messages]);
+  const allFiles = useMemo(() => messages.flatMap((m) => m.files), [messages]);
+  const viewer = useViewerList(allFiles);
 
   // Open at the latest message (inside the box only, so the page itself does not jump).
   useEffect(() => {
@@ -74,76 +109,79 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
   }, [messages.length]);
 
   return (
-    <ol
-      ref={box}
-      id="thread-messages"
-      className="space-y-3 lg:max-h-[min(65vh,48rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1"
-      aria-label="Case thread"
-      tabIndex={-1}
-    >
-      {messages.map((m) => {
-        const staff = m.visibility === "staff";
-        const enter = initialIds.has(m.id) ? "" : ENTER;
-        const time = (
-          <time dateTime={m.created_at} className="text-xs text-text-muted">
-            {formatDateTime(m.created_at)}
-          </time>
-        );
-
-        if (m.kind === "system") {
-          return (
-            <li key={m.id} className={`flex flex-wrap items-center justify-center gap-2 text-center text-sm text-text-muted ${enter}`}>
-              {time}
-              <span>{m.body}</span>
-              {staff && <StaffOnly />}
-            </li>
+    <>
+      <ol
+        ref={box}
+        id="thread-messages"
+        className="space-y-3 lg:max-h-[min(65vh,48rem)] lg:overflow-y-auto lg:overscroll-contain lg:pr-1"
+        aria-label="Case thread"
+        tabIndex={-1}
+      >
+        {messages.map((m) => {
+          const staff = m.visibility === "staff";
+          const enter = initialIds.has(m.id) ? "" : ENTER;
+          const time = (
+            <time dateTime={m.created_at} className="text-xs text-text-muted">
+              {formatDateTime(m.created_at)}
+            </time>
           );
-        }
 
-        if (m.kind === "request") {
-          return (
-            <li key={m.id} className={`rounded-xl border border-blue-200 bg-primary-soft/70 p-3 text-sm ${enter}`}>
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge tone="info">Request</Badge>
-                {m.task && (
-                  <>
-                    <span className="font-medium">{m.task.title}</span>
-                    <span className="text-text-muted">{TASK_KIND_LABELS[m.task.kind]}</span>
-                    <StatusBadge kind="task_status" value={m.task.status} />
-                  </>
-                )}
+          if (m.kind === "system") {
+            return (
+              <li key={m.id} className={`flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-center text-sm text-text-muted ${enter}`}>
+                {time}
+                <span>{m.body}</span>
                 {staff && <StaffOnly />}
+              </li>
+            );
+          }
+
+          if (m.kind === "request") {
+            return (
+              <li key={m.id} className={`rounded-xl border border-blue-200 bg-primary-soft/70 p-3 text-sm ${enter}`}>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge tone="info">Request</Badge>
+                  {m.task && (
+                    <>
+                      <span className="font-medium">{m.task.title}</span>
+                      <span className="text-text-muted">{TASK_KIND_LABELS[m.task.kind]}</span>
+                      <StatusBadge kind="task_status" value={m.task.status} />
+                    </>
+                  )}
+                  {staff && <StaffOnly />}
+                  <span className="ml-auto">{time}</span>
+                </div>
+                {m.body && <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>}
+                {m.sender && <p className="mt-1 text-xs text-text-muted">By {m.sender.full_name}</p>}
+              </li>
+            );
+          }
+
+          return (
+            <li
+              key={m.id}
+              className={`rounded-xl border p-3 text-sm ${staff ? "border-l-4 border-amber-200 border-l-amber-400 bg-warning-soft" : "border-slate-200 bg-surface"} ${enter}`}
+            >
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-medium">{m.sender?.full_name ?? "Unknown"}</span>
+                {m.sender && <span className="text-xs text-text-muted">{ROLE_LABELS[m.sender.role]}</span>}
+                {staff && <StaffOnly />}
+                {m.task && chips.has(m.id) && <TaskChip title={m.task.title} />}
                 <span className="ml-auto">{time}</span>
               </div>
-              {m.body && <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>}
-              {m.sender && <p className="mt-1 text-xs text-text-muted">By {m.sender.full_name}</p>}
+              {m.withdrawn_at ? (
+                <p className="mt-1 italic text-text-muted">Message withdrawn by the sender.</p>
+              ) : (
+                <>
+                  {m.body && <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>}
+                  <Files files={m.files} onOpen={(id) => viewer.open(m.files, id)} />
+                </>
+              )}
             </li>
           );
-        }
-
-        return (
-          <li
-            key={m.id}
-            className={`rounded-xl border p-3 text-sm ${staff ? "border-l-4 border-amber-200 border-l-amber-400 bg-warning-soft" : "border-slate-200 bg-surface"} ${enter}`}
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{m.sender?.full_name ?? "Unknown"}</span>
-              {m.sender && <span className="text-xs text-text-muted">{ROLE_LABELS[m.sender.role]}</span>}
-              {staff && <StaffOnly />}
-              {m.task && <span className="text-xs text-text-muted">· {m.task.title}</span>}
-              <span className="ml-auto">{time}</span>
-            </div>
-            {m.withdrawn_at ? (
-              <p className="mt-1 italic text-text-muted">Message withdrawn by the sender.</p>
-            ) : (
-              <>
-                {m.body && <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>}
-                <Files files={m.files} />
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+        })}
+      </ol>
+      <EvidenceViewer items={viewer.items} openId={viewer.openId} onOpenIdChange={viewer.setOpenId} />
+    </>
   );
 }

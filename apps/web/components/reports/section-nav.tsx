@@ -1,7 +1,7 @@
 "use client";
 
 import type { WorkspaceSection } from "@/lib/reports";
-import { overallProgress, sectionStatus } from "@/lib/report-workspace";
+import { overallProgress, sectionNavMeta, sectionStatus } from "@/lib/report-workspace";
 import { Kbd, useRovingFocus } from "@/components/ui";
 
 /** Progress bar with its text (required fields, else all fields). */
@@ -72,6 +72,7 @@ export function SectionNav({
       <ol ref={listRef} onKeyDown={onKeyDown} className="py-1">
         {sections.map((s) => {
           const st = sectionStatus(s);
+          const meta = sectionNavMeta(s);
           const current = s.key === active;
           return (
             <li key={s.id} data-roving-item>
@@ -86,11 +87,15 @@ export function SectionNav({
               >
                 <StatusMark s={s} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate">{s.title}</span>
-                  <span className="block text-xs font-normal text-text-muted tabular-nums">
-                    {s.filled}/{s.total} filled
-                    {st.missing > 0 && <span className="text-warning"> · {st.missing} required</span>}
+                  <span className="block truncate" title={s.title}>
+                    {s.title}
                   </span>
+                  {meta && (
+                    <span className="block text-xs font-normal text-text-muted tabular-nums">
+                      {meta.filled}
+                      {meta.missing > 0 && <span className="text-warning"> · {meta.missing} required</span>}
+                    </span>
+                  )}
                 </span>
                 {dirtyKey === s.key && (
                   <span title="Unsaved changes" className="size-2 shrink-0 rounded-full bg-warning">
@@ -104,7 +109,7 @@ export function SectionNav({
         })}
       </ol>
       <p className="border-t border-border px-3 py-2 text-xs text-text-muted">
-        <Kbd>Alt+↑</Kbd> <Kbd>Alt+↓</Kbd> or <Kbd>[</Kbd> <Kbd>]</Kbd> previous / next section · <Kbd>Alt+M</Kbd> next missing · <Kbd>?</Kbd> all keys
+        <Kbd>?</Kbd> keyboard shortcuts
       </p>
     </nav>
   );

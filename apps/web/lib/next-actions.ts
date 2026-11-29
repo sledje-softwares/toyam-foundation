@@ -29,7 +29,7 @@ const enc = encodeURIComponent;
 const META: Record<ActionGroupKey, { title: string; cta: string; href: (ref: string) => string }> = {
   approve: { title: "Reports to approve", cta: "Review", href: (r) => `/reports/${enc(r)}` },
   assign: { title: "Assign field work", cta: "Assign", href: (r) => `/tasks/new?case=${enc(r)}` },
-  write_report: { title: "Field work done: write the report", cta: "Open report", href: (r) => `/reports/${enc(r)}` },
+  write_report: { title: "Write the report", cta: "Open report", href: (r) => `/reports/${enc(r)}` },
   changes: { title: "Changes requested on report", cta: "Fix report", href: (r) => `/reports/${enc(r)}` },
   submit: { title: "Approved: ready to submit", cta: "Submit", href: (r) => `/reports/${enc(r)}` },
   overdue: { title: "Overdue vs TAT", cta: "Open case", href: (r) => `/cases/${enc(r)}` },

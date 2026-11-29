@@ -2,51 +2,25 @@
 
 import { useMemo } from "react";
 import type { ActionResult, PanelFile } from "@/lib/reports";
-import { useRovingFocus } from "@/components/ui";
-import { EvidenceCard } from "@/components/evidence/evidence-card";
+import type { EvidenceItem } from "@/lib/evidence-item";
+import { panelEvidenceGroups } from "@/lib/evidence-groups";
+import { EvidenceGroup, MissingSlots } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
-import { LabelEditButton, LabelEditor, RelevanceButton } from "./evidence-actions";
-import { PlannedButton, PlannedNote } from "./planned";
+import { TILE_BUTTON } from "@/components/evidence/icons";
+import { LabelEditButton, RelevanceButton } from "./evidence-actions";
 
 type Actions = {
   setRelevance: (fd: FormData) => Promise<ActionResult>;
   correctLabels: (fd: FormData) => Promise<ActionResult>;
 };
 
-type Shared = { caseRef: string; editable: boolean; labelOptions: { id: string; name: string }[]; actions: Actions };
-
-function Group({ title, files, onOpen, caseRef, editable, labelOptions, actions }: Shared & { title: string; files: PanelFile[]; onOpen: (list: PanelFile[], id: string) => void }) {
-  const { ref, onKeyDown } = useRovingFocus<HTMLUListElement>({ orientation: "vertical" });
-  return (
-    <section aria-label={title}>
-      <h3 className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-text-muted">
-        {title}
-        <span className="rounded-full bg-slate-100 px-1.5 py-0.5 text-[11px] tabular-nums text-text-muted">{files.length}</span>
-      </h3>
-      <ul ref={ref} onKeyDown={onKeyDown} className="space-y-2">
-        {files.map((f) => (
-          <li key={f.id} data-roving-item>
-            <EvidenceCard
-              item={f}
-              layout="list"
-              onOpen={() => onOpen(files, f.id)}
-              toolbar={
-                editable && (
-                  <>
-                    <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={actions.setRelevance} />
-                    <LabelEditButton evidenceId={f.id} caseRef={caseRef} current={f.categoryIds} options={labelOptions} action={actions.correctLabels} fileName={f.name} />
-                  </>
-                )
-              }
-            />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-/** 7.2: files whose active label is in the focused section's categories (or match its fields), plus unlabelled. */
+/**
+ * 7.2 "Files for this section": the same tiles as the case Evidence tab, three per row, grouped by the section's
+ * evidence categories (section order), then unlabelled files, then the section's categories with no file as quiet
+ * "none yet" slots, then folded: "Other matches" (files placed by a field match only; the group says they are weaker,
+ * so no match % per tile) and "Not relevant". A match % shows only when low, and only inside the section's own
+ * categories.
+ */
 export function EvidencePanel({
   sectionTitle,
   categories,
@@ -64,43 +38,56 @@ export function EvidencePanel({
   labelOptions: { id: string; name: string }[];
   actions: Actions;
 }) {
-  const shared: Shared = { caseRef, editable, labelOptions, actions };
   const all = useMemo(() => [...panel.matched, ...panel.unlabelled, ...panel.notRelevant], [panel]);
-  const viewer = useViewerList(all);
-  const empty = all.length === 0;
+  const { groups, empty } = useMemo(() => panelEvidenceGroups(panel, categories), [panel, categories]);
+  const viewer = useViewerList<EvidenceItem>(all);
+  const count = panel.matched.length + panel.unlabelled.length;
+  const asPanel = (f: EvidenceItem) => f as PanelFile;
+
+  const tileActions = editable
+    ? (f: EvidenceItem) => (
+        <>
+          <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={actions.setRelevance} iconClassName={TILE_BUTTON} />
+          <LabelEditButton
+            evidenceId={f.id}
+            caseRef={caseRef}
+            current={asPanel(f).categoryIds}
+            options={labelOptions}
+            action={actions.correctLabels}
+            fileName={f.name}
+            iconClassName={TILE_BUTTON}
+          />
+        </>
+      )
+    : undefined;
+
   return (
-    <div className="dash-card space-y-4 p-4">
-      <div>
-        <h2 id="files-h" className="text-base font-semibold">
-          Files{sectionTitle ? ` for “${sectionTitle}”` : ""}
-        </h2>
-        {categories.length ? (
-          <p className="mt-1.5 flex flex-wrap gap-1" aria-label="Evidence categories of this section">
-            {categories.map((c) => (
-              <span key={c.id} className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs text-text-muted">
-                {c.name}
-              </span>
-            ))}
-          </p>
-        ) : (
-          <p className="mt-1 text-xs text-text-muted">Unlabelled files only</p>
-        )}
-      </div>
-      <PlannedButton piece="7.6">Choose annexures</PlannedButton>
-      {empty ? (
-        <p className="rounded-xl border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">No files yet</p>
+    <div className="dash-card space-y-4 p-3">
+      <h2 id="files-h" className="flex items-baseline gap-1.5 px-1 text-sm font-semibold">
+        <span className="min-w-0 truncate" title={sectionTitle ?? undefined}>
+          {sectionTitle ?? "Files"}
+        </span>
+        <span className="shrink-0 font-normal tabular-nums text-text-muted">
+          <span aria-hidden="true">· </span>
+          {count}
+          <span className="sr-only"> {count === 1 ? "file" : "files"}</span>
+        </span>
+      </h2>
+      {groups.length === 0 && empty.length === 0 ? (
+        <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">No files yet</p>
       ) : (
         <>
-          {panel.matched.length > 0 && <Group title="For this section" files={panel.matched} onOpen={viewer.open} {...shared} />}
-          {panel.unlabelled.length > 0 && <Group title="Unlabelled" files={panel.unlabelled} onOpen={viewer.open} {...shared} />}
-          {panel.notRelevant.length > 0 && (
-            <details className="details-animated">
-              <summary className="min-h-8 cursor-pointer text-xs font-semibold uppercase tracking-wide text-text-muted">Not relevant ({panel.notRelevant.length})</summary>
-              <div className="mt-2">
-                <Group title="Marked not relevant" files={panel.notRelevant} onOpen={viewer.open} {...shared} />
-              </div>
-            </details>
-          )}
+          {groups
+            .filter((g) => !g.folded)
+            .map((g) => (
+              <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
+            ))}
+          <MissingSlots categories={empty} tone="quiet" size="sm" />
+          {groups
+            .filter((g) => g.folded)
+            .map((g) => (
+              <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
+            ))}
         </>
       )}
       <EvidenceViewer
@@ -109,23 +96,13 @@ export function EvidencePanel({
         onOpenIdChange={viewer.setOpenId}
         renderActions={
           editable
-            ? (f) => {
-                const p = f as PanelFile;
-                return (
-                  <>
-                    <RelevanceButton evidenceId={p.id} caseRef={caseRef} notRelevant={p.relevance === "not_relevant"} action={actions.setRelevance} appearance="button" />
-                    <LabelEditor evidenceId={p.id} caseRef={caseRef} current={p.categoryIds} options={labelOptions} action={actions.correctLabels} />
-                  </>
-                );
-              }
+            ? (f) => (
+                <>
+                  <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={actions.setRelevance} appearance="button" />
+                  <LabelEditButton evidenceId={f.id} caseRef={caseRef} current={asPanel(f).categoryIds} options={labelOptions} action={actions.correctLabels} fileName={f.name} appearance="button" />
+                </>
+              )
             : undefined
-        }
-        renderExtra={(f) =>
-          f.ocr?.text ? (
-            <PlannedNote piece="7.3" title="Tap-to-fill">
-              Tap a block of this file&apos;s text to copy it into the focused report field.
-            </PlannedNote>
-          ) : null
         }
       />
     </div>

@@ -1,23 +1,27 @@
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatDate } from "@/lib/format";
-import { caseHref, dueState, newTaskHref } from "@/lib/cases";
+import { caseHref, dueState } from "@/lib/cases";
+import { dueFact, INSURED_KEY } from "@/lib/case-page";
 import { CLAIM_TYPE_LABELS } from "@/lib/checklists";
-import { templateLabel } from "@/lib/intake-review";
-import { canRaiseTask } from "@/lib/tasks";
-import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
+import { Badge, ButtonLink, ErrorState, PageHeader } from "@/components/ui";
+import { CaseActionsMenu } from "@/components/cases/case-actions-menu";
 import { CaseTabs } from "@/components/cases/case-tabs";
 import { StatusStepper } from "@/components/cases/status-stepper";
-import { loadCaseFlow } from "./flow";
-import { loadCase, refParam } from "./load";
+import { caseGuidance, loadCaseFlow } from "./flow";
+import { loadCase, loadIntake, refParam } from "./load";
 
 export async function generateMetadata({ params }: { params: Promise<{ ref: string }> }) {
   return { title: refParam((await params).ref) ?? "Case" };
 }
 
+/**
+ * Case header (docs/17 "Case page"): ref + insured name, one muted line of facts, the stage's button and a ⋮ menu, the
+ * stepper (the only place the stage is named) and the tabs. The status badge, template and received date are gone
+ * (Received is in Details); the due badge appears only when the case is due soon or overdue.
+ */
 export default async function CaseLayout({ children, params }: { children: React.ReactNode; params: Promise<{ ref: string }> }) {
-  await requireRole(STAFF_ROLES);
+  const me = await requireRole(STAFF_ROLES);
   const ref = refParam((await params).ref);
   if (!ref) notFound();
   const c = await loadCase(ref);
@@ -32,39 +36,32 @@ export default async function CaseLayout({ children, params }: { children: React
   if (!c) notFound();
 
   const supabase = await createClient();
-  const [messages, files, flow] = await Promise.all([
+  const [messages, files, flow, intake] = await Promise.all([
     supabase.from("case_messages").select("id", { count: "exact", head: true }).eq("case_id", c.id),
     supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id),
     loadCaseFlow(c.id),
+    loadIntake(c.id, c.template_id),
   ]);
 
-  const due = dueState(c.due_at, c.status, new Date());
-  const facts: { label: string; value: React.ReactNode }[] = [
-    { label: "Insurer", value: c.insurers ? `${c.insurers.name} (${c.insurers.code})` : "—" },
-    { label: "Template", value: c.case_templates ? templateLabel(c.case_templates) : CLAIM_TYPE_LABELS[c.claim_type] },
-    { label: "Claim no.", value: c.insurer_claim_no },
-    { label: "Received", value: formatDate(c.received_at) },
-    {
-      label: "Due",
-      value: (
-        <>
-          {formatDate(c.due_at)}
-          {c.insurers && <span className="font-normal text-text-muted"> · TAT {c.insurers.tat_days} d</span>}
-        </>
-      ),
-    },
-    {
-      label: "Owner",
-      value: c.owner ? (
-        <>
-          {c.owner.full_name}
-          {!c.owner.is_active && <span className="font-normal text-text-muted"> (inactive)</span>}
-        </>
-      ) : (
-        <span className="font-medium text-warning">Unassigned</span>
-      ),
-    },
-  ];
+  const now = new Date();
+  const insured = intake === "error" ? null : (intake.find((f) => f.key === INSURED_KEY)?.value ?? null);
+  const due = dueFact(c.due_at, dueState(c.due_at, c.status, now));
+  const { primary, menu } = caseGuidance(c, me, flow, now);
+
+  const facts: React.ReactNode[] = [
+    `Claim ${c.insurer_claim_no}`,
+    c.insurers?.name ?? null,
+    CLAIM_TYPE_LABELS[c.claim_type],
+    due?.text ?? null,
+    c.owner ? (
+      <>
+        Owner {c.owner.full_name}
+        {!c.owner.is_active && " (inactive)"}
+      </>
+    ) : (
+      <span className="font-medium text-warning">Unassigned</span>
+    ),
+  ].filter((f) => f !== null);
 
   const base = caseHref(c.case_ref);
   return (
@@ -74,42 +71,34 @@ export default async function CaseLayout({ children, params }: { children: React
         breadcrumbs={[{ label: "Cases", href: "/cases" }, { label: c.case_ref }]}
         badges={
           <>
-            <StatusBadge kind="case_status" value={c.status} />
-            {due.kind !== "done" && <Badge tone={due.tone}>{due.label}</Badge>}
+            {insured && <span className="min-w-0 break-words text-lg text-slate-600 sm:text-xl">{insured}</span>}
+            {due?.badge && <Badge tone={due.badge.tone}>{due.badge.label}</Badge>}
           </>
         }
+        description={
+          <span className="flex flex-wrap gap-x-2 gap-y-0.5">
+            {facts.map((f, i) => (
+              <span key={i} className="flex min-w-0 max-w-full">
+                <span className="min-w-0 truncate">{f}</span>
+                {i < facts.length - 1 && <span aria-hidden="true" className="ml-2 shrink-0 text-slate-300">·</span>}
+              </span>
+            ))}
+          </span>
+        }
         actions={
-          canRaiseTask(c.status) ? (
-            // The "Next step" card carries the primary action; these stay available on every tab.
+          primary || menu.length > 0 ? (
             <>
-              <ButtonLink href={newTaskHref(c.case_ref)} variant="secondary">
-                Assign field task
-              </ButtonLink>
-              <ButtonLink href={newTaskHref(c.case_ref, "re_investigation")} variant="ghost">
-                Re-investigation
-              </ButtonLink>
+              {primary && (
+                <ButtonLink href={primary.href} variant={primary.variant}>
+                  {primary.label}
+                </ButtonLink>
+              )}
+              <CaseActionsMenu items={menu} />
             </>
-          ) : c.status === "submitted" ? (
-            // D46: no field work on a submitted case until it is reopened on the insurer's request.
-            <ButtonLink href="/submissions" variant="secondary">
-              Reopen from Submissions
-            </ButtonLink>
           ) : null
         }
       />
-      <div className="dash-card mb-5 p-4 sm:p-5 [&>nav]:mb-0">
-        {/* Phones: the essentials on one line; the rest is on the Overview tab. */}
-        <p className="mb-3 text-sm text-text-muted sm:hidden">
-          {[c.insurers?.code, c.insurer_claim_no, c.owner?.full_name ?? "Unassigned"].filter(Boolean).join(" · ")}
-        </p>
-        <dl className="mb-5 hidden grid-cols-3 gap-x-6 gap-y-3 sm:grid xl:grid-cols-6">
-          {facts.map((f) => (
-            <div key={f.label} className="min-w-0">
-              <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">{f.label}</dt>
-              <dd className="mt-0.5 truncate text-sm font-medium">{f.value}</dd>
-            </div>
-          ))}
-        </dl>
+      <div className="-mt-1 mb-4">
         <StatusStepper status={c.status} latestDecision={flow.latestDecision} />
       </div>
       <CaseTabs

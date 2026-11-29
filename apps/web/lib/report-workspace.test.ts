@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ApprovalModel } from "./reports";
 import {
   adjacentSectionKey,
+  approvalCardMode,
   buildStages,
   generatedToast,
   initialSectionKey,
@@ -12,8 +13,11 @@ import {
   overallProgress,
   primaryAction,
   readinessChecklist,
+  sectionNavMeta,
   sectionSearch,
   sectionStatus,
+  slimBarItems,
+  slimGenerateReason,
   warningSection,
 } from "./report-workspace";
 
@@ -212,5 +216,42 @@ describe("warningSection", () => {
   });
   it("returns null when it cannot tell", () => {
     expect(warningSection('asset "logo" was not supplied', sections)).toBeNull();
+  });
+});
+
+describe("section list line", () => {
+  it("is empty for an untouched section with nothing required left", () => {
+    expect(sectionNavMeta(counts(0, 4, 0, 0))).toBeNull();
+    expect(sectionNavMeta(counts(0, 0, 0, 0))).toBeNull();
+  });
+  it("shows the filled count once something is entered, and the required fields left", () => {
+    expect(sectionNavMeta(counts(2, 4, 0, 0))).toEqual({ filled: "2/4 filled", missing: 0 });
+    expect(sectionNavMeta(counts(0, 5, 0, 1))).toEqual({ filled: "0/5 filled", missing: 1 });
+    expect(sectionNavMeta(counts(10, 11, 2, 2))).toEqual({ filled: "10/11 filled", missing: 0 });
+  });
+});
+
+describe("approval card mode and slim bar", () => {
+  it("is slim only while required fields are empty and no version exists", () => {
+    expect(approvalCardMode({ requiredMissing: 5, versions: 0 })).toBe("slim");
+    expect(approvalCardMode({ requiredMissing: 0, versions: 0 })).toBe("full");
+    expect(approvalCardMode({ requiredMissing: 5, versions: 1 })).toBe("full");
+  });
+
+  it("lists the required fields left and open field work", () => {
+    const base = { tasksHref: "/cases/X#tasks-h" };
+    expect(slimBarItems({ ...base, requiredMissing: 5, firstMissingSection: "basic", openTasks: 0 })).toEqual([
+      { id: "required", text: "5 required fields left", section: "basic", href: null, actionLabel: "Go to first" },
+    ]);
+    const two = slimBarItems({ ...base, requiredMissing: 1, firstMissingSection: null, openTasks: 1 });
+    expect(two.map((i) => i.text)).toEqual(["1 required field left", "1 field task open"]);
+    expect(two[0].actionLabel).toBeNull();
+    expect(two[1]).toMatchObject({ href: "/cases/X#tasks-h", actionLabel: "See tasks" });
+    expect(slimBarItems({ ...base, requiredMissing: 0, firstMissingSection: null, openTasks: 2 }).map((i) => i.text)).toEqual(["2 field tasks open"]);
+  });
+
+  it("says why Generate waits", () => {
+    expect(slimGenerateReason(1)).toBe("Fill the required field first.");
+    expect(slimGenerateReason(5)).toBe("Fill the required fields first.");
   });
 });

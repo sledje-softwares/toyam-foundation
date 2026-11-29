@@ -9,8 +9,17 @@ import {
   conflictMessage,
   dueLabel,
   editLock,
+  fieldHint,
   focusSection,
+  LISTED_STATUSES,
+  listStage,
   latestApproval,
+  latestVersionNo,
+  OPEN_LIST_STATUSES,
+  showOwnerColumn,
+  splitPageRange,
+  STAGE_STATUSES,
+  valueOrigin,
   normaliseValue,
   parseMulti,
   parseSaveResult,
@@ -385,5 +394,66 @@ describe("dueLabel", () => {
     expect(dueLabel("2026-11-15T20:00:00Z", now)).toEqual({ text: "due today", overdue: false });
     expect(dueLabel("2026-11-14T11:00:00Z", now)).toEqual({ text: "1 day overdue", overdue: true });
     expect(dueLabel(null, now)).toBeNull();
+  });
+});
+
+describe("reports list helpers", () => {
+  const at = (decision: "pending" | "approved" | "changes_requested", requested_at: string) => ({ decision, requested_at });
+
+  it("shows one stage chip, with changes requested replacing in progress", () => {
+    expect(listStage("office_review", [])?.label).toBe("In progress");
+    expect(listStage("office_review", [at("approved", "2026-11-01"), at("changes_requested", "2026-11-02")])).toEqual({ label: "Changes requested", tone: "danger" });
+    // an older change request does not count once a newer request is approved
+    expect(listStage("orchestrator_review", [at("changes_requested", "2026-11-01"), at("approved", "2026-11-03")])?.label).toBe("Approved");
+    expect(listStage("submitted", [])?.label).toBe("Sent");
+    expect(listStage("cancelled", [])).toBeNull();
+  });
+
+  it("finds the latest version number", () => {
+    expect(latestVersionNo([{ version: 1 }, { version: 3 }, { version: 2 }])).toBe(3);
+    expect(latestVersionNo([])).toBe(0);
+    expect(latestVersionNo(null)).toBe(0);
+  });
+
+  it("hides the owner column for office staff only", () => {
+    expect(showOwnerColumn("office")).toBe(false);
+    expect(showOwnerColumn("orchestrator")).toBe(true);
+    expect(showOwnerColumn("admin")).toBe(true);
+  });
+
+  it("puts every open status before the sent ones", () => {
+    expect(OPEN_LIST_STATUSES).toContain("orchestrator_review");
+    expect(OPEN_LIST_STATUSES).not.toContain("submitted");
+    expect([...OPEN_LIST_STATUSES, ...STAGE_STATUSES.sent].sort()).toEqual([...LISTED_STATUSES].sort());
+  });
+
+  it("splits a page range over the open and the sent rows", () => {
+    // 30 open rows, page size 50
+    expect(splitPageRange(0, 49, 30)).toEqual({ first: [0, 29], second: [0, 19] });
+    expect(splitPageRange(50, 99, 30)).toEqual({ first: null, second: [20, 69] });
+    // all on the first page
+    expect(splitPageRange(0, 49, 120)).toEqual({ first: [0, 49], second: null });
+    expect(splitPageRange(100, 149, 120)).toEqual({ first: [100, 119], second: [0, 29] });
+    // no open rows
+    expect(splitPageRange(0, 49, 0)).toEqual({ first: null, second: [0, 49] });
+    // exactly one page of open rows
+    expect(splitPageRange(0, 49, 50)).toEqual({ first: [0, 49], second: null });
+  });
+});
+
+describe("value provenance and hints", () => {
+  it("marks only values not typed by staff", () => {
+    expect(valueOrigin("office")).toBeNull();
+    expect(valueOrigin(null)).toBeNull();
+    expect(valueOrigin("email_parser")?.label).toBe("From email");
+    expect(valueOrigin("llm")?.icon).toBe("ai");
+    expect(valueOrigin("suggestion")?.tip).toMatch(/file/);
+  });
+
+  it("keeps one short hint: a format problem first, else the help text", () => {
+    expect(fieldHint({ asText: true, value: "31-02-2026", help: "As on the RC" })).toBe("Stored as “31-02-2026”, not in the expected format.");
+    expect(fieldHint({ asText: false, value: "x", help: " As on the RC " })).toBe("As on the RC");
+    expect(fieldHint({ asText: false, value: "", help: null })).toBeNull();
+    expect(fieldHint({ asText: false, value: "", help: "  " })).toBeNull();
   });
 });

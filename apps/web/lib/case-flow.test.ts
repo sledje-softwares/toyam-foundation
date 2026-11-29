@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  cardActions,
+  caseMenuItems,
   caseStepper,
   defaultOperator,
+  headerAction,
   nextStep,
   regionMatches,
+  showNextStepCard,
   stepCountLabel,
   stepIndex,
   suggestionReason,
@@ -86,7 +90,7 @@ describe("next step", () => {
 
   it("shows task progress, files and a complete action while field work is open", () => {
     const n = nextStep(input({ status: "field_in_progress", tasks: [task()] }));
-    expect(n.title).toBe("Field work in progress");
+    expect(n.title).toBe("Ravi is collecting evidence");
     expect(n.progress).toEqual([{ label: "Checklist", done: 2, total: 5 }]);
     expect(n.description).toContain("4 files received");
     expect(n.actions.map((a) => a.kind)).toEqual(["link", "complete_task"]);
@@ -101,7 +105,7 @@ describe("next step", () => {
         tasks: [task({ id: "a", title: "Late", due_at: "2026-12-05T00:00:00Z" }), task({ id: "b", title: "Soon", due_at: "2026-11-29T00:00:00Z", status: "pending" })],
       }),
     );
-    expect(n.title).toBe("Waiting for the operator to start");
+    expect(n.title).toBe("Waiting for Ravi to start");
     expect(n.description).toContain("“Soon”");
     expect(n.description).toContain("+1 more open task");
   });
@@ -124,7 +128,7 @@ describe("next step", () => {
 
   it("points to the report in office review", () => {
     const n = nextStep(input({ status: "office_review", tasks: [task({ status: "completed" })] }));
-    expect(n.title).toMatch(/write the report/);
+    expect(n.title).toBe("Write the report");
     expect(n.actions[0]).toMatchObject({ href: "/reports/INV-2026-000007", label: "Open the report" });
     expect(n.actions[1]).toMatchObject({ label: "Request re-investigation" });
   });
@@ -137,8 +141,8 @@ describe("next step", () => {
   });
 
   it("sends an approved report and handles requested changes", () => {
-    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "approved" })).actions[0]).toMatchObject({ label: "Send the report" });
-    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "changes_requested" })).title).toBe("Changes requested on the report");
+    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "approved" })).actions[0]).toMatchObject({ label: "Send to insurer" });
+    expect(nextStep(input({ status: "orchestrator_review", latestDecision: "changes_requested" })).title).toBe("Make the requested changes");
   });
 
   it("covers submitted, closed, cancelled and unowned cases", () => {
@@ -146,8 +150,107 @@ describe("next step", () => {
     expect(nextStep(input({ status: "closed" })).title).toBe("Case closed");
     expect(nextStep(input({ status: "cancelled", due: { kind: "overdue", label: "Overdue 1 d" } })).warnings).toEqual([]);
     const un = nextStep(input({ status: "received", hasOwner: false, isOwner: false, role: "admin" }));
-    expect(un.actions[0]).toMatchObject({ href: "#assign-h" });
+    expect(un.actions[0]).toMatchObject({ href: "/cases/INV-2026-000007#assignment" });
+    expect(un.title).toBe("Assign an owner");
     expect(nextStep(input({ status: "received", hasOwner: false, isOwner: false })).actions).toEqual([]);
+  });
+});
+
+describe("case header actions", () => {
+  const menu = (over: Partial<NextStepInput> = {}, hasTasks = true) => {
+    const i = input(over);
+    const primary = headerAction(nextStep(i));
+    return { primary, items: caseMenuItems({ ...i, hasTasks }, primary) };
+  };
+
+  it("puts the stage's action in the header", () => {
+    expect(headerAction(nextStep(input()))).toMatchObject({ label: "Assign field work", variant: "primary" });
+    expect(headerAction(nextStep(input({ status: "field_in_progress", tasks: [task()] })))).toMatchObject({ label: "View task", href: "/tasks/t1" });
+    expect(headerAction(nextStep(input({ status: "office_review", tasks: [task({ status: "completed" })] })))).toMatchObject({ label: "Open the report" });
+    expect(headerAction(nextStep(input({ status: "orchestrator_review", latestDecision: "pending" })))).toMatchObject({ label: "View report", variant: "secondary" });
+    expect(headerAction(nextStep(input({ status: "orchestrator_review", latestDecision: "pending", role: "orchestrator", isOwner: false })))).toMatchObject({
+      label: "Review and approve",
+      variant: "primary",
+    });
+    expect(headerAction(nextStep(input({ status: "orchestrator_review", latestDecision: "approved" })))).toMatchObject({ label: "Send to insurer" });
+    expect(headerAction(nextStep(input({ status: "cancelled" })))).toBeNull();
+  });
+
+  it("moves secondary case actions into the menu without repeating the header button", () => {
+    // Assigned, no task yet: the header assigns field work, so the menu does not.
+    expect(menu({}, false).items).toEqual([]);
+    expect(menu({ status: "office_review", tasks: [task({ status: "completed" })] }).items.map((i) => i.label)).toEqual([
+      "Assign another field task",
+      "Request re-investigation",
+    ]);
+    expect(menu({ status: "office_review", role: "orchestrator", isOwner: false, tasks: [task({ status: "completed" })] }).items.map((i) => i.label)).toEqual([
+      "Assign another field task",
+      "Request re-investigation",
+      "Reassign owner",
+    ]);
+    // Unowned: the header button already goes to the assignment.
+    expect(menu({ status: "received", hasOwner: false, isOwner: false, role: "admin" }, false).items.map((i) => i.label)).toEqual(["Assign field task"]);
+    expect(menu({ status: "submitted", role: "admin" }).items).toEqual([]);
+    expect(menu({ isOwner: false }).items).toEqual([]);
+  });
+
+  it("keeps only the card's own buttons", () => {
+    const step = nextStep(input({ status: "office_review", tasks: [task({ status: "completed" })] }));
+    const primary = headerAction(step);
+    const items = caseMenuItems({ ...input({ status: "office_review" }), hasTasks: true }, primary);
+    expect(cardActions(step, primary, items)).toEqual([]);
+    const field = nextStep(input({ status: "field_in_progress", tasks: [task()] }));
+    expect(cardActions(field, headerAction(field), []).map((a) => a.kind)).toEqual(["complete_task"]);
+  });
+});
+
+describe("next step card on the overview", () => {
+  // What the case page computes: the card's own buttons after the header button and the ⋮ menu took theirs.
+  const card = (over: Partial<NextStepInput> = {}, hasTasks = true) => {
+    const i = input(over);
+    const step = nextStep(i);
+    const primary = headerAction(step);
+    const actions = cardActions(step, primary, caseMenuItems({ ...i, hasTasks }, primary));
+    return { step, actions, show: showNextStepCard(step, actions, primary, i.status) };
+  };
+  const done = [task({ status: "completed" })];
+
+  it("is omitted when it only repeats the header button", () => {
+    expect(card({ status: "office_review", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "pending", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "pending", role: "orchestrator", isOwner: false, tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "approved", tasks: done }).show).toBe(false);
+    expect(card({ status: "orchestrator_review", latestDecision: "changes_requested", tasks: done }).show).toBe(false);
+    expect(card({ status: "closed", tasks: done }).show).toBe(false);
+    expect(card({ status: "cancelled" }).show).toBe(false);
+  });
+
+  it("shows field progress and the Mark complete button while field work is open", () => {
+    const c = card({ status: "field_in_progress", tasks: [task({ checklist: { done: 2, total: 5, mandatoryMissing: 0 } })] });
+    expect(c.show).toBe(true);
+    expect(c.step.progress).toHaveLength(1);
+    expect(c.actions.map((a) => a.kind)).toEqual(["complete_task"]);
+    // A viewer who cannot act still sees the progress.
+    expect(card({ status: "field_in_progress", isOwner: false, tasks: [task()] }).show).toBe(true);
+  });
+
+  it("shows warnings: overdue, files on phones, the reason changes were requested", () => {
+    expect(card({ status: "office_review", tasks: done, due: { kind: "overdue", label: "Overdue 2 d" } }).show).toBe(true);
+    expect(card({ status: "office_review", tasks: done, filesOnPhones: 2 }).show).toBe(true);
+    const ch = card({ status: "orchestrator_review", latestDecision: "changes_requested", changesReason: " Add the garage photos. ", tasks: done });
+    expect(ch.show).toBe(true);
+    expect(ch.step.warnings).toEqual(["Changes requested: “Add the garage photos.”"]);
+    expect(card({ status: "orchestrator_review", latestDecision: "changes_requested", changesReason: "  ", tasks: done }).step.warnings).toEqual([]);
+  });
+
+  it("shows an action of its own: Start the report beside Assign field work", () => {
+    const c = card({}, false);
+    expect(c.show).toBe(true);
+    expect(c.actions.map((a) => a.kind === "link" && a.label)).toEqual(["Start the report"]);
+  });
+
+  it("stays when the header has no button: the card is the only guidance", () => {
+    expect(card({ status: "received", hasOwner: false, isOwner: false }, false).show).toBe(true);
   });
 });
 

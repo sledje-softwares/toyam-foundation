@@ -22,7 +22,7 @@ export function StatusStepper({
 
   const current = s.steps[s.current];
   return (
-    <nav aria-label="Case progress" className="mb-4">
+    <nav aria-label="Case progress">
       {/* Phones: one line and a bar. */}
       <div className="lg:hidden">
         <p className="flex items-baseline justify-between gap-2 text-sm">
