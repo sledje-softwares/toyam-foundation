@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatDateTime } from "@/lib/format";
 import { APPROVAL_DECISIONS, type ApprovalModel, type MessageResult, type VersionRow } from "@/lib/reports";
-import { generatedToast, type PrimaryAction, type ReadinessItem } from "@/lib/report-workspace";
+import { generatedToast, type PrimaryAction, type ReadinessItem, type SlimItem } from "@/lib/report-workspace";
 import { FORMAT_LABEL, isReportFormat, reportFileHref } from "@/lib/report-generate-core";
 import { Badge, buttonClass, InlineAlert } from "@/components/ui";
 import { ApproveReportButton, DecideApproval, RequestApprovalButton } from "./approval-actions";
@@ -66,6 +66,54 @@ function Readiness({ items }: { items: ReadinessItem[] }) {
   );
 }
 
+/**
+ * The card's slim form (docs/17): one line while required fields are empty and nothing was generated yet. Generate
+ * waits for the required fields; the bar opens into the full card once they are filled.
+ */
+function SlimBar({ items, reason, editable }: { items: SlimItem[]; reason: string; editable: boolean }) {
+  return (
+    <section id="approval" aria-labelledby="approval-h" className="dash-card mb-6 flex scroll-mt-20 flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+      <h2 id="approval-h" className="sr-only">
+        Report versions and approval
+      </h2>
+      <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+        {items.map((i) => (
+          <li key={i.id} className="flex min-h-9 flex-wrap items-center gap-x-2">
+            <span aria-hidden="true" className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-warning-soft text-xs font-bold text-warning">
+              !
+            </span>
+            <span className="font-medium text-text">{i.text}</span>
+            {i.section && i.actionLabel && (
+              <button
+                type="button"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:min-h-8"
+                onClick={() => gotoSection(i.section!, { missing: true })}
+              >
+                {i.actionLabel}
+              </button>
+            )}
+            {i.href && i.actionLabel && (
+              <Link href={i.href} className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline sm:min-h-8">
+                {i.actionLabel}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+      {editable && (
+        <div className="flex items-center gap-3">
+          <span id="slim-why" className="text-xs text-text-muted">
+            {reason}
+          </span>
+          <button type="button" disabled aria-describedby="slim-why" className={buttonClass("secondary")}>
+            Generate report
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Versions (7.7 output) and approval (8.1): readiness, the one next step, the version history. */
 export function ApprovalCard({
   caseId,
@@ -73,6 +121,7 @@ export function ApprovalCard({
   model,
   primary,
   readiness,
+  slim,
   versions,
   outputFormats,
   editable,
@@ -84,6 +133,8 @@ export function ApprovalCard({
   model: ApprovalModel;
   primary: PrimaryAction;
   readiness: ReadinessItem[];
+  /** Set while required fields are empty and no version exists: the card shows as a slim bar. */
+  slim: { items: SlimItem[]; reason: string } | null;
   versions: VersionRow[];
   outputFormats: string[];
   /** The values can be edited (and so a version generated) by this user now. */
@@ -110,6 +161,9 @@ export function ApprovalCard({
     notify(t.action ? `${t.message} · Next: ${t.action}` : `${t.message}.`, "success", t.action ? { label: t.action, onClick: focusPrimary } : undefined);
     if (t.action) requestAnimationFrame(focusPrimary);
   }, [arrived, justGenerated, primary.kind]);
+
+  // Never while a build runs (the slim state has no version, and Generate is not offered in it).
+  if (slim && !gen.busy) return <SlimBar items={slim.items} reason={slim.reason} editable={editable} />;
 
   const showReadiness = editable || model.state === "not_requested" || model.state === "no_version" || model.state === "changes_requested";
   const genButton = (variant: "primary" | "secondary", label?: string) => (

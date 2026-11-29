@@ -12,22 +12,51 @@ import {
   ORIGINAL_PREFIX,
   parseMulti,
   PRESENT_PREFIX,
-  VALUE_SOURCES,
+  fieldHint,
+  valueOrigin,
   type SectionState,
+  type ValueOrigin,
   type WorkspaceField,
 } from "@/lib/reports";
 import { formatDateTime } from "@/lib/format";
 import { isoLocalToDmyHm, isoToDmy } from "@/lib/date-input";
-import { Badge, Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
+import { Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
 import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
 
 type SaveAction = (prev: SectionState, fd: FormData) => Promise<SectionState>;
 
-export function SourceBadge({ f }: { f: WorkspaceField }) {
-  if (!f.source) return null;
-  const s = VALUE_SOURCES[f.source];
-  return <Badge tone={s.tone}>{s.label}</Badge>;
+const ORIGIN_ICONS: Record<ValueOrigin["icon"], React.ReactNode> = {
+  mail: (
+    <>
+      <rect x="2" y="3.5" width="12" height="9" rx="1.5" />
+      <path d="M2.5 4.5 8 8.5l5.5-4" />
+    </>
+  ),
+  file: (
+    <>
+      <path d="M4 1.75h5L12.5 5.25v9H4z" />
+      <path d="M9 1.75v3.5h3.5" />
+    </>
+  ),
+  ai: <path d="M8 1.75 9.4 6.6 14.25 8 9.4 9.4 8 14.25 6.6 9.4 1.75 8 6.6 6.6z" />,
+};
+
+/**
+ * Where a value came from, as a small mark with a tooltip; nothing for values typed by office staff (docs/17).
+ * The label is also given to screen readers.
+ */
+export function SourceMark({ f, className = "" }: { f: WorkspaceField; className?: string }) {
+  const o = valueOrigin(f.source);
+  if (!o) return null;
+  return (
+    <span title={o.tip} className={`inline-flex size-4 shrink-0 items-center justify-center ${o.icon === "ai" ? "text-warning" : "text-text-muted"} ${className}`.trim()}>
+      <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round">
+        {ORIGIN_ICONS[o.icon]}
+      </svg>
+      <span className="sr-only">{o.label}</span>
+    </span>
+  );
 }
 
 type ConflictMeta = { by: string | null; at: string | null };
@@ -44,14 +73,7 @@ function ConflictNote({ value, meta }: { value: string; meta?: ConflictMeta }) {
 function Control({ f, values, error, conflict, meta }: { f: WorkspaceField; values: string[]; error?: string; conflict?: string; meta?: ConflictMeta }) {
   const name = `${FIELD_PREFIX}${f.key}`;
   const value = values[0] ?? "";
-  const hint =
-    [
-      f.asText ? `Stored as "${f.value}", which is not in the expected format. Correct it if needed.` : null,
-      f.mirrored ? "Saving also updates the case record." : null,
-      f.help,
-    ]
-      .filter(Boolean)
-      .join(" · ") || undefined;
+  const hint = fieldHint(f) ?? undefined;
 
   if (f.type === "multi_choice") {
     const options = [...f.options, ...values.filter((v) => !f.options.includes(v))];
@@ -343,7 +365,12 @@ export function SectionEditor({
         {fields.map((f) => {
           const wide = f.type === "long_text" || f.type === "multi_choice";
           return (
-            <div key={f.key} data-report-field={f.key} className={`scroll-mt-32 ${wide ? "md:col-span-2" : ""}`}>
+            <div
+              key={f.key}
+              data-report-field={f.key}
+              // The provenance mark sits at the end of the label line; the label keeps room for it.
+              className={`relative scroll-mt-32 ${wide ? "md:col-span-2" : ""} ${valueOrigin(f.source) ? "[&>div>label]:pr-6 [&>fieldset>legend]:pr-6" : ""}`}
+            >
               <input type="hidden" name={`${PRESENT_PREFIX}${f.key}`} value="" />
               <input type="hidden" name={`${ORIGINAL_PREFIX}${f.key}`} value={originalOf(f)} />
               <Control
@@ -353,11 +380,7 @@ export function SectionEditor({
                 conflict={conflicts[f.key]}
                 meta={failed ? result.conflictInfo[f.key] : undefined}
               />
-              {f.source && (
-                <p className="mt-1">
-                  <SourceBadge f={f} />
-                </p>
-              )}
+              <SourceMark f={f} className="absolute top-0.5 right-0" />
             </div>
           );
         })}
