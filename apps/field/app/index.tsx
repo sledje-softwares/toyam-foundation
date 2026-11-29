@@ -1,6 +1,6 @@
 import { Stack, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, FlatList, Pressable, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { fetchCaseList, fetchOpenTasks } from '../src/cache/fetch';
 import { splitCases, type CaseRow, type CaseTab } from '../src/lib/cases';
@@ -17,17 +17,17 @@ import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { StatusStack } from '../src/ui/StatusStack';
-// TODO(field-foundation): swap for G's PressableScale / confirm / Skeleton / EmptyState
-import { confirmAsk, EmptyBox, PressableScale, SkeletonBlock } from '../src/ui-local/foundation';
+import { EmptyState, PressableScale, SkeletonList, ThemedRefreshControl, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
 
 export default function Cases() {
   const router = useRouter();
+  const confirm = useConfirm();
+  const snackbar = useSnackbar();
   const { snapshot, requestSignOut, rememberNames, cache, applyOpenTasks, now } = useOffline();
   const outboxLabel = outboxMenuLabel(snapshot.items);
   const shareLabel = inboxBanner(useShareInbox());
   const [rows, setRows] = useState<CaseRow[]>([]);
   const [tab, setTab] = useState<CaseTab>('open');
-  const [refreshing, setRefreshing] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -42,12 +42,12 @@ export default function Cases() {
   const pendingFiles = pending.reduce((n, i) => n + (i.files.length || 1), 0);
 
   // ⋮ menu: Outbox, Sign out. With files still on the phone the warning comes first (D43), then the unchanged check.
-  const onMenu = (key: CaseListMenuKey) => {
+  const onMenu = async (key: CaseListMenuKey) => {
     setMenuOpen(false);
     if (key === 'outbox') { router.push('/outbox'); return; }
     if (pendingFiles > 0) {
       const w = signOutWarning(pendingFiles);
-      confirmAsk({ title: w.title, body: w.body, confirm: 'Open Outbox', cancel: 'Stay signed in' }, () => router.push('/outbox'));
+      if (await confirm({ title: w.title, body: w.body, confirmLabel: 'Open Outbox', cancelLabel: 'Stay signed in', tone: 'warning' })) router.push('/outbox');
     } else void requestSignOut();
   };
 
@@ -68,7 +68,6 @@ export default function Cases() {
   }, [cache, names]);
 
   const load = useCallback(async () => {
-    setRefreshing(true);
     if (cache) void cache.getReads().then(setReads, () => {});
     const list = await fetchCaseList();
     if (!list) setError((e) => e ?? 'Could not load your cases. Pull down to try again.');
@@ -83,8 +82,14 @@ export default function Cases() {
       if (open) void applyOpenTasks(open);
     }
     setLoaded(true);
-    setRefreshing(false);
+    return !!list;
   }, [names, cache, applyOpenTasks]);
+
+  const refresh = useRefresh(async () => {
+    const ok = await load();
+    if (!ok) snackbar.show({ message: 'Could not refresh. Check the signal.', kind: 'error', action: { label: 'Retry', onPress: () => void load() } });
+  });
+  const refreshing = refresh.refreshing;
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
@@ -144,15 +149,15 @@ export default function Cases() {
       {error && rows.length === 0 ? <Text style={[s.error, { marginHorizontal: 16 }]} accessibilityRole="alert">{error}</Text> : null}
       <Animated.View style={{ flex: 1, opacity: fade }}>
         {showSkeleton ? (
-          <View accessibilityLabel="Loading cases"><SkeletonBlock /><SkeletonBlock /><SkeletonBlock /></View>
+          <SkeletonList count={4} />
         ) : (
           <FlatList
             data={list}
             keyExtractor={(r) => r.case_id}
             contentContainerStyle={{ paddingBottom: 24 }}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} colors={[colors.primary]} />}
+            refreshControl={<ThemedRefreshControl {...refresh} />}
             ListEmptyComponent={
-              <EmptyBox title={refreshing ? 'Checking for cases…' : empty.title} body={refreshing ? '' : empty.body} action={refreshing ? null : empty.action} onAction={() => switchTab(tab === 'open' ? 'completed' : 'open')} />
+              <EmptyState title={refreshing ? 'Checking for cases…' : empty.title} body={refreshing ? undefined : empty.body} actionLabel={refreshing ? undefined : empty.action ?? undefined} onAction={() => switchTab(tab === 'open' ? 'completed' : 'open')} />
             }
             renderItem={({ item }) => {
               const v = caseCardView(item, taskMap[item.case_id], waiting[item.case_id] ?? 0, now, tab === 'completed');
@@ -194,7 +199,7 @@ export default function Cases() {
       <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
         {menuItems.map((m, i) => (
           <Pressable
-            key={m.key} onPress={() => onMenu(m.key)} accessibilityRole="button"
+            key={m.key} onPress={() => void onMenu(m.key)} accessibilityRole="button"
             style={{ minHeight: 56, justifyContent: 'center', ...(i > 0 ? { borderTopWidth: 1, borderTopColor: colors.border } : {}) }}
           >
             <Text style={[s.text, { fontWeight: '600', color: m.key === 'sign_out' ? colors.error : colors.text }]}>{m.label}</Text>

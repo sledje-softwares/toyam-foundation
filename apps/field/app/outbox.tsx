@@ -1,15 +1,13 @@
 import { Stack } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useCallback } from 'react';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, s } from '../src/theme';
 import { outboxView } from '../src/ui-logic/offline';
 import { LATE_WINDOW_NOTE, outboxRows, removeFileConfirm, type OutboxRow } from '../src/ui-logic/outboxRows';
-import { Btn } from '../src/ui/components';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { StatusStack } from '../src/ui/StatusStack';
-// TODO(field-foundation): swap for G's useSnackbar / useConfirm / EmptyState
-import { confirmAsk, EmptyBox, PressableScale, useLocalSnackbar } from '../src/ui-local/foundation';
+import { Btn, EmptyState, PressableScale, ThemedRefreshControl, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
 
 const tone: Record<OutboxRow['state'], { bg: string; fg: string }> = {
   queued: { bg: '#eef1f5', fg: colors.text },
@@ -21,8 +19,9 @@ const tone: Record<OutboxRow['state'], { bg: string; fg: string }> = {
 
 export default function Outbox() {
   const { outbox, snapshot, names, now } = useOffline();
-  const [snack, show] = useLocalSnackbar();
-  const [refreshing, setRefreshing] = useState(false);
+  const snackbar = useSnackbar();
+  const confirm = useConfirm();
+  const show = useCallback((message: string, kind: 'info' | 'success' = 'info') => snackbar.show({ message, kind }), [snackbar]);
   const v = outboxView(snapshot.items, names, now);
   const rows = outboxRows(snapshot.items, snapshot.online);
   const retryable = rows.filter((r) => r.canRetry).length;
@@ -33,25 +32,22 @@ export default function Outbox() {
     show('Trying to send everything now');
   }, [outbox, snapshot.online, show]);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try { await outbox?.sendNow(); } finally { setRefreshing(false); }
-  }, [outbox]);
+  const refresh = useRefresh(async () => { await outbox?.sendNow(); });
 
-  function askRemove(messageId: string, fileId: string, label: string) {
+  async function askRemove(messageId: string, fileId: string, label: string) {
     const c = removeFileConfirm(label);
-    confirmAsk({ title: c.title, body: c.body, confirm: c.confirm, cancel: c.cancel, destructive: true }, () => {
-      void outbox?.removeFile(messageId, fileId).then(() => show('Removed from this phone'));
-    });
+    if (!(await confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: 'danger' }))) return;
+    await outbox?.removeFile(messageId, fileId);
+    show('Removed from this phone', 'success');
   }
 
   return (
     <SafeAreaView style={s.screen} edges={['bottom']}>
       <Stack.Screen options={{ title: v.title }} />
       <StatusStack />
-      <ScrollView contentContainerStyle={{ paddingBottom: 96 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />}>
+      <ScrollView contentContainerStyle={{ paddingBottom: 96 }} refreshControl={<ThemedRefreshControl {...refresh} />}>
         {v.empty ? (
-          <EmptyBox title="Everything is sent ✓" body="Nothing is waiting on this phone. New photos you take appear here until the office has them." />
+          <EmptyState title="Everything is sent ✓" body="Nothing is waiting on this phone. New photos you take appear here until the office has them." />
         ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', padding: 16, gap: 12 }}>
             <Text style={[s.text, { fontWeight: '600', flex: 1 }]}>{v.summary}</Text>
@@ -101,7 +97,7 @@ export default function Outbox() {
                       <Text style={[s.muted, { flex: 1 }]} numberOfLines={1}>{f.sent ? '✓ ' : ''}{f.label}</Text>
                       {!f.sent ? (
                         <Pressable
-                          onPress={() => askRemove(r.messageId, f.fileId, f.label)} accessibilityRole="button" accessibilityLabel={`Remove ${f.label} from phone`}
+                          onPress={() => void askRemove(r.messageId, f.fileId, f.label)} accessibilityRole="button" accessibilityLabel={`Remove ${f.label} from phone`}
                           style={{ minHeight: 48, minWidth: 80, alignItems: 'center', justifyContent: 'center' }}
                         >
                           <Text style={{ color: colors.error, fontSize: 16, fontWeight: '600' }}>Remove</Text>
@@ -117,7 +113,6 @@ export default function Outbox() {
           );
         })}
       </ScrollView>
-      {snack}
     </SafeAreaView>
   );
 }

@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { OutboxItem } from '../outbox/types';
 import type { CaseRow } from '../lib/cases';
-import { caseCardView, dmy, emptyListView, taskByCase, waitingByCase } from './caseCards';
+import { caseCardView, emptyListView, taskByCase, waitingByCase } from './caseCards';
 
 const row: CaseRow = { case_id: 'c1', case_ref: 'INV-1', insurer_name: 'ICICI', claim_type: 'motor', title: 'Garage visit', list: 'open', last_message_at: null, last_message_preview: null, unread_count: 2 };
 const now = new Date('2026-11-29T10:00:00Z');
 
 describe('case cards', () => {
-  it('formats dd/mm/yyyy', () => expect(dmy('2026-11-05T10:00:00Z')).toBe('05/11/2026'));
-  it('null for bad dates', () => { expect(dmy(null)).toBeNull(); expect(dmy('x')).toBeNull(); });
+  it('shows the due date as dd/mm/yyyy', () => expect(caseCardView(row, { case_id: 'c1', title: 'T', due_at: '2026-12-05T10:00:00Z', status: 'pending' }, 0, now, false).dueText).toBe('Due 05/12/2026'));
   it('picks earliest due task, ignores closed', () => {
     const m = taskByCase([
       { case_id: 'c1', title: 'B', due_at: '2026-12-02T00:00:00Z', status: 'pending' },

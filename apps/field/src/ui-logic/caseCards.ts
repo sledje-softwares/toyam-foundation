@@ -1,19 +1,10 @@
 // View-model for the case list cards: due date (dd/mm/yyyy), overdue, files waiting, relative "updated" line.
 import { isPending, type OutboxItem } from '../outbox/types';
 import type { CaseRow } from '../lib/cases';
+import { formatDmy } from './dates';
 
 /** The open task of a case as the card shows it (tasks are readable by the assignee under RLS). */
 export interface TaskInfo { case_id: string; title: string; due_at: string | null; status: string }
-
-// TODO(field-foundation): replace with G's formatDmy.
-export function dmy(iso: string | null | undefined): string | null {
-  if (!iso) return null;
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return null;
-  // India time, no matter the phone's zone (office dates are entered in IST)
-  const p = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d);
-  return p; // en-GB gives dd/mm/yyyy
-}
 
 /** The most urgent open task per case: earliest due date first, tasks without a due date last. */
 export function taskByCase(tasks: readonly TaskInfo[]): Record<string, TaskInfo> {
@@ -60,7 +51,7 @@ export interface CaseCardView {
 export function caseCardView(row: CaseRow, task: TaskInfo | undefined, waiting: number, now: Date, completed: boolean): CaseCardView {
   const due = completed ? null : task?.due_at ?? null;
   const overdue = !completed && isOverdue(due, now);
-  const dueD = dmy(due);
+  const dueD = formatDmy(due);
   const dueText = dueD ? (overdue ? `Overdue · was due ${dueD}` : `Due ${dueD}`) : null;
   const waitingText = waiting > 0 ? `${waiting} ${waiting === 1 ? 'file' : 'files'} waiting to send` : null;
   const sub = `${row.case_ref} · ${row.insurer_name}`;

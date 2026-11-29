@@ -4,7 +4,7 @@
 // category chip are set in the composer. Thin screen; logic in src/share/intent.ts.
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Image, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { drafts } from '../src/capture/draft';
 import type { PreparedFile } from '../src/capture/item';
@@ -14,17 +14,17 @@ import type { CaseRow } from '../src/lib/cases';
 import { clearInbox, clearInboxNotes, removeInboxFile } from '../src/share/inbox';
 import { NO_OPEN_CASE, shareCaseChoices, shareHeading, toPicked } from '../src/share/intent';
 import { colors, s } from '../src/theme';
-import { Banner, Btn } from '../src/ui/components';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { fetchTaskInfo } from '../src/lib/caseTasks';
 import { caseCardView, taskByCase, type TaskInfo } from '../src/ui-logic/caseCards';
 import { SHARE_OFFLINE_NOTE, shareChooseHint, shareSummary } from '../src/ui-logic/shareChoice';
-// TODO(field-foundation): swap for G's PressableScale / SkeletonList
-import { PressableScale } from '../src/ui-local/foundation';
+import { Banner, Btn, PressableScale, SkeletonList, haptic, useConfirm, useSnackbar } from '../src/ui/ux';
 
 export default function Share() {
   const router = useRouter();
+  const confirm = useConfirm();
+  const snackbar = useSnackbar();
   const inbox = useShareInbox();
   const { cache, guardCapture, snapshot, now } = useOffline();
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
@@ -55,11 +55,10 @@ export default function Share() {
     else router.replace('/');
   }
 
-  function removeAll() {
-    Alert.alert('Remove the shared files?', 'They have not been sent and will be deleted from this phone.', [
-      { text: 'Keep', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => void clearInbox().then(leave) },
-    ]);
+  async function removeAll() {
+    if (!(await confirm({ title: 'Remove the shared files?', body: 'They have not been sent and will be deleted from this phone.', confirmLabel: 'Remove', cancelLabel: 'Keep', tone: 'danger' }))) return;
+    await clearInbox();
+    leave();
   }
 
   async function choose(c: CaseRow) {
@@ -78,7 +77,8 @@ export default function Share() {
     drafts.addFiles(c.case_id, ok);
     await clearInbox();
     setBusy(null);
-    if (errors.size > 0) Alert.alert('Some files were not added', [...errors].join('\n'));
+    if (errors.size > 0) snackbar.show({ message: `Some files were not added. ${[...errors].join(' ')}`, kind: 'warning' });
+    else if (ok.length > 0) haptic.success();
     router.replace({ pathname: '/case/[id]', params: { id: c.case_id } });
   }
 
@@ -114,12 +114,12 @@ export default function Share() {
       {files.length === 0 ? (
         <View style={{ padding: 16 }}><Btn label="OK" onPress={leave} /></View>
       ) : cases === null ? (
-        <ActivityIndicator style={{ marginTop: 24 }} color={colors.primary} accessibilityLabel="Loading cases" />
+        <SkeletonList count={3} />
       ) : choices.length === 0 ? (
         <View style={{ padding: 16, gap: 12 }}>
           <Text style={[s.text, { fontWeight: '700' }]}>{NO_OPEN_CASE.title}</Text>
           <Text style={s.text}>{NO_OPEN_CASE.body}</Text>
-          <Btn label={NO_OPEN_CASE.remove} onPress={removeAll} />
+          <Btn label={NO_OPEN_CASE.remove} onPress={() => void removeAll()} />
           <Btn label={NO_OPEN_CASE.keep} onPress={leave} secondary />
         </View>
       ) : (
@@ -130,7 +130,7 @@ export default function Share() {
           ListFooterComponent={
             <View style={{ padding: 16, gap: 8 }}>
               <Text style={s.muted}>Completed cases cannot take files. Ask the office for a new request.</Text>
-              <Btn label="Remove the files" onPress={removeAll} secondary />
+              <Btn label="Remove the files" onPress={() => void removeAll()} secondary />
             </View>
           }
           renderItem={({ item }) => {

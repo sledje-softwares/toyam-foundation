@@ -1,9 +1,10 @@
-import { useRef, useState, type ComponentRef } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../src/auth';
 import { parseLoginId } from '../src/lib/login';
 import { colors, s } from '../src/theme';
+import { Banner, Btn, KeyboardAwareScreen, useFieldChain } from '../src/ui/ux';
 
 type Errors = { login?: string; password?: string; form?: string };
 
@@ -14,7 +15,7 @@ export default function SignIn() {
   const [show, setShow] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
-  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const chain = useFieldChain({ count: 2, onSubmit: () => void submit(), lastKey: 'go' });
 
   async function submit() {
     if (busy) return;
@@ -39,25 +40,24 @@ export default function SignIn() {
 
   return (
     <SafeAreaView style={s.screen}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center' }]} keyboardShouldPersistTaps="handled">
+      <KeyboardAwareScreen contentContainerStyle={[s.pad, { flexGrow: 1, justifyContent: 'center' }]}>
           <Text style={s.title} accessibilityRole="header">Sign in</Text>
           <Text style={[s.muted, { marginTop: 6 }]}>Use the email (or mobile number) and the password from the office.</Text>
           <Text style={s.label}>Email or mobile number</Text>
           <TextInput
             style={field(errors.login)} value={login} onChangeText={(v) => { setLogin(v); if (errors.login) setErrors((x) => ({ ...x, login: undefined })); }}
             keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="username" textContentType="username"
-            placeholder="name@example.com" returnKeyType="next" blurOnSubmit={false} onSubmitEditing={() => passwordRef.current?.focus()}
+            placeholder="name@example.com" {...chain.props(0)}
             accessibilityLabel="Email or mobile number" editable={!busy}
           />
           {errors.login ? <Text style={s.error} accessibilityRole="alert">{errors.login}</Text> : null}
           <Text style={s.label}>Password</Text>
           <View>
             <TextInput
-              ref={passwordRef} style={[field(errors.password), { paddingRight: 64 }]} value={password}
+              {...chain.props(1)} style={[field(errors.password), { paddingRight: 64 }]} value={password}
               onChangeText={(v) => { setPassword(v); if (errors.password) setErrors((x) => ({ ...x, password: undefined })); }}
               secureTextEntry={!show} autoCapitalize="none" autoCorrect={false} autoComplete="current-password" textContentType="password"
-              returnKeyType="go" onSubmitEditing={() => void submit()} accessibilityLabel="Password" editable={!busy}
+              accessibilityLabel="Password" editable={!busy}
             />
             <Pressable
               onPress={() => setShow((v) => !v)} accessibilityRole="button" accessibilityLabel={show ? 'Hide password' : 'Show password'}
@@ -67,20 +67,9 @@ export default function SignIn() {
             </Pressable>
           </View>
           {errors.password ? <Text style={s.error} accessibilityRole="alert">{errors.password}</Text> : null}
-          {errors.form ? <Text style={s.error} accessibilityRole="alert">{errors.form}</Text> : null}
-          <Pressable
-            style={[s.button, busy && { opacity: 0.7 }]} onPress={() => void submit()} disabled={busy}
-            accessibilityRole="button" accessibilityState={{ busy, disabled: busy }} accessibilityLabel={busy ? 'Signing in' : 'Sign in'}
-          >
-            {busy ? (
-              <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
-                <ActivityIndicator color={colors.onPrimary} />
-                <Text style={s.buttonText}>Signing in…</Text>
-              </View>
-            ) : <Text style={s.buttonText}>Sign in</Text>}
-          </Pressable>
-        </ScrollView>
-      </KeyboardAvoidingView>
+          {errors.form ? <Banner kind="error" text={errors.form} /> : null}
+          <Btn label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} busy={busy} accessibilityLabel={busy ? 'Signing in' : 'Sign in'} />
+      </KeyboardAwareScreen>
     </SafeAreaView>
   );
 }
