@@ -78,9 +78,9 @@ export default async function CaseLayout({ children, params }: { children: React
         description={
           <span className="flex flex-wrap gap-x-2 gap-y-0.5">
             {facts.map((f, i) => (
-              <span key={i} className="min-w-0 max-w-full truncate">
-                {i > 0 && <span aria-hidden="true" className="mr-2 text-slate-300">·</span>}
-                {f}
+              <span key={i} className="flex min-w-0 max-w-full">
+                <span className="min-w-0 truncate">{f}</span>
+                {i < facts.length - 1 && <span aria-hidden="true" className="ml-2 shrink-0 text-slate-300">·</span>}
               </span>
             ))}
           </span>
