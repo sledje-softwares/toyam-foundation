@@ -37,23 +37,23 @@ sections:
   - key: insured
     title: Insured details
     fields:
-      - {key: insured_name, label: Insured name, source: intake, required: true, extract: {labels: [Insured Name]}}
-      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Number]}}
-      - {key: policy_no, label: Policy number, source: intake, required: true, extract: {labels: [Policy Number]}}
+      - {key: insured_name, label: Insured name, source: intake, required: true, extract: {labels: [Insured Name]}, check: {kind: name, group: insured_name}}
+      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Number]}, check: {kind: claim_no, group: claim_no}}
+      - {key: policy_no, label: Policy number, source: intake, required: true, extract: {labels: [Policy Number]}, check: {kind: policy_no, group: policy_no}}
       - {key: present_address, label: Present address, type: long_text}
       - {key: permanent_address, label: Permanent address, type: long_text}
       - {key: policy_address, label: Policy address, type: long_text, source: intake, extract: {labels: [Address Line 1, Address Line 2, City, State, PinCode], within: Insured Details}}
       - {key: insured_mobile, label: Insured contact number, source: intake, extract: {labels: [Mobile Number], within: Insured Details}}
       - {key: insured_email, label: Insured email ID, source: intake, extract: {labels: [Email Id], within: Insured Details}}
-      - {key: vehicle_no, label: Vehicle number, source: intake, extract: {labels: [Vehicle Number]}}
+      - {key: vehicle_no, label: Vehicle number, source: intake, extract: {labels: [Vehicle Number]}, check: {kind: reg_no, group: vehicle_reg}}
       - {key: vehicle_class, label: Vehicle type, source: intake, help: 'From the subject, e.g. TWL'}
       - {key: investigation_points, label: RCU trigger (points to address), type: long_text, source: intake, help: 'Numbered points, one per line; printed as a numbered list'}
 
   - key: loss_and_policy
     title: Loss, intimation and policy
     fields:
-      - {key: loss_datetime, label: Loss date and time, type: datetime, source: intake, extract: {labels: [Date Of Loss, Time of Loss]}}
-      - {key: intimation_datetime, label: Intimation to insurer date and time, type: datetime, source: intake, extract: {labels: [Intimation Date, Intimation Time]}}
+      - {key: loss_datetime, label: Loss date and time, type: datetime, source: intake, extract: {labels: [Date Of Loss, Time of Loss]}, check: {kind: datetime, group: loss_date}}
+      - {key: intimation_datetime, label: Intimation to insurer date and time, type: datetime, source: intake, extract: {labels: [Intimation Date, Intimation Time]}, check: {kind: datetime, group: intimation_date}}
       - {key: intimation_delay_days, label: Delay in intimation (days), type: number, help: 'Computed from the two dates; confirm'}
       - {key: delay_reason, label: Reason for delay in intimation, type: long_text, source: intake, extract: {labels: [Reason For Delay in Intimation]}}
       - {key: policy_type, label: Policy type, source: intake, extract: {labels: [Product]}}
@@ -66,11 +66,11 @@ sections:
   - key: basic_details
     title: Basic details
     fields:
-      - {key: loss_dt_claim_form, label: Loss date/time as per claim form}
-      - {key: loss_dt_statement, label: Loss date/time as per intimation / written statement}
-      - {key: loss_dt_fir, label: Loss date/time as per FIR / GD}
-      - {key: mismatch_reason, label: 'If mismatching, reason', type: long_text}
-      - {key: brief_remarks, label: Brief remarks of the accident, type: long_text, required: true}
+      - {key: loss_dt_claim_form, label: Loss date/time as per claim form, check: {kind: datetime, group: loss_date}}
+      - {key: loss_dt_statement, label: Loss date/time as per intimation / written statement, check: {kind: datetime, group: loss_date}}
+      - {key: loss_dt_fir, label: Loss date/time as per FIR / GD, check: {kind: datetime, group: loss_date}}
+      - {key: mismatch_reason, label: 'If mismatching, reason', type: long_text, assist: draft}
+      - {key: brief_remarks, label: Brief remarks of the accident, type: long_text, required: true, assist: draft}
 
   - key: accident
     title: Accident details
@@ -98,16 +98,16 @@ sections:
     categories: [fir_police_document]
     fields:
       - {key: fir_no_date, label: FIR / GD date and number}
-      - {key: fir_delay, label: Any delay in FIR / GD and reason, type: long_text}
+      - {key: fir_delay, label: Any delay in FIR / GD and reason, type: long_text, assist: draft}
       - {key: police_station, label: Police station name and address}
       - {key: io_details, label: Investigating officer and contact}
-      - {key: fir_narration, label: Brief FIR / GD narration, type: long_text}
+      - {key: fir_narration, label: Brief FIR / GD narration, type: long_text, assist: draft}
 
   - key: driver
     title: Driver details
     categories: [dl_document]
     fields:
-      - {key: driver_name, label: Driver name, source: intake, extract: {labels: [Name], within: Driver Details}}
+      - {key: driver_name, label: Driver name, source: intake, extract: {labels: [Name], within: Driver Details}, check: {kind: name, group: driver_name}}
       - {key: driver_dob, label: Driver DOB as per DL, type: date}
       - {key: driver_address, label: Driver resident address, type: long_text}
       - {key: driver_contact, label: Driver contact number}
@@ -118,7 +118,7 @@ sections:
       - {key: dl_classes, label: Vehicle classes authorised}
       - {key: dl_validity, label: Licence validity}
       - {key: dl_valid_at_loss, label: Licence valid at time of accident, type: choice, options: ['Yes', 'No']}
-      - {key: driver_remarks, label: Other remarks regarding the driver, type: long_text}
+      - {key: driver_remarks, label: Other remarks regarding the driver, type: long_text, assist: draft}
 
   - key: garage
     title: Garage details
@@ -131,24 +131,24 @@ sections:
       - {key: job_card_no, label: Job card number}
       - {key: odometer_at_entry, label: Odometer reading at entry}
       - {key: loss_to_entry_gap, label: Difference between loss date and garage entry}
-      - {key: garage_gap_reason, label: Reason, type: long_text}
+      - {key: garage_gap_reason, label: Reason, type: long_text, assist: draft}
       - {key: not_reported_reason, label: 'If not reported to any garage till date, reason', type: long_text}
 
   - key: registration
     title: Vehicle registration details
     categories: [rc_document, chassis_engine_photo]
     fields:
-      - {key: reg_number, label: Registration number}
-      - {key: reg_date, label: Registration date, type: date}
+      - {key: reg_number, label: Registration number, check: {kind: reg_no, group: vehicle_reg}}
+      - {key: reg_date, label: Registration date, type: date, check: {kind: date, group: registration_date}}
       - {key: reg_rto, label: Registration RTO}
       - {key: vehicle_make, label: Vehicle make, source: intake, extract: {labels: [Make]}}
       - {key: vehicle_model, label: Vehicle model, source: intake, extract: {labels: [Model]}}
       - {key: fuel_type, label: Fuel type}
       - {key: seating_capacity, label: Seating capacity, type: number}
-      - {key: engine_no, label: Engine number}
-      - {key: chassis_no, label: Chassis number}
+      - {key: engine_no, label: Engine number, check: {kind: engine_no, group: engine_no}}
+      - {key: chassis_no, label: Chassis number, check: {kind: chassis_no, group: chassis_no}}
       - {key: modifications, label: Any modifications in vehicle, type: choice, options: ['Yes', 'No']}
-      - {key: hypothecation, label: Hypothecation / other observation, type: long_text}
+      - {key: hypothecation, label: Hypothecation / other observation, type: long_text, assist: draft}
 
   - key: commercial
     title: If vehicle commercial
@@ -163,27 +163,27 @@ sections:
       - {key: spot_matches, label: Intimation / claim form spot matching, type: choice, options: ['Yes', 'No']}
       - {key: actual_spot, label: 'If no, proper loss location'}
       - {key: spot_witness, label: Spot witness name(s)}
-      - {key: spot_details, label: Other details regarding the spot, type: long_text}
+      - {key: spot_details, label: Other details regarding the spot, type: long_text, assist: draft}
 
   - key: injured
     title: Injured details
     categories: [medical_document]
     fields:
       - {key: injured_details, label: 'Name, age, occupation, nature of injury, treatment and hospital', type: long_text, help: 'Printed in one merged cell beside the nine injured-person rows of the report'}
-      - {key: injury_observation, label: Observation during investigation, type: long_text}
+      - {key: injury_observation, label: Observation during investigation, type: long_text, assist: draft}
 
   - key: statements
     title: Written statements
     categories: [written_statement, avr_recording, insured_photo, id_document]
     fields:
-      - {key: statements, label: 'Statements (name, relation, version)', type: long_text, required: true, help: 'One statement per block, blocks separated by a line with --- ; the first line of a block is the name and relation (e.g. Mr. X (Rider''s Statement)), the rest is the statement'}
+      - {key: statements, label: 'Statements (name, relation, version)', type: long_text, required: true, help: 'One statement per block, blocks separated by a line with --- ; the first line of a block is the name and relation (e.g. Mr. X (Rider''s Statement)), the rest is the statement', assist: draft}
 
   - key: findings
     title: Observations / findings
     categories: [echallan_check, location_timeline]
     fields:
-      - {key: findings, label: Observations and findings (numbered), type: long_text, required: true, help: 'Start each finding with 1. 2. 3. ; lines that follow belong to the same finding; blank line for a new paragraph inside it'}
-      - {key: documents_collected, label: Documents collected, type: long_text, help: 'One document per line (or numbered); blank lines are ignored'}
+      - {key: findings, label: Observations and findings (numbered), type: long_text, required: true, help: 'Start each finding with 1. 2. 3. ; lines that follow belong to the same finding; blank line for a new paragraph inside it', assist: draft}
+      - {key: documents_collected, label: Documents collected, type: long_text, help: 'One document per line (or numbered); blank lines are ignored', assist: draft}
 
   - key: reminders
     title: Reminder letter / document deficiency letter
