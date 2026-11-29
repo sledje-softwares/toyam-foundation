@@ -54,6 +54,14 @@ export function taskDoneConfirm(
   if (rows.length > 0) {
     const done = rows.filter((r) => r.status !== 'pending' || r.evidence_count > 0).length;
     if (done < rows.length) lines.push(`Checklist: ${done} of ${rows.length} items ticked.`);
+    const missing = rows.filter((r) => r.is_mandatory === true && r.status === 'pending' && r.evidence_count === 0);
+    if (missing.length > 0) {
+      const names = missing.slice(0, 3).map((r) => `"${r.description}"`).join(', ');
+      const more = missing.length > 3 ? ` and ${missing.length - 3} more` : '';
+      lines.push(
+        `Required ${missing.length === 1 ? 'item' : 'items'} not ticked yet: ${names}${more}. The office will be told; ticks still arrive when your files are read.`,
+      );
+    }
   }
   if (ctx.waitingFiles > 0) {
     const n = ctx.waitingFiles;

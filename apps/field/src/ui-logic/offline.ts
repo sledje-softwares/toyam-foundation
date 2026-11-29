@@ -87,6 +87,8 @@ export interface ChecklistRow {
   origin?: string | null;
   added_by?: string | null;
   task_id?: string | null;
+  /** Required item (v_case_checklist.is_mandatory); absent in caches written before → not required. */
+  is_mandatory?: boolean | null;
 }
 
 export type TickState = 'done' | 'pending' | 'todo';
@@ -106,7 +108,10 @@ export function checklistView(
       const caption = pending.get(r.checklist_item_id) ?? null;
       const state: TickState = like[i]?.ticked ? 'done' : caption ? 'pending' : 'todo';
       // hollow tick = outline only, grey; never a cross
-      return { id: r.checklist_item_id, text: r.description, state, mark: state === 'done' ? '✓' : state === 'pending' ? '○✓' : '○', caption };
+      return {
+        id: r.checklist_item_id, text: r.description, state, mark: state === 'done' ? '✓' : state === 'pending' ? '○✓' : '○', caption,
+        required: r.is_mandatory === true,
+      };
     }),
   };
 }
