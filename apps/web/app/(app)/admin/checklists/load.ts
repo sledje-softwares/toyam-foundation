@@ -45,12 +45,13 @@ export async function loadOpenTaskCounts(supabase: Supabase, templateIds: string
   return Object.fromEntries(openTaskCounts(rows));
 }
 
+
 export type LoadedTemplate = { state: EditorState; is_active: boolean; updated_at: string };
 
 export async function loadTemplate(supabase: Supabase, id: string): Promise<LoadedTemplate | null | "error"> {
   const { data, error } = await supabase
     .from("checklist_templates")
-    .select("id, name, claim_type, insurer_id, is_active, version, updated_at, checklist_template_items(id, position, description, required_evidence_type, is_mandatory, camera_only, category_id)")
+    .select("id, name, claim_type, insurer_id, is_active, version, updated_at, checklist_template_items(*)")
     .eq("id", id)
     .maybeSingle();
   if (error) return "error";
@@ -73,6 +74,7 @@ export async function loadTemplate(supabase: Supabase, id: string): Promise<Load
         is_mandatory: i.is_mandatory,
         camera_only: i.camera_only,
         category_id: i.category_id ?? "",
+        is_extra: i.is_extra,
       })),
     },
   };

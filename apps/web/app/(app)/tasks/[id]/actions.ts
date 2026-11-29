@@ -5,6 +5,7 @@ import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { caseHref, isGuid } from "@/lib/tasks";
 import { parseCancelForm, parseCompleteForm, parseReassignForm, readEditForm, validateEditForm, type TaskActionResult } from "@/lib/tasks-actions";
+import { parseAddForm, parseUpdateForm } from "@/lib/task-checklist";
 import { mapDbError } from "@/lib/validation/db-errors";
 import { loadOperators } from "../new/load";
 
@@ -109,4 +110,46 @@ export async function updateTaskAction(formData: FormData): Promise<TaskActionRe
   const { data: changed, error } = await supabase.rpc("update_field_task", input);
   if (error) return fail(mapDbError(error).message);
   return done(t.id, t.cases.case_ref, changed ? "Task updated. The operator is notified." : "Nothing changed.");
+}
+
+/** public.add_task_checklist_item: a checklist item (p_source_item_id) or a custom one. The operator sees a thread message. */
+export async function addTaskItemAction(formData: FormData): Promise<TaskActionResult> {
+  await requireRole(STAFF_ROLES);
+  const { errors, input } = parseAddForm(formData);
+  if (!input) return fieldFail(errors);
+  const supabase = await createClient();
+  const t = await loadTask(supabase, input.p_task_id);
+  if (!t) return fail("This task was not found.");
+  const { error } = await supabase.rpc("add_task_checklist_item", input);
+  if (error) return fail(mapDbError(error).message);
+  return done(t.id, t.cases.case_ref, "Checklist item added. The operator is notified.");
+}
+
+/** public.update_task_checklist_item(p_item_id, p_description, p_category_id, p_is_mandatory). */
+export async function updateTaskItemAction(formData: FormData): Promise<TaskActionResult> {
+  await requireRole(STAFF_ROLES);
+  const taskId = formData.get("task_id");
+  if (typeof taskId !== "string" || !isGuid(taskId)) return fail(RELOAD);
+  const { errors, input } = parseUpdateForm(formData);
+  if (!input) return fieldFail(errors);
+  const supabase = await createClient();
+  const t = await loadTask(supabase, taskId);
+  if (!t) return fail("This task was not found.");
+  const { error } = await supabase.rpc("update_task_checklist_item", input);
+  if (error) return fail(mapDbError(error).message);
+  return done(t.id, t.cases.case_ref, "Checklist item updated.");
+}
+
+/** public.remove_task_checklist_item(p_item_id): refused by the database when the item has files or is ticked. */
+export async function removeTaskItemAction(formData: FormData): Promise<TaskActionResult> {
+  await requireRole(STAFF_ROLES);
+  const taskId = formData.get("task_id");
+  const itemId = formData.get("item_id");
+  if (typeof taskId !== "string" || !isGuid(taskId) || typeof itemId !== "string" || !isGuid(itemId)) return fail(RELOAD);
+  const supabase = await createClient();
+  const t = await loadTask(supabase, taskId);
+  if (!t) return fail("This task was not found.");
+  const { error } = await supabase.rpc("remove_task_checklist_item", { p_item_id: itemId });
+  if (error) return fail(mapDbError(error).message);
+  return done(t.id, t.cases.case_ref, "Checklist item removed.");
 }

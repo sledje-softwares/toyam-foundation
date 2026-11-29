@@ -10,7 +10,6 @@ import {
   missingMandatory,
   formatBytes,
   isGuid,
-  itemDone,
   lateUploadWindow,
   plural,
   settingInt,
@@ -20,6 +19,8 @@ import { CancelTaskButton, CompleteTaskButton, EditTaskForm, ReassignTaskForm } 
 import { canCompleteOnCase, canManageTask, canReassignOnCase, editDefaults } from "@/lib/tasks-actions";
 import { cancelTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
 import { loadOperators } from "../new/load";
+import { availableSourceItems } from "@/lib/task-checklist";
+import { ChecklistList, type ChecklistRow } from "./checklist-list";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 
 export const metadata = { title: "Task" };
@@ -70,10 +71,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const [checklistRes, notesRes, holdsRes, settingsRes, outboxRes, parentRes, childrenRes, filesRes] = await Promise.all([
     supabase
       .from("v_case_checklist")
-      .select("checklist_item_id, position, description, category_id, is_mandatory, status, evidence_count")
+      .select("checklist_item_id, position, description, category_id, is_mandatory, status, evidence_count, origin, added_by")
       .eq("task_id", id)
       .order("position"),
-    supabase.from("task_checklist_items").select("id, note").eq("task_id", id),
+    supabase.from("task_checklist_items").select("id, note, source_template_item_id, checklist_template_items(template_id)").eq("task_id", id),
     supabase
       .from("task_holds")
       .select("id, profile_id, held_from, held_until, profiles(full_name, is_active, deactivated_at)")
@@ -112,6 +113,44 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const canComplete = manage && canCompleteOnCase(c.status);
   const operators = canReassign ? await loadOperators(supabase, now) : null;
   const otherOperators = (operators ?? []).filter((o) => o.id !== t.assignee?.id);
+
+  // D57: checklist editing on open tasks the user manages (the database re-checks all of it).
+  const canEditItems = manage && canReassignOnCase(c.status);
+  const addedByIds = [...new Set(items.map((i) => i.added_by).filter((x): x is string => Boolean(x)))];
+  const { data: adders } = addedByIds.length
+    ? await supabase.from("profiles").select("id, full_name").in("id", addedByIds)
+    : { data: [] as { id: string; full_name: string }[] };
+  const adderName = new Map((adders ?? []).map((x) => [x.id, x.full_name]));
+  const sourceTemplateId = (notesRes.data ?? []).map((n) => n.checklist_template_items?.template_id).find(Boolean) ?? null;
+  const [catListRes, srcRes] = canEditItems
+    ? await Promise.all([
+        supabase.from("evidence_categories").select("id, name").eq("is_active", true).order("name"),
+        sourceTemplateId
+          ? supabase
+              .from("checklist_template_items")
+              .select("id, position, description, category_id, is_mandatory, is_extra")
+              .eq("template_id", sourceTemplateId)
+              .order("position")
+          : Promise.resolve({ data: [] as never[] }),
+      ])
+    : [null, null];
+  const sources = availableSourceItems(
+    srcRes?.data ?? [],
+    (notesRes.data ?? []).map((n) => n.source_template_item_id),
+  );
+  const rows: ChecklistRow[] = items.map((i) => ({
+    id: i.checklist_item_id,
+    position: i.position,
+    description: i.description,
+    category_id: i.category_id,
+    category_name: i.category_id ? (catName.get(i.category_id) ?? null) : null,
+    is_mandatory: i.is_mandatory,
+    status: i.status,
+    evidence_count: i.evidence_count ?? 0,
+    origin: i.origin,
+    added_by_name: i.added_by ? (adderName.get(i.added_by) ?? null) : null,
+    note: notes.get(i.checklist_item_id) ?? null,
+  }));
 
   const reinvHref = `/tasks/new?case=${encodeURIComponent(c.case_ref)}&kind=reinvestigation&parent=${t.id}`;
 
@@ -236,32 +275,14 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           >
             {checklistRes.error ? (
               <p className="text-sm text-danger">The checklist could not be loaded.</p>
-            ) : items.length === 0 ? (
-              <p className="text-sm text-text-muted">No checklist on this task.</p>
             ) : (
-              <ol className="divide-y divide-border text-sm">
-                {items.map((i) => {
-                  const matched = i.status === "pending" && (i.evidence_count ?? 0) > 0;
-                  const note = notes.get(i.checklist_item_id);
-                  return (
-                    <li key={i.checklist_item_id} className="flex flex-wrap items-start justify-between gap-2 py-2">
-                      <div>
-                        <p className={itemDone(i) ? "" : "font-medium"}>
-                          {i.position}. {i.description}
-                        </p>
-                        <p className="text-xs text-text-muted">
-                          {[i.is_mandatory ? "Required" : "Optional", i.category_id ? catName.get(i.category_id) : null].filter(Boolean).join(" · ")}
-                          {note ? ` · Note: ${note}` : ""}
-                        </p>
-                      </div>
-                      <span className="flex items-center gap-2">
-                        {matched ? <Badge tone="success">Matched</Badge> : <StatusBadge kind="checklist_status" value={i.status} />}
-                        {(i.evidence_count ?? 0) > 0 && <span className="text-xs text-text-muted">{plural(i.evidence_count ?? 0, "file")}</span>}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ol>
+              <ChecklistList
+                taskId={t.id}
+                rows={rows}
+                categories={(catListRes?.data ?? []).map((x) => ({ value: x.id, label: x.name }))}
+                sources={sources}
+                canEdit={canEditItems}
+              />
             )}
           </Section>
 

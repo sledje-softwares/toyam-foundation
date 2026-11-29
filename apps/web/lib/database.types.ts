@@ -575,14 +575,14 @@ isOneToOne: false
                   ]
                 },"checklist_template_items": {
                   Row: {
-                    "camera_only": boolean,"category_id": string | null,"description": string,"id": string,"is_mandatory": boolean,"position": number,"required_evidence_type": Database["public"]['Enums']["evidence_type"],"template_id": string
+                    "camera_only": boolean,"category_id": string | null,"description": string,"id": string,"is_extra": boolean,"is_mandatory": boolean,"position": number,"required_evidence_type": Database["public"]['Enums']["evidence_type"],"template_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "camera_only"?: boolean,"category_id"?: string | null,"description": string,"id"?: string,"is_mandatory"?: boolean,"position": number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"template_id": string
+                    "camera_only"?: boolean,"category_id"?: string | null,"description": string,"id"?: string,"is_extra"?: boolean,"is_mandatory"?: boolean,"position": number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"template_id": string
                   }
                   Update: {
-                    "camera_only"?: boolean,"category_id"?: string | null,"description"?: string,"id"?: string,"is_mandatory"?: boolean,"position"?: number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"template_id"?: string
+                    "camera_only"?: boolean,"category_id"?: string | null,"description"?: string,"id"?: string,"is_extra"?: boolean,"is_mandatory"?: boolean,"position"?: number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"template_id"?: string
                   }
                   Relationships: [
                     {
@@ -1573,17 +1573,23 @@ isOneToOne: false
                   ]
                 },"task_checklist_items": {
                   Row: {
-                    "camera_only": boolean,"category_id": string | null,"completed_at": string | null,"description": string,"id": string,"is_mandatory": boolean,"note": string | null,"position": number,"required_evidence_type": Database["public"]['Enums']["evidence_type"],"source_template_item_id": string | null,"status": Database["public"]['Enums']["checklist_status"],"task_id": string,"updated_at": string
+                    "added_by": string | null,"camera_only": boolean,"category_id": string | null,"client_item_id": string | null,"completed_at": string | null,"description": string,"id": string,"is_mandatory": boolean,"note": string | null,"origin": string,"position": number,"required_evidence_type": Database["public"]['Enums']["evidence_type"],"source_template_item_id": string | null,"status": Database["public"]['Enums']["checklist_status"],"task_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "camera_only"?: boolean,"category_id"?: string | null,"completed_at"?: string | null,"description": string,"id"?: string,"is_mandatory"?: boolean,"note"?: string | null,"position": number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"source_template_item_id"?: string | null,"status"?: Database["public"]['Enums']["checklist_status"],"task_id": string,"updated_at"?: string
+                    "added_by"?: string | null,"camera_only"?: boolean,"category_id"?: string | null,"client_item_id"?: string | null,"completed_at"?: string | null,"description": string,"id"?: string,"is_mandatory"?: boolean,"note"?: string | null,"origin"?: string,"position": number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"source_template_item_id"?: string | null,"status"?: Database["public"]['Enums']["checklist_status"],"task_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "camera_only"?: boolean,"category_id"?: string | null,"completed_at"?: string | null,"description"?: string,"id"?: string,"is_mandatory"?: boolean,"note"?: string | null,"position"?: number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"source_template_item_id"?: string | null,"status"?: Database["public"]['Enums']["checklist_status"],"task_id"?: string,"updated_at"?: string
+                    "added_by"?: string | null,"camera_only"?: boolean,"category_id"?: string | null,"client_item_id"?: string | null,"completed_at"?: string | null,"description"?: string,"id"?: string,"is_mandatory"?: boolean,"note"?: string | null,"origin"?: string,"position"?: number,"required_evidence_type"?: Database["public"]['Enums']["evidence_type"],"source_template_item_id"?: string | null,"status"?: Database["public"]['Enums']["checklist_status"],"task_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
+      foreignKeyName: "task_checklist_items_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "task_checklist_items_category_id_fkey"
       columns: ["category_id"]
 isOneToOne: false
@@ -1684,11 +1690,17 @@ isOneToOne: false
           Views: {
             "v_case_checklist": {
                   Row: {
-                    "case_id": string,"category_id": string | null,"checklist_item_id": string,"description": string,"evidence_count": number | null,"is_mandatory": boolean,"position": number,"status": Database["public"]['Enums']["checklist_status"],"task_id": string
+                    "added_by": string | null,"case_id": string,"category_id": string | null,"checklist_item_id": string,"description": string,"evidence_count": number | null,"is_mandatory": boolean,"origin": string,"position": number,"status": Database["public"]['Enums']["checklist_status"],"task_id": string
                   }
                   ComputedFields: never
                   Relationships: [
                     {
+      foreignKeyName: "task_checklist_items_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
       foreignKeyName: "task_checklist_items_category_id_fkey"
       columns: ["category_id"]
 isOneToOne: false
@@ -1797,6 +1809,12 @@ isOneToOne: false
 "add_evidence_comment":
 { Args: { "p_body": string,"p_client_comment_id": string,"p_evidence_id": string }; Returns: string
                            },
+"add_field_checklist_item":
+{ Args: { "p_client_item_id": string,"p_description": string,"p_task_id": string }; Returns: string
+                           },
+"add_task_checklist_item":
+{ Args: { "p_category_id"?: string,"p_description": string,"p_is_mandatory"?: boolean,"p_source_item_id"?: string,"p_task_id": string }; Returns: string
+                           },
 "admin_list_users":
 { Args: { "p_user_id"?: string }; Returns: {
               "banned_until": string,"created_at": string,"email": string,"full_name": string,"id": string,"is_active": boolean,"last_sign_in_at": string,"phone": string,"profile_phone": string,"region": string,"role": Database["public"]['Enums']["user_role"],"updated_at": string
@@ -1895,7 +1913,7 @@ isOneToOne: false
             }[]
                            },
 "create_field_task":
-{ Args: { "p_assignee_id": string,"p_case_id": string,"p_checklist_template_id"?: string,"p_due_at"?: string,"p_instructions"?: string,"p_kind"?: Database["public"]['Enums']["task_kind"],"p_location_text"?: string,"p_parent_task_id"?: string,"p_reason"?: string,"p_title": string }; Returns: string
+{ Args: { "p_assignee_id": string,"p_case_id": string,"p_checklist_template_id"?: string,"p_due_at"?: string,"p_instructions"?: string,"p_items"?: Json,"p_kind"?: Database["public"]['Enums']["task_kind"],"p_location_text"?: string,"p_parent_task_id"?: string,"p_reason"?: string,"p_title": string }; Returns: string
                            },
 "create_report_version":
 { Args: { "p_case_id": string,"p_files": Json,"p_notes"?: string,"p_photos": Json,"p_report_id": string,"p_values_token": string }; Returns: Json
@@ -2037,6 +2055,12 @@ isOneToOne: false
 "reject_intake":
 { Args: { "p_extraction_id": string,"p_reason": string }; Returns: undefined
                            },
+"remove_field_checklist_item":
+{ Args: { "p_item_id": string }; Returns: undefined
+                           },
+"remove_task_checklist_item":
+{ Args: { "p_item_id": string }; Returns: undefined
+                           },
 "reopen_case":
 { Args: { "p_case_id": string,"p_reason": string }; Returns: undefined
                            },
@@ -2087,6 +2111,9 @@ isOneToOne: false
                            },
 "update_field_task":
 { Args: { "p_due_at"?: string,"p_instructions"?: string,"p_location_text"?: string,"p_task_id": string,"p_title": string }; Returns: boolean
+                           },
+"update_task_checklist_item":
+{ Args: { "p_category_id": string,"p_description": string,"p_is_mandatory": boolean,"p_item_id": string }; Returns: undefined
                            },
 "withdraw_message":
 { Args: { "p_message_id": string }; Returns: undefined

@@ -8,13 +8,16 @@ import { createClient } from "@/lib/supabase/server";
 import { canRaiseTask, caseHref, isGuid, noFieldWorkReason } from "@/lib/tasks";
 import { readTaskForm, validateTaskForm, type TaskFieldErrors, type TaskFormValues } from "@/lib/tasks-form";
 import { mapDbError } from "@/lib/validation/db-errors";
-import { loadCase, loadCaseTasks, loadChecklistOptions, loadOperators } from "./load";
+import { isItemDbError, parseItemsField, validateItems, type ItemErrors } from "@/lib/task-items";
+import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 
 export type TaskFormState = {
   error: string | null;
   fieldErrors: TaskFieldErrors;
   /** What was submitted, so the form keeps it after a failed attempt. */
   values: TaskFormValues | null;
+  /** Problems with the checklist items (rows by their order in the submitted list). */
+  itemErrors?: ItemErrors;
 };
 
 const RELOAD = "Reload the page and try again.";
@@ -40,11 +43,13 @@ export async function createFieldTaskAction(_prev: TaskFormState, formData: Form
     return { error: why, fieldErrors: {}, values };
   }
 
-  const [operators, checklists, tasks] = await Promise.all([
+  const [operators, checklists, tasks, categories] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
+    loadCategoryOptions(supabase, c.template_id),
   ]);
+  if (!categories) return { error: "The evidence categories could not be loaded. Try again.", fieldErrors: {}, values };
   if (!operators) return { error: "The operators could not be loaded. Try again.", fieldErrors: {}, values };
 
   const { errors, input } = validateTaskForm(values, {
@@ -53,10 +58,28 @@ export async function createFieldTaskAction(_prev: TaskFormState, formData: Form
     checklistIds: new Set(checklists.map((o) => o.id)),
     parentIds: new Set(tasks.map((t) => t.id)),
   });
-  if (!input) return { error: "Check the highlighted fields.", fieldErrors: errors, values };
+  // Items: only the ones of the chosen checklist count. Without the editor field the database copies the standard items.
+  const chosen = values.checklist_id && checklists.some((o) => o.id === values.checklist_id) ? values.checklist_id : "";
+  const sourceItems = chosen ? await loadChecklistItems(supabase, [chosen]) : [];
+  if (!sourceItems) return { error: "The checklist items could not be loaded. Try again.", fieldErrors: {}, values };
+  const itemsRaw = formData.get("items_json");
+  const { items, errors: itemErrors } = validateItems(parseItemsField(typeof itemsRaw === "string" ? itemsRaw : null), {
+    checklistId: chosen,
+    sourceIds: new Set(sourceItems.map((i) => i.id)),
+    categoryIds: new Set(categories.map((k) => k.id)),
+  });
+  const itemsBad = itemErrors.list !== undefined;
+  if (!input || itemsBad) {
+    return { error: "Check the highlighted fields.", fieldErrors: errors, values, ...(itemsBad && { itemErrors }) };
+  }
 
-  const { data: taskId, error } = await supabase.rpc("create_field_task", input);
-  if (error) return { error: mapDbError(error).message, fieldErrors: {}, values };
+  const { data: taskId, error } = await supabase.rpc("create_field_task", { ...input, ...(items && { p_items: items }) });
+  if (error) {
+    const message = mapDbError(error).message;
+    return isItemDbError(message)
+      ? { error: null, fieldErrors: {}, values, itemErrors: { rows: {}, list: message } }
+      : { error: message, fieldErrors: {}, values };
+  }
 
   const name = operators.find((o) => o.id === input.p_assignee_id)?.full_name ?? "the operator";
   // Back to the case (its Next step card now shows the task's progress), with a link to the new task.

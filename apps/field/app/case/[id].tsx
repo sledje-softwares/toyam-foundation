@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
-  completeTask, fetchCaseList, fetchCaseOpenTasks, fetchChecklist, fetchHeader, fetchMessages, fetchThreadFiles, markThreadRead,
+  addChecklistItem, completeTask, removeChecklistItem, fetchCaseList, fetchCaseOpenTasks, fetchChecklist, fetchHeader, fetchMessages, fetchThreadFiles, markThreadRead,
 } from '../../src/cache/fetch';
 import { trimMessages } from '../../src/cache/logic';
 import {
@@ -16,12 +16,17 @@ import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from 
 import {
   OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome, type OpenTaskRow,
 } from '../../src/ui-logic/taskDone';
+import {
+  ADD_OFFLINE_TEXT, ADD_OFFLINE_TITLE, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
+  isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
+} from '../../src/ui-logic/checklistEdit';
+import { newUuid } from '../../src/outbox/runtime';
 import { checklistMenuLabel, threadOutboxLabel } from '../../src/ui-logic/threadMenu';
 import { fileInfoView, newlySentComments, NOT_SENT_COMMENT_TEXT } from '../../src/ui-logic/fileInfo';
 import { useComments } from '../../src/comments/useComments';
 import { serverCommentIds } from '../../src/thread/info';
 import { FileInfoSheet, type CommentActions } from '../../src/ui/thread/FileInfo';
-import { ChecklistSheet, ClockSheet, Fresh, Sheet } from '../../src/ui/components';
+import { ChecklistSheet, type ChecklistEditing, ClockSheet, Fresh, Sheet } from '../../src/ui/components';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
 import { StatusStack } from '../../src/ui/StatusStack';
@@ -54,6 +59,9 @@ export default function Thread() {
   const [rows, setRows] = useState<ChecklistRow[]>([]);
   const [openTasks, setOpenTasks] = useState<OpenTaskRow[] | null>(null);
   const [completing, setCompleting] = useState(false);
+  const [editBusy, setEditBusy] = useState(false);
+  const [editMessage, setEditMessage] = useState<string | null>(null);
+  const attemptRef = useRef<AddAttempt | null>(null);
   const [contextKey, setContextKey] = useState(0);
   // viewer / file sheet remember the row and file; what they show follows the live thread (new comments, labels)
   const [viewer, setViewer] = useState<{ rowKey: string; images: ThreadFile[]; start: number; n: number } | null>(null);
@@ -259,6 +267,57 @@ export default function Thread() {
     Alert.alert(outcome.title, outcome.text);
   }
 
+  // Operator-added checklist items (D57): online only, never queued. The client item id is kept for retries of the
+  // same text, so a lost answer cannot add the item twice.
+  const addTarget = addTargets(openTasks)[0] ?? null;
+  const openTaskIds = useMemo(() => new Set((openTasks ?? []).map((t) => t.id)), [openTasks]);
+  async function afterEdit() {
+    await loadChecklist();
+    const fresh = await fetchChecklist(id ?? '');
+    if (fresh) void cache?.putChecklist(id ?? '', fresh);
+  }
+  async function addItem(text: string): Promise<boolean> {
+    setEditMessage(null);
+    if (!snapshot.online) { setEditMessage(ADD_OFFLINE_TEXT); return false; }
+    const problem = itemTextProblem(text);
+    if (problem) { setEditMessage(problem); return false; }
+    if (!addTarget || editBusy) return false;
+    attemptRef.current = addAttempt(attemptRef.current, text, newUuid);
+    setEditBusy(true);
+    const outcome = addItemOutcome(await addChecklistItem(addTarget.id, attemptRef.current.text, attemptRef.current.id));
+    if (outcome.kind === 'ok') {
+      attemptRef.current = null;
+      await afterEdit();
+    } else {
+      setEditMessage(outcome.text);
+    }
+    setEditBusy(false);
+    return outcome.kind === 'ok';
+  }
+  async function removeItem(itemId: string) {
+    setEditBusy(true);
+    const outcome = removeItemOutcome(await removeChecklistItem(itemId));
+    if (outcome.kind === 'ok') await afterEdit();
+    setEditBusy(false);
+    if (outcome.kind === 'error') Alert.alert(outcome.title, outcome.text);
+  }
+  function askRemove(itemId: string) {
+    if (editBusy) return;
+    if (!snapshot.online) { Alert.alert(ADD_OFFLINE_TITLE, REMOVE_OFFLINE_TEXT); return; }
+    Alert.alert(REMOVE_CONFIRM.title, REMOVE_CONFIRM.body, [
+      { text: REMOVE_CONFIRM.cancel, style: 'cancel' },
+      { text: REMOVE_CONFIRM.confirm, style: 'destructive', onPress: () => { void removeItem(itemId); } },
+    ]);
+  }
+  const rowById = new Map(rows.map((r) => [r.checklist_item_id, r]));
+  const editing: ChecklistEditing = {
+    canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove,
+    rowInfo: (rid) => {
+      const r = rowById.get(rid);
+      return { addedByYou: r ? isAddedByYou(r, me) : false, removable: r ? canRemoveItem(r, me, openTaskIds) : false };
+    },
+  };
+
   function askTaskDone(taskId: string) {
     setMenuOpen(false);
     if (completing) return;
@@ -340,7 +399,7 @@ export default function Thread() {
           <Text style={[s.text, { fontWeight: '600' }]}>{threadOutboxLabel(snapshot.items)}</Text>
         </Pressable>
       </Sheet>
-      <ChecklistSheet view={checkOpen ? check : null} loading={false} onClose={() => setCheckOpen(false)} />
+      <ChecklistSheet view={checkOpen ? check : null} loading={false} onClose={() => { setCheckOpen(false); setEditMessage(null); }} editing={editing} />
       {viewer ? (
         <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={infoFor} actions={commentActions} />
       ) : null}

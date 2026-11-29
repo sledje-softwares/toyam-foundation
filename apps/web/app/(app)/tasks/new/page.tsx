@@ -7,7 +7,7 @@ import { canRaiseTask, caseHref, defaultKind, isCaseRef, isGuid, noFieldWorkReas
 import { emptyTaskForm, parseMode, type TaskFormValues } from "@/lib/tasks-form";
 import { Button, EmptyState, ErrorState, InlineAlert, PageHeader, StatusBadge, TextInput } from "@/components/ui";
 import { defaultOperator } from "@/lib/case-flow";
-import { loadCase, loadCaseTasks, loadChecklistOptions, loadOperators } from "./load";
+import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 import { TaskForm } from "./task-form";
 
 export const metadata = { title: "Assign field task" };
@@ -96,13 +96,16 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [operators, checklists, previous, values] = await Promise.all([
+  const [operators, checklists, previous, values, categories] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
     // The case's intake values (addresses, places) name the region an operator should come from.
     supabase.from("case_field_values").select("value").eq("case_id", c.id).limit(200),
+    loadCategoryOptions(supabase, c.template_id),
   ]);
+  const checklistItems = await loadChecklistItems(supabase, checklists.map((o) => o.id));
+  if (!checklistItems || !categories) return <ErrorState what="The checklist items" />;
   const place = (values.data ?? [])
     .map((r) => r.value ?? "")
     .join(" \n ")
@@ -148,6 +151,8 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         caseRef={c.case_ref}
         operators={operators}
         checklists={checklists}
+        checklistItems={checklistItems}
+        categories={categories}
         previous={previous}
         defaults={defaults}
         caseDueAt={c.due_at}

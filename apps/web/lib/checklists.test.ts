@@ -3,12 +3,16 @@ import {
   addItem,
   buildSavePayload,
   copyState,
+  countGroup,
+  countItems,
   filterTemplates,
   findReplaced,
   groupTemplates,
   hasBlockingErrors,
   impactText,
   isDirty,
+  itemsLabel,
+  itemsSummary,
   moveItem,
   newItem,
   openTaskCounts,
@@ -16,6 +20,7 @@ import {
   overridesAllInsurers,
   putInUseText,
   removeItem,
+  setItemGroup,
   SavePayloadSchema,
   takeOutOfUseText,
   undoRemove,
@@ -124,8 +129,8 @@ describe("save payload", () => {
       claim_type: "health",
       insurer_id: INS,
       items: [
-        { description: "Front", required_evidence_type: "photo", is_mandatory: true, camera_only: true, category_id: null },
-        { id: ID2, description: "Item a", required_evidence_type: "note", is_mandatory: true, camera_only: false, category_id: CAT },
+        { description: "Front", required_evidence_type: "photo", is_mandatory: true, camera_only: true, category_id: null, is_extra: false },
+        { id: ID2, description: "Item a", required_evidence_type: "note", is_mandatory: true, camera_only: false, category_id: CAT, is_extra: false },
       ],
     });
     expect(SavePayloadSchema.safeParse(p).success).toBe(true);
@@ -156,7 +161,7 @@ describe("save payload", () => {
 describe("list", () => {
   const row = (over: Partial<TemplateRow>): TemplateRow => ({
     id: ID1, name: "Hospital visit", claim_type: "health", insurer_id: null, insurer_name: null,
-    is_active: true, version: 1, updated_at: "2026-11-12T00:00:00Z", items: 3, required: 2, ...over,
+    is_active: true, version: 1, updated_at: "2026-11-12T00:00:00Z", items: 3, required: 2, extra: 0, ...over,
   });
   const all = [
     row({ id: "a" }),
@@ -227,5 +232,60 @@ describe("categories and impact", () => {
     ];
     expect(findReplaced({ id: ID1, name: "hospital visit", claim_type: "health", insurer_id: INS }, others)?.id).toBe(ID2);
     expect(findReplaced({ id: ID1, name: "hospital visit", claim_type: "health", insurer_id: "" }, others)).toBeNull();
+  });
+});
+
+describe("extra items (D57)", () => {
+  const mixed = () => state({ items: [item("a"), item("x", { is_extra: true }), item("b"), item("y", { is_extra: true })] });
+  it("adds to the chosen group and respects the 50 cap per group", () => {
+    expect(addItem([], "n", true)[0].is_extra).toBe(true);
+    expect(addItem([], "n")[0].is_extra).toBe(false);
+    const fullStd = Array.from({ length: 50 }, (_, i) => item(`s${i}`));
+    expect(addItem(fullStd, "n")).toBe(fullStd);
+    expect(countGroup(addItem(fullStd, "n", true), true)).toBe(1);
+  });
+  it("moves within the group only", () => {
+    const items = mixed().items;
+    expect(keys(moveItem(items, "b", -1))).toBe("bxay");
+    expect(keys(moveItem(items, "y", -1))).toBe("aybx");
+    expect(keys(moveItem(items, "a", -1))).toBe("axby");
+    expect(keys(moveItem(items, "y", 1))).toBe("axby");
+  });
+  it("moves an item between groups to the end of the target group, unless it is full", () => {
+    const items = mixed().items;
+    const r = setItemGroup(items, "a", true);
+    expect(r.find((i) => i.key === "a")!.is_extra).toBe(true);
+    expect(keys(r)).toBe("xbya");
+    const full = [item("k"), ...Array.from({ length: 50 }, (_, i) => item(`e${i}`, { is_extra: true }))];
+    expect(setItemGroup(full, "k", true)).toBe(full);
+    expect(setItemGroup(items, "a", false)).toBe(items);
+  });
+  it("needs at least one standard item and at most 50 of each", () => {
+    const onlyExtra = state({ items: [item("x", { is_extra: true })] });
+    expect(validateChecklist(onlyExtra).fieldErrors.items).toMatch(/standard item/);
+    expect(validateChecklist(state({ items: [] })).fieldErrors.items).toBe("Add at least one item.");
+    const many = (n: number, extra: boolean) => Array.from({ length: n }, (_, i) => item(`${extra ? "e" : "s"}${i}`, { is_extra: extra }));
+    expect(validateChecklist(state({ items: [...many(50, false), ...many(50, true)] })).fieldErrors.items).toBeUndefined();
+    expect(validateChecklist(state({ items: [...many(1, false), ...many(51, true)] })).fieldErrors.items).toMatch(/extra items/);
+    expect(validateChecklist(state({ items: many(51, false) })).fieldErrors.items).toMatch(/standard items/);
+  });
+  it("payload carries is_extra in order; schema enforces the same limits", () => {
+    const p = buildSavePayload(mixed());
+    expect(p.items.map((i) => i.is_extra)).toEqual([false, true, false, true]);
+    expect(SavePayloadSchema.safeParse(p).success).toBe(true);
+    expect(SavePayloadSchema.safeParse({ ...p, items: p.items.map((i) => ({ ...i, is_extra: true })) }).success).toBe(false);
+    const std = p.items[0];
+    expect(SavePayloadSchema.safeParse({ ...p, items: [std, ...Array.from({ length: 51 }, () => ({ ...std, is_extra: true }))] }).success).toBe(false);
+  });
+  it("group change makes the form dirty", () => {
+    const s = state();
+    expect(isDirty(s, { ...s, items: setItemGroup(s.items, "b", true) })).toBe(true);
+  });
+  it("list counts and labels", () => {
+    expect(countItems([{ is_mandatory: true }, { is_mandatory: false, is_extra: false }, { is_mandatory: true, is_extra: true }])).toEqual({ items: 2, required: 1, extra: 1 });
+    expect(itemsLabel(7, 5)).toBe("7 · 5 req.");
+    expect(itemsLabel(7, 5, 3)).toBe("7 · 5 req. · 3 extra");
+    expect(itemsSummary(7, 3)).toBe("7 items · 3 extra");
+    expect(itemsSummary(1, 0)).toBe("1 item");
   });
 });
