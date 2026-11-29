@@ -10,7 +10,8 @@ import { colors } from '../../theme';
 import {
   COMMENT_PLACEHOLDER, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, type FileInfoView, type InfoComment,
 } from '../../ui-logic/fileInfo';
-import { BottomSheet, PressableScale } from './fx';
+import { BottomSheet, haptic, PressableScale } from '../ux';
+import { SheetNoteView, useSheetNote } from './fx';
 
 const AMBER = '#8a5a00';
 const AMBER_DARK = '#ffcc66';
@@ -20,6 +21,8 @@ export interface CommentActions {
   onSend: (f: ThreadFile, body: string) => Promise<string | null>;
   onRetry: () => void;
   onRemove: (clientCommentId: string) => void;
+  /** after a comment was saved: the note to show under the box ("Comment saved · will send when online"), or null */
+  savedNote?: () => string | null;
 }
 
 function palette(dark: boolean) {
@@ -97,13 +100,19 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
   const [busy, setBusy] = useState(false);
   const canSend = draft.trim() !== '' && !busy;
 
+  const saved = useSheetNote();
+
   async function send() {
     if (!canSend) return;
     setBusy(true);
     const e = await actions.onSend(file, draft);
     setBusy(false);
     setError(e);
-    if (!e) onDraft('');
+    if (e) { haptic.error(); return; }
+    onDraft('');
+    haptic.success();
+    const note = actions.savedNote?.();
+    if (note) saved.show(note, 'info');
   }
 
   return (
@@ -156,6 +165,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
             </PressableScale>
           </View>
           {error ? <Text style={{ fontSize: 14, color: p.amber, marginTop: 4 }} accessibilityLiveRegion="polite">{error}</Text> : null}
+          <SheetNoteView note={saved.note} />
         </View>
       ) : view.cannotCommentText ? (
         <Text style={{ fontSize: 15, color: p.muted, marginTop: 8 }}>{view.cannotCommentText}</Text>
@@ -170,9 +180,9 @@ export function FileInfoSheet({ file, view, actions, onClose, maxHeight }: {
 }) {
   const [draft, setDraft] = useState('');
   return (
-    <BottomSheet visible={file !== null && view !== null} onClose={onClose} accessibilityLabel={file ? chipLabel(file) : 'File details'}>
+    <BottomSheet visible={file !== null && view !== null} onClose={onClose} scroll={false} contentStyle={{ paddingHorizontal: 0, paddingTop: 0 }}>
       {file && view ? (
-        <View style={{ marginHorizontal: -20 }}>
+        <View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 }}>
             <Text style={{ fontSize: 22 }}>{KIND_ICON[file.kind]}</Text>
             <Text accessibilityRole="header" style={{ flex: 1, fontSize: 17, fontWeight: '700', color: colors.text }} numberOfLines={2}>{chipLabel(file)}</Text>

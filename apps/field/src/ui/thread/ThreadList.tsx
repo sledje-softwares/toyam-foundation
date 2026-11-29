@@ -2,19 +2,20 @@
 // dd/mm/yyyy), new rows fade in once, own sends and the latest stay in view, "Jump to latest" when scrolled up,
 // pull to refresh and a skeleton while nothing is loaded yet. Logic: src/thread/days.ts, src/thread/scroll.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, RefreshControl, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { withDaySeparators, type DayEntry } from '../../thread/days';
 import type { ThreadFile, ThreadRow } from '../../thread/model';
 import { isAwayFromLatest, jumpLabel, unseenCount } from '../../thread/scroll';
 import { colors, s } from '../../theme';
 import { Bubble } from './Bubble';
-import { EnterItem, haptic, PressableScale, Skeleton } from './fx';
+import { EnterItem, PressableScale, Skeleton, ThemedRefreshControl, useNewKeys } from '../ux';
 
 type Entry = DayEntry<ThreadRow>;
 
 export function ThreadList({
-  rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry,
+  caseId, rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry,
 }: {
+  caseId: string;
   /** display order, oldest first */
   rows: readonly ThreadRow[];
   now: Date;
@@ -33,12 +34,8 @@ export function ThreadList({
   const list = useRef<FlatList<Entry>>(null);
   const entries = useMemo(() => withDaySeparators(rows, now).reverse(), [rows, now]);
 
-  // rows that arrive after the first load fade in (a row re-mounted far back in a long thread may fade once more)
-  const [initial, setInitial] = useState<ReadonlySet<string> | null>(null);
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers what was there when the thread first showed
-    if (initial === null && !loading) setInitial(new Set(rows.map((r) => r.key)));
-  }, [initial, loading, rows]);
+  // rows that arrive after the first load fade in; what the cache / first fetch shows does not (reset when loaded)
+  const isNew = useNewKeys(rows.map((r) => r.key), loading ? null : caseId);
 
   // own send: always bring the latest into view (the bubble appears at the bottom at once)
   const prevKeys = useRef<Set<string> | null>(null);
@@ -62,10 +59,7 @@ export function ThreadList({
 
   const unseen = away ? unseenCount(seenAtAway, rows) : 0;
 
-  const jump = useCallback(() => {
-    haptic.light();
-    list.current?.scrollToOffset({ offset: 0, animated: true });
-  }, []);
+  const jump = useCallback(() => { list.current?.scrollToOffset({ offset: 0, animated: true }); }, []);
 
   const renderItem = useCallback(({ item }: { item: Entry }) => {
     if (item.type === 'day') {
@@ -77,7 +71,7 @@ export function ThreadList({
         </View>
       );
     }
-    const animate = initial !== null && !initial.has(item.key);
+    const animate = isNew(item.key);
     return (
       <EnterItem animate={animate}>
         <Bubble
@@ -86,9 +80,9 @@ export function ThreadList({
         />
       </EnterItem>
     );
-  }, [width, online, now, onOpenImage, onOpenFile, onPending, onRetry, lastOwnKey, initial]);
+  }, [width, online, now, onOpenImage, onOpenFile, onPending, onRetry, lastOwnKey, isNew]);
 
-  const refresh = <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />;
+  const refresh = <ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} />;
 
   if (rows.length === 0) {
     if (loading) return <ThreadSkeleton />;
@@ -124,9 +118,9 @@ export function ThreadList({
       />
       {away ? (
         <View pointerEvents="box-none" style={{ position: 'absolute', left: 0, right: 0, bottom: 12, alignItems: 'center' }}>
-          <EnterItem animate from={8}>
+          <EnterItem animate>
             <PressableScale
-              onPress={jump} accessibilityRole="button" accessibilityLabel={jumpLabel(unseen)}
+              onPress={jump} haptic="light" accessibilityRole="button" accessibilityLabel={jumpLabel(unseen)}
               style={{
                 minHeight: 48, paddingHorizontal: 18, borderRadius: 24, flexDirection: 'row', alignItems: 'center', gap: 8,
                 backgroundColor: unseen > 0 ? colors.primary : colors.card, borderWidth: 1, borderColor: unseen > 0 ? colors.primary : colors.border, elevation: 4,

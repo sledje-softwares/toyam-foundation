@@ -5,7 +5,7 @@ import { clockTime } from '../../thread/days';
 import { rowFallbackText, rowMeta, type ThreadFile, type ThreadRow } from '../../thread/model';
 import { colors } from '../../theme';
 import { FileChips, ImageGrid } from './Attachments';
-import { PressableScale } from './fx';
+import { PressableScale } from '../ux';
 
 const BLUE = '#1e88e5';
 
@@ -52,7 +52,7 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
           <Text style={{ flex: 1, fontSize: 14, color: '#8a5a00' }} accessibilityLiveRegion="polite">{row.status}</Text>
           {row.retry ? (
-            <PressableScale onPress={onRetry} accessibilityRole="button" accessibilityLabel="Retry sending now" hitSlop={4}
+            <PressableScale onPress={onRetry} haptic="light" accessibilityRole="button" accessibilityLabel="Retry sending now" hitSlop={4}
               style={{ minHeight: 48, minWidth: 88, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary }}>
               <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>Retry</Text>
             </PressableScale>

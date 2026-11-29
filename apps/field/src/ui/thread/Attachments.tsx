@@ -4,7 +4,7 @@ import { ActivityIndicator, Image, Text, View } from 'react-native';
 import { chipLabel, gridLayout, KIND_ICON, LABEL, type FileState, type ThreadFile, type Tick } from '../../thread/model';
 import { colors } from '../../theme';
 import { commentBadge } from '../../ui-logic/fileInfo';
-import { PressableScale } from './fx';
+import { PressableScale } from '../ux';
 import { useImageUri } from './useImageUri';
 
 const GAP = 4;

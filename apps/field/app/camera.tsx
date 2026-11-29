@@ -5,7 +5,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, BackHandler, Image, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { drafts } from '../src/capture/draft';
 import { buildNewItems, gpsFrom, type PreparedFile } from '../src/capture/item';
@@ -14,6 +14,7 @@ import type { Gps } from '../src/outbox/types';
 import { colors, s } from '../src/theme';
 import { Banner, Btn } from '../src/ui/components';
 import { useOffline } from '../src/ui/OutboxProvider';
+import { EnterItem, haptic, PressableScale, timing, useConfirm, useReducedMotion, useSnackbar } from '../src/ui/ux';
 
 type Shot = { key: string; state: 'preparing' } | { key: string; state: 'ready'; file: PreparedFile } | { key: string; state: 'error'; message: string };
 
@@ -22,7 +23,8 @@ const NO_GPS_TEXT = 'Photos are sent without location. You can allow location fo
 export default function Camera() {
   const { caseId, taskId } = useLocalSearchParams<{ caseId: string; taskId: string }>();
   const router = useRouter();
-  const { outbox, storage, guardCapture } = useOffline();
+  const { outbox, storage, guardCapture, snapshot } = useOffline();
+  const online = snapshot.online;
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
   const [torch, setTorch] = useState(false);
@@ -30,6 +32,12 @@ export default function Camera() {
   const [gpsNote, setGpsNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const gps = useRef<Gps | null>(null);
+  const snackbar = useSnackbar();
+  const confirm = useConfirm();
+  const reduced = useReducedMotion();
+  // brief white flash over the preview at the shutter (none with reduce motion; the shutter haptic still plays)
+  const [flash] = useState(() => new Animated.Value(0));
+  const shotsRow = useRef<ScrollViewInstance>(null);
   const prepared = useRef(new Map<string, PreparedFile>());
   const sent = useRef(false);
   const closed = useRef(false);
@@ -75,6 +83,11 @@ export default function Camera() {
 
   async function shoot() {
     if (!cam.current || !guardCapture()) return;
+    haptic.light();
+    if (!reduced) {
+      flash.setValue(0.7);
+      timing(flash, 0, 'slow', { reduced }).start();
+    }
     const key = `${Date.now()}-${Math.random()}`;
     const capturedAt = new Date().toISOString(); // device clock at the shutter
     const at = gps.current;
@@ -86,6 +99,7 @@ export default function Camera() {
     }
     if (!pic) return;
     setShots((x) => [...x, { key, state: 'preparing' }]);
+    setTimeout(() => shotsRow.current?.scrollToEnd({ animated: !reduced }), 50);
     try {
       const file = await prepareCameraShot({ uri: pic.uri, width: pic.width, height: pic.height, exif: pic.exif ?? null, capturedAt, gps: at });
       if (closed.current) {
@@ -107,6 +121,33 @@ export default function Camera() {
     setShots((x) => x.filter((sh) => sh.key !== key));
   }
 
+  async function askDrop(sh: Shot) {
+    const ok = await confirm(sh.state === 'error'
+      ? { title: 'Photo not saved', body: sh.message, confirmLabel: 'Remove', cancelLabel: 'Keep', tone: 'danger' }
+      : { title: 'Remove this photo?', body: 'It has not been sent and will be deleted from this phone.', confirmLabel: 'Remove', cancelLabel: 'Keep', tone: 'danger' });
+    if (ok) drop(sh.key);
+  }
+
+  /** Close: with photos not queued yet, ask first (they would be deleted). */
+  async function close() {
+    const n = shots.filter((sh) => sh.state !== 'error').length;
+    if (n > 0 && !(await confirm({
+      title: `Discard ${n} ${n === 1 ? 'photo' : 'photos'}?`, body: 'They have not been queued. Tap Done to send them instead.',
+      confirmLabel: 'Discard', cancelLabel: 'Keep', tone: 'danger',
+    }))) return;
+    router.back();
+  }
+
+  // Android Back with photos not queued yet asks like Close does
+  const closeRef = useRef(close);
+  useEffect(() => { closeRef.current = close; });
+  const hasShots = shots.some((sh) => sh.state !== 'error');
+  useEffect(() => {
+    if (!hasShots) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { void closeRef.current(); return true; });
+    return () => sub.remove();
+  }, [hasShots]);
+
   const ready = shots.flatMap((sh) => (sh.state === 'ready' ? [sh.file] : []));
   const waiting = shots.some((sh) => sh.state === 'preparing');
 
@@ -126,8 +167,15 @@ export default function Camera() {
       }
       sent.current = true;
       drafts.sent(caseId, true); // caption used; picked files stay in the composer
+      const n = ready.length;
       router.back();
+      // shown on the thread (the snackbar lives above the screens); success haptic comes with it
+      snackbar.show({
+        message: `${n} ${n === 1 ? 'photo' : 'photos'} queued${online ? '' : ' · will send when online'}`,
+        kind: 'success',
+      });
     } catch {
+      haptic.error();
       Alert.alert('Not saved', 'The photos could not be saved on this phone. Please try again.');
     } finally {
       setBusy(false);
@@ -152,37 +200,53 @@ export default function Camera() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }} edges={['top', 'bottom']}>
       <Stack.Screen options={{ headerShown: false }} />
-      {storage.banner ? <Banner text={storage.banner} /> : null}
-      <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter />
+      {storage.banner ? <Banner kind="warning" text={storage.banner} /> : null}
+      <View style={{ flex: 1 }}>
+        <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter={false} />
+        <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: flash }} />
+        {shots.length > 0 ? (
+          <View pointerEvents="none" accessibilityLiveRegion="polite"
+            style={{ position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 }}>
+            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>
+              {shots.length} {shots.length === 1 ? 'photo' : 'photos'}{waiting ? ' · saving…' : ''}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       {gpsNote ? <Text style={{ color: '#fff', fontSize: 15, padding: 8, backgroundColor: '#0008' }}>{gpsNote}</Text> : null}
       {shots.length > 0 ? (
-        <ScrollView horizontal style={{ maxHeight: 84, backgroundColor: '#111' }} contentContainerStyle={{ padding: 8, gap: 8 }}>
-          {shots.map((sh) => (
-            <Pressable
-              key={sh.key} onPress={() => (sh.state === 'error' ? Alert.alert('Photo not saved', sh.message, [{ text: 'Remove', onPress: () => drop(sh.key) }]) : Alert.alert('Remove this photo?', undefined, [{ text: 'Keep', style: 'cancel' }, { text: 'Remove', onPress: () => drop(sh.key) }]))}
-              accessibilityRole="button" accessibilityLabel="Photo, tap to remove"
-              style={{ width: 68, height: 68, borderRadius: 6, overflow: 'hidden', backgroundColor: '#333', alignItems: 'center', justifyContent: 'center' }}
-            >
-              {sh.state === 'ready' ? <Image source={{ uri: sh.file.local_path }} style={{ width: 68, height: 68 }} /> : null}
-              {sh.state === 'preparing' ? <ActivityIndicator color="#fff" /> : null}
-              {sh.state === 'error' ? <Text style={{ color: '#fff', fontSize: 24 }}>!</Text> : null}
-            </Pressable>
+        <ScrollView ref={shotsRow} horizontal style={{ maxHeight: 84, backgroundColor: '#111' }} contentContainerStyle={{ padding: 8, gap: 8 }}>
+          {shots.map((sh, i) => (
+            <EnterItem key={sh.key} animate>
+              <PressableScale
+                onPress={() => void askDrop(sh)} scaleTo={0.92}
+                accessibilityRole="button"
+                accessibilityLabel={sh.state === 'error' ? `Photo ${i + 1} not saved, tap to remove` : sh.state === 'preparing' ? `Photo ${i + 1}, saving` : `Photo ${i + 1}, tap to remove`}
+                style={{ width: 68, height: 68, borderRadius: 6, overflow: 'hidden', backgroundColor: '#333', alignItems: 'center', justifyContent: 'center' }}
+              >
+                {sh.state === 'ready' ? <Image source={{ uri: sh.file.local_path }} style={{ width: 68, height: 68 }} resizeMethod="resize" /> : null}
+                {sh.state === 'preparing' ? <ActivityIndicator color="#fff" /> : null}
+                {sh.state === 'error' ? <Text style={{ color: '#fff', fontSize: 24 }}>!</Text> : null}
+              </PressableScale>
+            </EnterItem>
           ))}
         </ScrollView>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, backgroundColor: '#000' }}>
-        <Pressable onPress={() => router.back()} accessibilityRole="button" style={ctl}>
+        <PressableScale onPress={() => void close()} accessibilityRole="button" accessibilityLabel={ready.length > 0 ? 'Close without sending' : 'Close camera'} style={ctl}>
           <Text style={ctlText}>Close</Text>
-        </Pressable>
-        <Pressable onPress={() => setTorch((t) => !t)} accessibilityRole="button" accessibilityState={{ selected: torch }} accessibilityLabel="Torch" style={ctl}>
+        </PressableScale>
+        <PressableScale onPress={() => setTorch((t) => !t)} haptic="selection" accessibilityRole="switch" accessibilityState={{ checked: torch }} accessibilityLabel="Torch" style={ctl}>
           <Text style={[ctlText, torch && { color: '#ffd54f' }]}>{torch ? 'Torch on' : 'Torch'}</Text>
-        </Pressable>
-        <Pressable onPress={() => void shoot()} accessibilityRole="button" accessibilityLabel="Take photo"
+        </PressableScale>
+        <PressableScale onPress={() => void shoot()} scaleTo={0.9} ripple={false} accessibilityRole="button" accessibilityLabel="Take photo"
           style={{ width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: '#fff', backgroundColor: colors.primary }} />
-        <Pressable onPress={() => void send()} disabled={ready.length === 0 || waiting || busy} accessibilityRole="button"
+        <PressableScale onPress={() => void send()} disabled={ready.length === 0 || waiting || busy} accessibilityRole="button"
+          accessibilityLabel={waiting ? 'Saving photos' : `Done, queue ${ready.length} ${ready.length === 1 ? 'photo' : 'photos'}`}
+          accessibilityState={{ disabled: ready.length === 0 || waiting || busy, busy: waiting || busy }}
           style={[ctl, { backgroundColor: colors.primary, opacity: ready.length === 0 || waiting || busy ? 0.4 : 1 }]}>
-          <Text style={ctlText}>{waiting ? 'Saving…' : `Send ${ready.length}`}</Text>
-        </Pressable>
+          <Text style={ctlText}>{waiting ? 'Saving…' : ready.length > 0 ? `Done (${ready.length})` : 'Done'}</Text>
+        </PressableScale>
       </View>
     </SafeAreaView>
   );

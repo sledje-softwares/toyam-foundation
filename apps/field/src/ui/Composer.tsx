@@ -14,7 +14,7 @@ import { useCaptureContext } from '../capture/useCaptureContext';
 import { scanner, type ScannedPage } from '../scan/native';
 import { colors, s } from '../theme';
 import { useOffline } from './OutboxProvider';
-import { BottomSheet, haptic, PressableScale, useSnack } from './thread/fx';
+import { BottomSheet, haptic, PressableScale, useSnackbar } from './ux';
 
 /** Picked-file list height before it scrolls (about four 44 px rows). */
 const FILE_LIST_MAX_HEIGHT = 196;
@@ -24,7 +24,7 @@ const errorText = (e: unknown) => (e instanceof CaptureError ? e.message : 'This
 export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskId?: string | null; refreshKey?: number }) {
   const router = useRouter();
   const { outbox, guardCapture, snapshot } = useOffline();
-  const snack = useSnack();
+  const snackbar = useSnackbar();
   // a second tap before the first send finished does nothing (state updates are not synchronous)
   const sending = useRef(false);
   const { ctx } = useCaptureContext(caseId, taskId, refreshKey);
@@ -48,7 +48,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       }
     }
     drafts.addFiles(caseId, ok);
-    if (errors.size > 0) Alert.alert('Some files were not added', [...errors].join('\n'));
+    if (errors.size > 0) snackbar.show({ message: `Some files were not added. ${[...errors].join(' ')}`, kind: 'warning' });
   }
 
   const addPicked = (list: Picked[]) => addPrepared(list, (p) => preparePicked(p, 'gallery'));
@@ -122,7 +122,6 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
     }
     sending.current = true;
     setBusy(true);
-    haptic.light();
     try {
       for (const item of built.items) {
         await outbox.enqueue(item);
@@ -131,7 +130,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       drafts.sent(caseId);
       haptic.success();
       // online the bubble itself shows "Sending…"; offline say once that it is safe on the phone
-      if (!snapshot.online) snack('Queued · will send when online');
+      if (!snapshot.online) snackbar.show({ message: 'Queued · will send when online', kind: 'info', haptic: false });
     } catch {
       haptic.error();
       Alert.alert('Not saved', 'The message could not be saved on this phone. Please try again.');
@@ -152,8 +151,8 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
           {chips.map((c) => {
             const on = draft.categoryCode === c.code;
             return (
-              <Pressable
-                key={c.code}
+              <PressableScale
+                key={c.code} haptic="selection"
                 onPress={() => drafts.update(caseId, { categoryCode: on ? null : c.code })}
                 accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`Category ${c.name}`}
                 style={{
@@ -162,7 +161,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
                 }}
               >
                 <Text style={{ fontSize: 16, color: on ? colors.onPrimary : colors.text }}>{c.name}</Text>
-              </Pressable>
+              </PressableScale>
             );
           })}
         </ScrollView>
@@ -189,7 +188,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 8, paddingTop: 6, gap: 8 }}>
         {attach.kind === 'ready' ? (
-          <PressableScale onPress={() => { haptic.light(); setMenu(true); }} accessibilityRole="button" accessibilityLabel="Add photo or file"
+          <PressableScale onPress={() => setMenu(true)} haptic="light" accessibilityRole="button" accessibilityLabel="Add photo or file"
             accessibilityHint="Camera, scan, gallery or a document" style={round(false)}>
             <Text style={{ fontSize: 28, color: colors.primary }}>+</Text>
           </PressableScale>
@@ -202,7 +201,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
           value={draft.text}
           onChangeText={(text) => drafts.update(caseId, { text })}
         />
-        <PressableScale onPress={() => void send()} disabled={!canSend} accessibilityRole="button"
+        <PressableScale onPress={() => void send()} disabled={!canSend} haptic="light" accessibilityRole="button"
           accessibilityLabel={busy ? 'Saving' : preparing > 0 ? 'Preparing files' : 'Send'} accessibilityState={{ disabled: !canSend, busy: busy || preparing > 0 }}
           style={round(true, !canSend)}>
           {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={{ fontSize: 16, fontWeight: '700', color: colors.onPrimary }}>Send</Text>}

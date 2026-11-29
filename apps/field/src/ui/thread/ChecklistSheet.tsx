@@ -2,12 +2,13 @@
 // when the server ticks an item, operator-added items ("Added by you", Remove) and "Add item" (online only, never
 // queued). Text and decisions: src/ui-logic/offline.ts (checklistView), checklistProgress.ts, checklistEdit.ts.
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Animated, Easing, Text, TextInput, View } from 'react-native';
 import { colors, s } from '../../theme';
 import { ITEM_MAX } from '../../ui-logic/checklistEdit';
 import { checklistProgress, isMissingRequired } from '../../ui-logic/checklistProgress';
 import type { Tone, TickState } from '../../ui-logic/offline';
-import { BottomSheet, DURATION, haptic, PressableScale, useReducedMotion } from './fx';
+import { BottomSheet, haptic, motion, PressableScale, useFieldChain, useReducedMotion } from '../ux';
+import { SheetNoteView, useSheetNote } from './fx';
 
 const AMBER = { bg: '#fff3d6', border: '#e8b84a', text: '#4a3500', strong: '#8a5a00' };
 const GREEN = '#1b7a3a';
@@ -23,8 +24,8 @@ export interface ChecklistEditing {
   message: string | null;
   /** resolves true when the item was added */
   onAdd: (text: string) => Promise<boolean>;
-  /** asks first (confirm) */
-  onRemove: (itemId: string, text: string) => void;
+  /** asks first (confirm); resolves true when the item was removed */
+  onRemove: (itemId: string, text: string) => Promise<boolean>;
   /** per row id: "Added by you" label and whether Remove is offered */
   rowInfo: (id: string) => { addedByYou: boolean; removable: boolean };
   clearMessage: () => void;
@@ -56,7 +57,7 @@ function ProgressBar({ fraction, warn }: { fraction: number; warn: boolean }) {
   const still = useReducedMotion();
   const [w] = useState(() => new Animated.Value(fraction));
   useEffect(() => {
-    Animated.timing(w, { toValue: fraction, duration: still ? 0 : DURATION.slow, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+    Animated.timing(w, { toValue: fraction, duration: still ? 0 : motion.duration.slow, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
   }, [fraction, still, w]);
   const width = w.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] });
   return (
@@ -85,8 +86,8 @@ function Btn({ label, onPress, secondary, disabled, busy, hint }: {
   );
 }
 
-export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
-  view: ChecklistViewModel | null; online: boolean; onClose: () => void; editing: ChecklistEditing; maxHeight: number;
+export function ChecklistSheet({ view, online, onClose, editing }: {
+  view: ChecklistViewModel | null; online: boolean; onClose: () => void; editing: ChecklistEditing;
 }) {
   const [text, setText] = useState('');
   const [adding, setAdding] = useState(false);
@@ -94,6 +95,9 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
   const rows = view?.rows ?? [];
   const p = checklistProgress(rows);
   const anyRemovable = rows.some((r) => editing.rowInfo(r.id).removable);
+  const done = useSheetNote();
+  // keyboard Done on the item text adds it (one field: the operator RPC takes no "required" flag, the office sets it)
+  const chain = useFieldChain({ count: 1, lastKey: 'done', onSubmit: () => { void submit(); } });
 
   function close() {
     setAdding(false);
@@ -115,11 +119,23 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
     if (ok) {
       setText('');
       setAdding(false);
+      haptic.success();
+      done.show('Item added · the office sees it now', 'success');
+    } else {
+      haptic.error();
     }
   }
 
+  async function remove(id: string, label: string) {
+    if (!online) { setOfflineNote(true); haptic.warning(); return; }
+    if (await editing.onRemove(id, label)) done.show('Item removed', 'success');
+  }
+
   return (
-    <BottomSheet visible={view !== null} onClose={close} title={view?.title ?? 'Checklist'}>
+    <BottomSheet
+      visible={view !== null} onClose={close} title={view?.title ?? 'Checklist'}
+      footer={<Btn label="Close" onPress={close} secondary />}
+    >
       {view ? (
         <>
           <Text style={{ fontSize: 14, color: view.freshness.tone === 'amber' ? AMBER.strong : colors.muted }}>{view.freshness.text}</Text>
@@ -131,7 +147,7 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
             {p.total > 0 ? <ProgressBar fraction={p.fraction} warn={p.requiredMissing > 0} /> : null}
             {p.requiredText ? <Text style={{ fontSize: 15, fontWeight: '600', color: AMBER.strong, marginTop: 6 }}>{p.requiredText}</Text> : null}
           </View>
-          <ScrollView style={{ maxHeight, marginTop: 8 }} keyboardShouldPersistTaps="handled">
+          <View style={{ marginTop: 8 }}>
             {rows.map((r) => {
               const info = editing.rowInfo(r.id);
               const missing = isMissingRequired(r);
@@ -155,7 +171,7 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
                   </View>
                   {info.removable ? (
                     <PressableScale
-                      onPress={() => { if (online) editing.onRemove(r.id, r.text); else { setOfflineNote(true); haptic.warning(); } }}
+                      onPress={() => { void remove(r.id, r.text); }}
                       accessibilityRole="button" accessibilityLabel={`Remove ${r.text}`} disabled={editing.busy}
                       style={{ minWidth: 72, minHeight: 48, alignItems: 'center', justifyContent: 'center', opacity: online ? 1 : 0.5 }}
                     >
@@ -166,7 +182,8 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
               );
             })}
             {rows.length === 0 ? <Text style={[s.muted, { marginVertical: 12 }]}>The office has not set a checklist for this case yet.</Text> : null}
-          </ScrollView>
+          </View>
+          <SheetNoteView note={done.note} />
           {(offlineNote || (!online && (adding || anyRemovable))) && editing.canAdd ? (
             <View accessibilityLiveRegion="polite" style={{ marginTop: 10, padding: 12, borderRadius: 10, backgroundColor: AMBER.bg, borderWidth: 1, borderColor: AMBER.border }}>
               <Text style={{ fontSize: 16, color: AMBER.text }}>You are offline. Adding or removing items needs a connection; nothing is saved for later.</Text>
@@ -176,10 +193,10 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
             adding ? (
               <View style={{ marginTop: 12, gap: 8 }}>
                 <TextInput
+                  {...chain.props(0)}
                   value={text} autoFocus
                   onChangeText={(t) => { setText(t); if (editing.message) editing.clearMessage(); }}
-                  editable={!editing.busy} maxLength={ITEM_MAX} multiline submitBehavior="submit" returnKeyType="done"
-                  onSubmitEditing={() => { void submit(); }}
+                  editable={!editing.busy} maxLength={ITEM_MAX} multiline
                   placeholder="What else should be checked?" placeholderTextColor={colors.muted} accessibilityLabel="New checklist item"
                   style={[s.input, { paddingVertical: 12 }]}
                 />
@@ -194,7 +211,6 @@ export function ChecklistSheet({ view, online, onClose, editing, maxHeight }: {
               </View>
             )
           ) : null}
-          <View style={{ marginTop: 12 }}><Btn label="Close" onPress={close} secondary /></View>
         </>
       ) : null}
     </BottomSheet>

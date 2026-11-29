@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { chipLabel, type ThreadFile } from '../../thread/model';
 import type { FileInfoView } from '../../ui-logic/fileInfo';
 import { FileInfoPanel, type CommentActions } from './FileInfo';
-import { DURATION, haptic, PressableScale, SnackHost, useReducedMotion } from './fx';
+import { haptic, motion, PressableScale, useReducedMotion } from '../ux';
 import { useImageUri } from './useImageUri';
 import { ZoomController } from './zoomController';
 
@@ -70,7 +70,7 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
   const still = useReducedMotion();
   const [intro] = useState(() => new Animated.Value(still ? 1 : 0));
   useEffect(() => {
-    Animated.timing(intro, { toValue: 1, duration: still ? 0 : DURATION.slow, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(intro, { toValue: 1, duration: still ? 0 : motion.duration.slow, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   }, [intro, still]);
   const introScale = intro.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] });
 
@@ -142,7 +142,6 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
           ) : null}
         </SafeAreaView>
       </KeyboardAvoidingView>
-      <SnackHost bottom={72} />
     </Modal>
   );
 }
