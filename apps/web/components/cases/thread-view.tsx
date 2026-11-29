@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui";
-import { CachedImage } from "@/components/evidence/cached-image";
+import { EvidenceThumb } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { Icon } from "@/components/evidence/icons";
 import { formatDateTime, ROLE_LABELS } from "@/lib/format";
 import { TASK_KIND_LABELS } from "@/lib/cases";
 import { taskChipIds } from "@/lib/case-page";
-import { fileTypeTag, type EvidenceItem } from "@/lib/evidence-item";
+import type { EvidenceItem } from "@/lib/evidence-item";
 import type { Enums } from "@/lib/database.types";
 
 /** A file posted with a message: the same shape the evidence viewer opens. */
@@ -48,13 +48,6 @@ function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) =>
   return (
     <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}`}>
       {files.map((f) => {
-        const tag = fileTypeTag(f.mime, f.type, f.name);
-        const fallback = (
-          <span aria-hidden="true" className="flex flex-col items-center gap-0.5 text-text-muted">
-            <Icon name={f.type === "note" ? "text" : "file"} className="size-5" />
-            <span className="text-[10px] font-semibold tracking-wide">{tag}</span>
-          </span>
-        );
         const comments = f.comments.length;
         return (
           <li key={f.id}>
@@ -62,13 +55,9 @@ function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) =>
               type="button"
               onClick={() => onOpen(f.id)}
               title={f.withdrawn ? `${f.name} (withdrawn)` : f.name}
-              className={`group relative flex size-16 items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-100 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${f.withdrawn ? "opacity-50" : ""}`}
+              className={`group relative block size-16 overflow-hidden rounded-lg border border-slate-200 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${f.withdrawn ? "opacity-50" : ""}`}
             >
-              {f.file ? (
-                <CachedImage file={f.file} purpose="thumb" alt="" placeholder={fallback} className="size-full object-cover" />
-              ) : (
-                fallback
-              )}
+              <EvidenceThumb file={f} className="size-full" />
               <span className="sr-only">
                 Open {f.name}
                 {f.withdrawn ? " (withdrawn)" : ""}
