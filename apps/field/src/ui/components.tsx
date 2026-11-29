@@ -1,6 +1,6 @@
 // Presentational pieces for the offline experience. Text comes from src/ui-logic/offline.ts.
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
+import type { ReactNode } from 'react';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { colors, s } from '../theme';
 import type { Tone } from '../ui-logic/offline';
 import { BottomSheet } from './BottomSheet';
@@ -116,71 +116,6 @@ export function ClockSheet({ view, onSend, onOutbox, onClose }: {
             <Btn label={view.primary} onPress={onSend} />
             <Btn label={view.secondary} onPress={onOutbox} secondary />
           </View>
-        </View>
-      ) : null}
-    </Sheet>
-  );
-}
-
-type Check = { title: string; freshness: { text: string; tone: Tone }; rows: { id: string; text: string; state: string; mark: string; caption: string | null }[] };
-
-export interface ChecklistEditing {
-  /** null: no open task to add to. */
-  canAdd: boolean;
-  busy: boolean;
-  /** server / validation message under the input */
-  message: string | null;
-  onAdd: (text: string) => Promise<boolean>;
-  onRemove: (itemId: string) => void;
-  /** per row id: "Added by you" label and whether Remove is offered */
-  rowInfo: (id: string) => { addedByYou: boolean; removable: boolean };
-}
-
-export function ChecklistSheet({ view, loading, onClose, editing }: { view: Check | null; loading: boolean; onClose: () => void; editing?: ChecklistEditing }) {
-  const [text, setText] = useState('');
-  const [adding, setAdding] = useState(false);
-  return (
-    <Sheet visible={view !== null} onClose={onClose}>
-      {view ? (
-        <View style={{ gap: 4 }}>
-          <Text style={s.title}>{view.title}</Text>
-          <Fresh text={view.freshness.text} tone={view.freshness.tone} />
-          {loading ? <Text style={s.muted}>Loading…</Text> : null}
-          {view.rows.map((r) => {
-            const info = editing?.rowInfo(r.id);
-            return (
-              <View key={r.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-                <Text style={{ width: 40, fontSize: 22, textAlign: 'center', color: r.state === 'done' ? '#1b7a3a' : colors.muted }}>{r.mark}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.text}>{r.text}</Text>
-                  {info?.addedByYou ? <Text style={s.muted}>Added by you</Text> : null}
-                  {r.caption ? <Text style={s.muted}>{r.caption}</Text> : null}
-                </View>
-                {info?.removable ? (
-                  <Pressable onPress={() => editing?.onRemove(r.id)} accessibilityRole="button" accessibilityLabel={`Remove ${r.text}`}
-                    style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
-                    <Text style={[s.text, { color: colors.muted }]}>Remove</Text>
-                  </Pressable>
-                ) : null}
-              </View>
-            );
-          })}
-          {editing?.canAdd ? (
-            adding ? (
-              <View style={{ marginTop: 12, gap: 8 }}>
-                <TextInput
-                  value={text} onChangeText={setText} editable={!editing.busy} maxLength={200} multiline
-                  placeholder="What else should be checked?" accessibilityLabel="New checklist item" style={s.input}
-                />
-                {editing.message ? <Text style={s.muted}>{editing.message}</Text> : null}
-                <Btn label={editing.busy ? 'Adding…' : 'Add'} onPress={() => { if (!editing.busy) void editing.onAdd(text).then((ok) => { if (ok) { setText(''); setAdding(false); } }); }} />
-                <Btn label="Cancel" secondary onPress={() => { setAdding(false); setText(''); }} />
-              </View>
-            ) : (
-              <View style={{ marginTop: 12 }}><Btn label="Add item" secondary onPress={() => setAdding(true)} /></View>
-            )
-          ) : null}
-          <View style={{ marginTop: 16 }}><Btn label="Close" onPress={onClose} secondary /></View>
         </View>
       ) : null}
     </Sheet>
