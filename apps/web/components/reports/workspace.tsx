@@ -27,8 +27,8 @@ const btn =
 /**
  * The report's sections, switched in the browser (no server round trip): `?section=` is updated with
  * history.pushState so a link or a refresh opens the same section and Back returns to the previous one.
- * Wide screens: section list | form | files. Below xl the list is a select bar on top; below lg the files open in a
- * bottom sheet.
+ * From xl (1280 px): section list | form | files (sticky, own scroll). Below xl the list is a select bar on top and
+ * the files open in a drawer from the right (a bottom sheet on phones).
  */
 export function ReportWorkspace({
   caseId,
