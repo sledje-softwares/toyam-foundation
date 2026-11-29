@@ -15,12 +15,14 @@ import { useCaptureContext } from '../../src/capture/useCaptureContext';
 import {
   confirmedIds, deliveryItems, mergeThread, newlyStored, readMark, stableOrder, trackDelivery, type ThreadFile, type ThreadRow,
 } from '../../src/thread/model';
-import { colors, typo } from '../../src/theme';
+import { colors, space, typo } from '../../src/theme';
 import {
-  anyChecking, checklistTabLabel, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, progressLine, shownTask, tabMemory, taskFacts,
+  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, shownTask, tabMemory, taskFacts,
   unreadCount, type CaseTab, type TaskDetails,
 } from '../../src/ui-logic/caseScreen';
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
+import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
+import { statusLine, type StatusLineView } from '../../src/ui-logic/statusLine';
 import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
 import {
   ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
@@ -34,18 +36,22 @@ import { serverCommentIds } from '../../src/thread/info';
 import { FileInfoSheet, type CommentActions } from '../../src/ui/thread/FileInfo';
 import { ClockSheet } from '../../src/ui/components';
 import { CaseBottomBar } from '../../src/ui/case/CaseBottomBar';
-import { CaseTabs } from '../../src/ui/case/CaseTabs';
 import { ChecklistTab, type ChecklistEditing } from '../../src/ui/case/ChecklistTab';
 import { TaskCard } from '../../src/ui/case/TaskCard';
 import { ThreadList } from '../../src/ui/thread/ThreadList';
 import {
-  BottomSheet, haptic, KeyboardAwareScreen, PressableScale, useConfirm, useKeyboard, useRefresh, useSnackbar, useSnackbarOffset,
+  Banner, BottomSheet, haptic, IconButton, KeyboardAwareScreen, PressableScale, Segmented, StatusLine, useConfirm, useKeyboard, useRefresh, useSnackbar,
+  useSnackbarOffset,
 } from '../../src/ui/ux';
-import { Icon } from '../../src/ui/Icon';
+import { HeaderTitle } from '../../src/ui/AppHeader';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
-import { StatusStack } from '../../src/ui/StatusStack';
+import { SyncStatusLine } from '../../src/ui/StatusStack';
 import { Viewer } from '../../src/ui/thread/Viewer';
+
+const NO_SIGNAL: StatusLineView = {
+  kind: 'offline', tone: 'needs', icon: 'wifi-off', text: 'No signal · showing what is saved on this phone', waiting: 0, failed: 0, allSent: true,
+};
 
 type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'>;
 
@@ -77,7 +83,9 @@ export default function CaseScreen() {
   useSnackbarOffset(footerH);
   const router = useRouter();
   const keyboard = useKeyboard();
-  const { outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered, guardCapture } = useOffline();
+  const {
+    outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered, guardCapture, prompt, dismissPrompt,
+  } = useOffline();
   const [clockId, setClockId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [doneMenuOpen, setDoneMenuOpen] = useState(false);
@@ -291,7 +299,7 @@ export default function CaseScreen() {
     () => groupChecklist(rows, states, caseDelivery, threadFiles, online),
     [rows, states, caseDelivery, threadFiles, online],
   );
-  const progress = progressLine(check.rows);
+  const progress = progressSummaryFromRows(check.rows);
   const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
   const task = shownTask(tasks);
   const taskOpen = isOpenTask(task);
@@ -319,7 +327,6 @@ export default function CaseScreen() {
     if (!id) return;
     tabMemory.set(id, next);
     setTabState(next);
-    haptic.selection();
   }
   // shown on the Messages tab = read (gap 9): on opening the tab and when newer messages arrive while it is shown
   const latest = readMark(msgs);
@@ -501,31 +508,36 @@ export default function CaseScreen() {
     >
       <Stack.Screen options={{
         title: header?.case_ref ?? 'Case',
-        headerTitle: () => (
-          <View accessible accessibilityRole="header" accessibilityLabel={`${header?.case_ref ?? 'Case'}${header?.claim_no ? `, claim ${header.claim_no}` : ''}`}>
-            <Text style={[typo.cardTitle, { fontWeight: '700' }]} numberOfLines={1}>{header?.case_ref ?? 'Case'}</Text>
-            {header?.claim_no ? <Text style={typo.meta} numberOfLines={1}>Claim {header.claim_no}</Text> : null}
-          </View>
-        ),
+        headerTitle: () => <HeaderTitle title={header?.case_ref ?? 'Case'} subtitle={header?.claim_no ? `Claim ${header.claim_no}` : null} />,
         headerRight: () => (
-          <PressableScale
-            onPress={() => setMenuOpen(true)} haptic="light" accessibilityRole="button" accessibilityLabel="Case menu"
-            accessibilityHint="Mark task done, outbox"
-            style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Icon name="more" color={colors.text} />
-          </PressableScale>
+          <IconButton name="more" accessibilityLabel="Case menu" accessibilityHint="Mark task done, outbox" onPress={() => setMenuOpen(true)} />
         ),
       }} />
-      <StatusStack />
+      {/* one line, only while something is still on the phone (tap → Outbox); the 6 h prompt as before (docs/11 spec 7) */}
+      {!online && statusLine(snapshot).allSent ? (
+        // nothing waiting, but no signal: say so once (D43 offline bar), quietly
+        <StatusLine status={NO_SIGNAL} style={{ marginHorizontal: space.gutter, marginTop: space.md }} />
+      ) : (
+        <SyncStatusLine hideWhenSent style={{ marginHorizontal: space.gutter, marginTop: space.md }} />
+      )}
+      {prompt ? (
+        <Banner
+          title={prompt.title} text={prompt.body} action={prompt.button}
+          onAction={() => { void outbox?.sendNow(); dismissPrompt(); }} onClose={dismissPrompt}
+        />
+      ) : null}
       {showCard ? (
         <TaskCard
           title={task?.title ?? header?.title ?? null} due={due} done={!!task && !taskOpen}
           progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)}
         />
       ) : null}
-      <CaseTabs
-        tab={shown} onChange={chooseTab} checklistLabel={checklistTabLabel(check.rows)} unread={unread}
+      <Segmented
+        value={shown} onChange={chooseTab} style={{ marginHorizontal: space.gutter, marginTop: space.md }}
+        options={[
+          { key: 'checklist', label: 'Checklist', count: progress.left > 0 ? `${progress.left} left` : null },
+          { key: 'messages', label: 'Messages', count: unread > 0 ? unread : null, dot: unread > 0 },
+        ]}
       />
       {error && shown === 'messages' ? <Text style={[typo.secondary, { color: colors.error, marginHorizontal: 16, marginTop: 8 }]} accessibilityLiveRegion="polite">{error}</Text> : null}
       {shown === 'messages' ? (

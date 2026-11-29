@@ -31,12 +31,6 @@ export class TabMemory {
 
 export const tabMemory = new TabMemory();
 
-/** "Checklist 4 left" / "Checklist" (nothing left or no checklist). Counts every item not ticked yet. */
-export function checklistTabLabel(rows: readonly { state: TickState }[]): string {
-  const left = rows.filter((r) => r.state !== 'done').length;
-  return left > 0 ? `Checklist ${left} left` : 'Checklist';
-}
-
 // ------------------------------------------------------------------ unread dot on Messages
 
 /**
@@ -64,7 +58,8 @@ export interface TaskDetails {
   location_text?: string | null;
 }
 
-export type ChipTone = 'info' | 'warning' | 'danger' | 'success';
+/** Same names as the kit's Chip tones (src/ui/kit.tsx). */
+export type ChipTone = 'info' | 'needs' | 'late' | 'done';
 
 export interface DueChip { text: string; tone: ChipTone }
 
@@ -72,39 +67,17 @@ const DAY = 86_400_000;
 /** India time (+05:30): the calendar day of a moment, as a day number. */
 const istDay = (ms: number) => Math.floor((ms + 5.5 * 3_600_000) / DAY);
 
-/** "Overdue 2 d" (red), "Due today" (amber), "Due 03/12/2026" (grey); null without a due date. */
+/** "Overdue 2 d" (red), "Due today" (amber; red once the time has passed), "Due 03/12/2026" (grey); null without a due date. */
 export function dueChip(due: string | null | undefined, now: Date): DueChip | null {
   if (!due) return null;
   const t = Date.parse(due);
   if (Number.isNaN(t)) return null;
   const days = istDay(now.getTime()) - istDay(t);
   if (t < now.getTime()) {
-    return days >= 1 ? { text: `Overdue ${days} d`, tone: 'danger' } : { text: 'Due today', tone: 'danger' };
+    return days >= 1 ? { text: `Overdue ${days} d`, tone: 'late' } : { text: 'Due today', tone: 'late' };
   }
-  if (days === 0) return { text: 'Due today', tone: 'warning' };
+  if (days === 0) return { text: 'Due today', tone: 'needs' };
   return { text: `Due ${formatDmy(due)}`, tone: 'info' };
-}
-
-export interface ProgressLine {
-  done: number;
-  total: number;
-  requiredLeft: number;
-  fraction: number;
-  /** "3 of 7 · 2 required left", "3 of 7 done", "All 7 done", "No checklist yet" */
-  text: string;
-  /** amber while required items are left, green when all are done */
-  tone: 'warning' | 'success' | 'info';
-}
-
-export function progressLine(rows: readonly { state: TickState; required: boolean }[]): ProgressLine {
-  const total = rows.length;
-  const done = rows.filter((r) => r.state === 'done').length;
-  const requiredLeft = rows.filter((r) => r.required && r.state !== 'done').length;
-  const fraction = total === 0 ? 0 : done / total;
-  if (total === 0) return { done, total, requiredLeft, fraction, text: 'No checklist yet', tone: 'info' };
-  if (done === total) return { done, total, requiredLeft, fraction, text: `All ${total} done`, tone: 'success' };
-  const text = requiredLeft > 0 ? `${done} of ${total} · ${requiredLeft} required left` : `${done} of ${total} done`;
-  return { done, total, requiredLeft, fraction, text, tone: requiredLeft > 0 ? 'warning' : 'info' };
 }
 
 export interface Fact { label: string; value: string }
@@ -284,4 +257,4 @@ export function doneThumbs<F extends ServerFileLike>(
 }
 
 /** "Mark task done" is the strong button once nothing required is left (and something is on the checklist). */
-export const doneIsPrimary = (p: Pick<ProgressLine, 'requiredLeft' | 'total'>): boolean => p.total > 0 && p.requiredLeft === 0;
+export const doneIsPrimary = (p: { requiredLeft: number; total: number }): boolean => p.total > 0 && p.requiredLeft === 0;

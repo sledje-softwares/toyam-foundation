@@ -5,7 +5,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, Image, ScrollView, Text, TextInput, View } from 'react-native';
 import type { ThreadFile } from '../../thread/model';
-import { colors, radius, s, size, space, tones, typo } from '../../theme';
+import { colors, hairline, radius, s, size, space, tones, typo } from '../../theme';
 import { doneThumbs, type ChecklistGroups, type ItemRow } from '../../ui-logic/caseScreen';
 import { ITEM_MAX } from '../../ui-logic/checklistEdit';
 import type { ChecklistRow, Tone } from '../../ui-logic/offline';
@@ -13,7 +13,7 @@ import { Icon } from '../Icon';
 import { haptic, PressableScale, Skeleton, ThemedRefreshControl, useFieldChain, useReducedMotion } from '../ux';
 import { SheetNoteView, useSheetNote } from '../thread/fx';
 import { useImageUri } from '../thread/useImageUri';
-import { StatusChip } from './bits';
+import { Button, Card, Chip, SectionLabel } from '../kit';
 
 export interface ChecklistEditing {
   /** false: no open task to add to */
@@ -79,14 +79,7 @@ const Thumb = memo(function Thumb({ f, online, more, onPress }: { f: ThreadFile;
 });
 
 function QuietButton({ label, onPress, danger, disabled }: { label: string; onPress: () => void; danger?: boolean; disabled?: boolean }) {
-  return (
-    <PressableScale
-      onPress={onPress} disabled={disabled} scaleTo={1} accessibilityRole="button" accessibilityLabel={label}
-      style={{ minHeight: size.touch, justifyContent: 'center', paddingHorizontal: space.sm, opacity: disabled ? 0.5 : 1 }}
-    >
-      <Text style={[typo.bodyStrong, { color: danger ? tones.late.fg : colors.action }]}>{label}</Text>
-    </PressableScale>
-  );
+  return <Button label={label} variant="quiet" tone={danger ? 'danger' : undefined} disabled={disabled} onPress={onPress} />;
 }
 
 function NeededRow({ r, first, canCapture, online, busy, info, onShoot, onRemove }: {
@@ -94,14 +87,14 @@ function NeededRow({ r, first, canCapture, online, busy, info, onShoot, onRemove
   info: { addedByYou: boolean; removable: boolean }; onShoot: () => void; onRemove: () => void;
 }) {
   return (
-    <View style={{ paddingHorizontal: space.cardPad, paddingVertical: space.md, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
+    <View style={{ paddingHorizontal: space.cardPad, paddingVertical: space.md, borderTopWidth: first ? 0 : hairline, borderTopColor: colors.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.md }}>
         <Mark state={r.state} />
         <View style={{ flex: 1, gap: space.xs }}>
           <Text style={typo.body}>{r.text}</Text>
           {r.required || info.addedByYou ? (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm }}>
-              {r.required ? <StatusChip text="REQUIRED" tone="warning" /> : null}
+              {r.required ? <Chip label="Required" tone="needs" /> : null}
               {info.addedByYou ? <Text style={typo.meta}>Added by you</Text> : null}
             </View>
           ) : null}
@@ -111,16 +104,10 @@ function NeededRow({ r, first, canCapture, online, busy, info, onShoot, onRemove
       <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: space.sm, marginTop: space.sm }}>
         {info.removable ? <QuietButton label="Remove" danger disabled={busy || !online} onPress={onRemove} /> : null}
         {canCapture ? (
-          <PressableScale
-            onPress={onShoot} haptic="light" accessibilityRole="button" accessibilityLabel={`Shoot ${r.text}`} accessibilityHint="Opens the camera for this item"
-            style={{
-              minHeight: size.secondary, paddingHorizontal: space.lg, borderRadius: radius.button, flexDirection: 'row', alignItems: 'center', gap: space.sm,
-              backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.action,
-            }}
-          >
-            <Icon name="camera" size={size.iconSmall} color={colors.action} />
-            <Text style={[typo.button, { color: colors.action }]}>Shoot</Text>
-          </PressableScale>
+          <Button
+            label="Shoot" icon="camera" variant="secondary" compact haptic="light" onPress={onShoot}
+            accessibilityLabel={`Shoot ${r.text}`} accessibilityHint="Opens the camera for this item"
+          />
         ) : null}
       </View>
     </View>
@@ -133,7 +120,7 @@ function DoneRow({ r, first, evidenceCount, images, online, onOpen }: {
 }) {
   const t = doneThumbs(r, evidenceCount, images);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: size.row, paddingHorizontal: space.cardPad, paddingVertical: space.sm, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: size.row, paddingHorizontal: space.cardPad, paddingVertical: space.sm, borderTopWidth: first ? 0 : hairline, borderTopColor: colors.border }}>
       <Mark state="done" />
       <Text style={[typo.body, { flex: 1 }]}>{r.text}</Text>
       {t.shown.length > 0 ? (
@@ -149,13 +136,11 @@ function DoneRow({ r, first, evidenceCount, images, online, onOpen }: {
   );
 }
 
-function Section({ label, children }: { label: string; children: ReactNode }) {
+function Section({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   return (
-    <View style={{ marginTop: space.section }}>
-      <Text style={[typo.label, { marginHorizontal: space.gutter, marginBottom: space.sm }]} accessibilityRole="header">{label}</Text>
-      <View style={{ marginHorizontal: space.gutter, borderRadius: radius.card, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
-        {children}
-      </View>
+    <View style={{ marginTop: space.section, marginHorizontal: space.gutter }}>
+      <SectionLabel right={<Text style={typo.meta}>{count}</Text>}>{label}</SectionLabel>
+      <Card padded={false}>{children}</Card>
     </View>
   );
 }
@@ -235,7 +220,7 @@ export function ChecklistTab({
         </Text>
       ) : null}
       {groups.needed.length > 0 ? (
-        <Section label="Needed">
+        <Section label="Needed" count={groups.needed.length}>
           {groups.needed.map((r, i) => (
             <NeededRow
               key={r.id} r={r} first={i === 0} canCapture={canCapture} online={online} busy={editing.busy} info={editing.rowInfo(r.id)}
@@ -245,7 +230,7 @@ export function ChecklistTab({
         </Section>
       ) : null}
       {groups.done.length > 0 ? (
-        <Section label="Done">
+        <Section label="Done" count={groups.done.length}>
           {groups.done.map((r, i) => (
             <DoneRow key={r.id} r={r} first={i === 0} evidenceCount={count.get(r.id) ?? 0} images={images} online={online} onOpen={onOpenImages} />
           ))}
@@ -272,29 +257,17 @@ export function ChecklistTab({
               />
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm }}>
                 <QuietButton label="Cancel" onPress={() => { setAdding(false); setText(''); editing.clearMessage(); }} />
-                <PressableScale
-                  onPress={() => { void submit(); }} disabled={!online || editing.busy || text.trim().length === 0} haptic="light"
-                  accessibilityRole="button" accessibilityLabel="Add" accessibilityState={{ busy: editing.busy }}
-                  style={{
-                    minHeight: size.secondary, paddingHorizontal: space.xl, borderRadius: radius.button, alignItems: 'center', justifyContent: 'center',
-                    flexDirection: 'row', gap: space.sm, backgroundColor: colors.action,
-                    opacity: !online || editing.busy || text.trim().length === 0 ? 0.45 : 1,
-                  }}
-                >
-                  {editing.busy ? <ActivityIndicator color={colors.onAction} /> : null}
-                  <Text style={[typo.button, { color: colors.onAction }]}>{editing.busy ? 'Adding…' : 'Add'}</Text>
-                </PressableScale>
+                <Button
+                  label={editing.busy ? 'Adding…' : 'Add'} compact busy={editing.busy} haptic="light"
+                  disabled={!online || editing.busy || text.trim().length === 0} onPress={() => { void submit(); }}
+                />
               </View>
             </View>
           ) : (
-            <PressableScale
-              onPress={startAdd} scaleTo={1} accessibilityRole="button" accessibilityLabel="Add item"
+            <Button
+              label="Add item" icon="plus" variant="quiet" disabled={!online} onPress={startAdd}
               accessibilityHint={online ? 'The office sees it at once' : 'Needs a connection'}
-              style={{ minHeight: size.touch, flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', opacity: online ? 1 : 0.5 }}
-            >
-              <Icon name="plus" size={size.iconSmall} color={colors.action} />
-              <Text style={[typo.bodyStrong, { color: colors.action }]}>Add item</Text>
-            </PressableScale>
+            />
           )
         ) : null}
       </View>

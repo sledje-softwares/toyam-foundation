@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anyChecking, captureLine, cardTask, checklistTabLabel, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
-  isOpenTask, progressLine, shownTask, TabMemory, taskFacts, unreadCount,
+  anyChecking, captureLine, cardTask, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
+  isOpenTask, shownTask, TabMemory, taskFacts, unreadCount,
 } from './caseScreen';
 import type { ChecklistRow, TickState } from './offline';
 
@@ -35,12 +35,6 @@ describe('default tab', () => {
     m.clear();
     expect(m.get('a')).toBeNull();
   });
-  it('tab label counts what is not ticked', () => {
-    const s = (state: TickState) => ({ state });
-    expect(checklistTabLabel([s('todo'), s('pending'), s('done')])).toBe('Checklist 2 left');
-    expect(checklistTabLabel([s('done')])).toBe('Checklist');
-    expect(checklistTabLabel([])).toBe('Checklist');
-  });
 });
 
 describe('unread dot', () => {
@@ -66,18 +60,9 @@ describe('task card', () => {
   it('due chip', () => {
     expect(dueChip(null, now)).toBeNull();
     expect(dueChip('2026-12-03T12:00:00Z', now)).toEqual({ text: 'Due 03/12/2026', tone: 'info' });
-    expect(dueChip('2026-11-29T15:00:00Z', now)).toEqual({ text: 'Due today', tone: 'warning' });
-    expect(dueChip('2026-11-29T04:00:00Z', now)).toEqual({ text: 'Due today', tone: 'danger' });
-    expect(dueChip('2026-11-27T04:00:00Z', now)).toEqual({ text: 'Overdue 2 d', tone: 'danger' });
-  });
-  it('progress line', () => {
-    const r = (state: TickState, required: boolean) => ({ state, required });
-    expect(progressLine([r('done', true), r('todo', true), r('pending', true), r('done', false)])).toMatchObject({
-      done: 2, total: 4, requiredLeft: 2, text: '2 of 4 · 2 required left', tone: 'warning',
-    });
-    expect(progressLine([r('done', true), r('todo', false)])).toMatchObject({ text: '1 of 2 done', tone: 'info', requiredLeft: 0 });
-    expect(progressLine([r('done', true), r('done', false)])).toMatchObject({ text: 'All 2 done', tone: 'success', fraction: 1 });
-    expect(progressLine([])).toMatchObject({ text: 'No checklist yet', total: 0 });
+    expect(dueChip('2026-11-29T15:00:00Z', now)).toEqual({ text: 'Due today', tone: 'needs' });
+    expect(dueChip('2026-11-29T04:00:00Z', now)).toEqual({ text: 'Due today', tone: 'late' });
+    expect(dueChip('2026-11-27T04:00:00Z', now)).toEqual({ text: 'Overdue 2 d', tone: 'late' });
   });
   it('facts: only filled fields, header facts are not repeated', () => {
     expect(taskFacts({ instructions: ' Meet the garage owner ', reason: '', location_text: 'Pune' }, 'IndusInd')).toEqual([
