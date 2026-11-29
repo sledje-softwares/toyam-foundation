@@ -13,7 +13,6 @@ import { fetchCaseList } from '../src/cache/fetch';
 import type { CaseRow } from '../src/lib/cases';
 import { clearInbox, clearInboxNotes, removeInboxFile } from '../src/share/inbox';
 import { NO_OPEN_CASE, shareCaseChoices, toPicked } from '../src/share/intent';
-import { Chip, ink } from '../src/screens/parts';
 import { colors } from '../src/theme';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { useShareInbox } from '../src/ui/ShareIntake';
@@ -22,7 +21,7 @@ import { taskByCase, type TaskInfo } from '../src/ui-logic/caseCards';
 import { caseCard, sortCases, type CardExtras } from '../src/ui-logic/caseList';
 import { fetchCardExtras } from '../src/lib/caseCardData';
 import { SHARE_OFFLINE_NOTE, shareSummary, shareTitle } from '../src/ui-logic/shareChoice';
-import { Banner, Btn, PressableScale, SkeletonList, haptic, useConfirm, useSnackbar } from '../src/ui/ux';
+import { Banner, BottomBar, Button, Chip, PressableScale, SkeletonList, haptic, ink, useConfirm, useSnackbar } from '../src/ui/ux';
 
 export default function Share() {
   const router = useRouter();
@@ -122,15 +121,15 @@ export default function Share() {
         </View>
       ) : null}
       {files.length === 0 ? (
-        <View style={{ padding: 16, flexDirection: 'row' }}><Btn label="OK" onPress={leave} /></View>
+        <View style={{ padding: 16 }}><Button label="OK" onPress={leave} /></View>
       ) : cases === null ? (
         <SkeletonList count={3} />
       ) : choices.length === 0 ? (
         <View style={{ padding: 16, gap: 12 }}>
           <Text style={{ fontSize: 18, fontWeight: '600', color: ink.primary }}>{NO_OPEN_CASE.title}</Text>
           <Text style={{ fontSize: 16, lineHeight: 22, color: ink.secondary }}>{NO_OPEN_CASE.body}</Text>
-          <View style={{ flexDirection: 'row' }}><Btn label={NO_OPEN_CASE.remove} onPress={() => void removeAll()} /></View>
-          <View style={{ flexDirection: 'row' }}><Btn label={NO_OPEN_CASE.keep} onPress={leave} secondary /></View>
+          <Button label={NO_OPEN_CASE.remove} onPress={() => void removeAll()} />
+          <Button label={NO_OPEN_CASE.keep} variant="secondary" onPress={leave} />
         </View>
       ) : (
         <>
@@ -153,7 +152,7 @@ export default function Share() {
                   <View style={{ flex: 1 }}>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                       <Text style={{ flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '600', color: ink.primary }} numberOfLines={1}>{v.title}</Text>
-                      {v.chip ? <Chip text={v.chip.text} tone={v.chip.tone} /> : null}
+                      {v.chip ? <Chip label={v.chip.text} tone={v.chip.tone} /> : null}
                     </View>
                     {v.facts ? <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }} numberOfLines={1}>{v.facts}</Text> : null}
                     {v.taskTitle ? <Text style={{ fontSize: 16, lineHeight: 22, color: ink.primary }} numberOfLines={1}>{v.taskTitle}</Text> : null}
@@ -162,14 +161,12 @@ export default function Share() {
               );
             }}
           />
-          <View style={{ padding: 16, gap: 4, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: ink.border }}>
-            <View style={{ flexDirection: 'row' }}>
-              <Btn label="Continue" disabled={!sel} busy={!!busy} onPress={() => { if (sel) void choose(sel); }} />
-            </View>
-            <PressableScale scaleTo={1} onPress={() => void removeAll()} accessibilityRole="button" style={{ minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ fontSize: 16, fontWeight: '600', color: colors.error }}>Remove the files</Text>
-            </PressableScale>
+          <View style={{ alignItems: 'center', backgroundColor: colors.card }}>
+            <Button label="Remove the files" variant="quiet" tone="danger" onPress={() => void removeAll()} />
           </View>
+          <BottomBar>
+            <Button label="Continue" disabled={!sel} busy={!!busy} onPress={() => { if (sel) void choose(sel); }} />
+          </BottomBar>
         </>
       )}
     </SafeAreaView>

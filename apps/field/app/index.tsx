@@ -6,19 +6,18 @@ import { fetchCaseList, fetchOpenTasks } from '../src/cache/fetch';
 import { fetchCardExtras, fetchOwnName } from '../src/lib/caseCardData';
 import { splitCases, type CaseRow, type CaseTab } from '../src/lib/cases';
 import { fetchTaskInfo } from '../src/lib/caseTasks';
-import { relativeTime } from '../src/lib/time';
 import { applyLocalReads } from '../src/thread/model';
-import { Avatar, Card, Chip, ink, ProgressBar, Segmented, tones } from '../src/screens/parts';
 import { s } from '../src/theme';
 import { emptyListView, taskByCase, type TaskInfo } from '../src/ui-logic/caseCards';
-import { caseCard, greeting, initials, overdueCount, pendingFileCount, sortCases, statusLine, summaryLine, type CardExtras } from '../src/ui-logic/caseList';
+import { caseCard, greeting, overdueCount, pendingFileCount, sortCases, summaryLine, type CardExtras } from '../src/ui-logic/caseList';
 import { caseListMenuItems, type CaseListMenuKey } from '../src/ui-logic/caseListMenu';
 import { signOutWarning } from '../src/ui-logic/outboxRows';
 import { Banner, Sheet } from '../src/ui/components';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
-import { EmptyState, PressableScale, SkeletonList, ThemedRefreshControl, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
+import { SyncStatusLine } from '../src/ui/StatusStack';
+import { Avatar, Card, Chip, EmptyState, ProgressBar, Segmented, SkeletonList, ThemedRefreshControl, ink, tones, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
 
 export default function Cases() {
   const router = useRouter();
@@ -34,7 +33,6 @@ export default function Cases() {
   const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [extras, setExtras] = useState<Record<string, CardExtras>>({});
   const [ownName, setOwnName] = useState<string | null>(null);
-  const [syncedAt, setSyncedAt] = useState<string | null>(null);
   // gap 9: threads read on this phone (also offline) show no badge for what was already on screen
   const [reads, setReads] = useState<Record<string, string>>({});
   const menuItems = caseListMenuItems(snapshot.items);
@@ -62,7 +60,6 @@ export default function Cases() {
     void cache.getList().then((c) => {
       if (!c) return;
       setRows((cur) => (cur.length > 0 ? cur : c.data));
-      setSyncedAt((cur) => cur ?? c.synced_at);
       setLoaded(true);
       names(c.data);
     });
@@ -77,7 +74,6 @@ export default function Cases() {
     else {
       setError(null);
       setRows(list);
-      setSyncedAt(new Date().toISOString());
       names(list);
       void cache?.putList(list);
       const [open, info, name] = await Promise.all([fetchOpenTasks(), fetchTaskInfo(), fetchOwnName()]);
@@ -115,8 +111,6 @@ export default function Cases() {
 
   const empty = emptyListView(tab, split[tab === 'open' ? 'completed' : 'open'].length);
   const showSkeleton = !loaded && rows.length === 0;
-  const status = statusLine(snapshot.online, pendingFiles, syncedAt ? relativeTime(syncedAt, now) : null);
-  const statusTone = tones[status.tone];
 
   const header = (
     <View style={{ gap: 12, paddingHorizontal: 16, paddingBottom: 12 }}>
@@ -125,20 +119,12 @@ export default function Cases() {
           <Text style={{ fontSize: 22, lineHeight: 28, fontWeight: '700', color: ink.primary }} accessibilityRole="header">{greeting(now, ownName)}</Text>
           <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary }}>{summaryLine(split.open.length, overdue)}</Text>
         </View>
-        <Avatar text={initials(ownName)} label="Menu" onPress={() => setMenuOpen(true)} />
+        <Avatar name={ownName} accessibilityLabel="Menu" onPress={() => setMenuOpen(true)} />
       </View>
-      <PressableScale
-        onPress={status.tappable ? () => router.push('/outbox') : undefined} disabled={!status.tappable} scaleTo={1}
-        accessibilityRole={status.tappable ? 'button' : 'text'} accessibilityLabel={status.text}
-        style={{ minHeight: 48, borderRadius: 12, paddingHorizontal: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: statusTone.bg }}
-      >
-        <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: statusTone.fg }} />
-        <Text style={{ flex: 1, fontSize: 16, fontWeight: '600', color: statusTone.fg }}>{status.text}</Text>
-        {status.tappable ? <Text style={{ fontSize: 20, color: statusTone.fg }}>›</Text> : null}
-      </PressableScale>
+      <SyncStatusLine />
       <Segmented
         value={tab} onChange={switchTab}
-        options={[{ key: 'open', label: `Open ${split.open.length}` }, { key: 'completed', label: `Completed ${split.completed.length}` }]}
+        options={[{ key: 'open', label: 'Open', count: split.open.length }, { key: 'completed', label: 'Completed', count: split.completed.length }]}
       />
       {error && rows.length === 0 ? <Text style={[s.error, { marginTop: 0 }]} accessibilityRole="alert">{error}</Text> : null}
     </View>
@@ -178,21 +164,19 @@ export default function Cases() {
               const v = caseCard(item, taskMap[item.case_id], extras[item.case_id], now, tab === 'completed');
               return (
                 <View style={{ paddingHorizontal: 16 }}>
-                  <PressableScale
-                    scaleTo={1} accessibilityRole="button" accessibilityLabel={v.a11y}
+                  <Card
+                    accessibilityLabel={v.a11y}
                     onPress={() => router.push({ pathname: '/case/[id]', params: { id: item.case_id } })}
-                    style={{ borderRadius: 14 }}
                   >
-                    <Card>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <Text style={{ flex: 1, fontSize: 18, lineHeight: 24, fontWeight: '600', color: ink.primary }} numberOfLines={1}>{v.title}</Text>
-                        {v.chip ? <Chip text={v.chip.text} tone={v.chip.tone} /> : null}
+                        {v.chip ? <Chip label={v.chip.text} tone={v.chip.tone} /> : null}
                       </View>
                       {v.facts ? <Text style={{ fontSize: 15, lineHeight: 20, color: ink.secondary, marginTop: 2 }} numberOfLines={1}>{v.facts}</Text> : null}
                       {v.taskTitle ? <Text style={{ fontSize: 16, lineHeight: 22, color: ink.primary, marginTop: 8 }} numberOfLines={1}>{v.taskTitle}</Text> : null}
                       {v.progress ? (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 }}>
-                          <ProgressBar fraction={v.progress.fraction} tone={v.progress.requiredLeft > 0 ? 'amber' : 'blue'} />
+                          <ProgressBar fraction={v.progress.fraction} tone={v.progress.requiredLeft > 0 ? 'needs' : 'info'} />
                           <Text style={{ fontSize: 15, fontWeight: '600', color: v.progress.requiredLeft > 0 ? tones.amber.fg : ink.secondary }}>{v.progress.text}</Text>
                         </View>
                       ) : null}
@@ -202,8 +186,7 @@ export default function Cases() {
                           <Text style={{ fontSize: 15, fontWeight: '600', color: ink.action }}>New message</Text>
                         </View>
                       ) : null}
-                    </Card>
-                  </PressableScale>
+                  </Card>
                 </View>
               );
             }}

@@ -127,15 +127,3 @@ export function overdueCount(rows: readonly CaseRow[], tasks: Record<string, Tas
 export function pendingFileCount(items: readonly OutboxItem[]): number {
   return items.filter(isPending).reduce((n, i) => n + (i.files.length || 1), 0);
 }
-
-export interface StatusLineView { text: string; tone: Tone; tappable: boolean }
-
-/** One plain line: has everything reached the office? */
-export function statusLine(online: boolean, waitingFiles: number, syncedLabel: string | null): StatusLineView {
-  if (waitingFiles > 0) {
-    const n = `${waitingFiles} ${waitingFiles === 1 ? 'file' : 'files'}`;
-    return { text: online ? `${n} sending` : `${n} waiting for signal`, tone: 'amber', tappable: true };
-  }
-  if (!online) return { text: syncedLabel ? `No signal · cases updated ${syncedLabel}` : 'No signal · showing saved cases', tone: 'grey', tappable: false };
-  return { text: 'Everything sent', tone: 'green', tappable: true };
-}

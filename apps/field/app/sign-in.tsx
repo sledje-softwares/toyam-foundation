@@ -4,20 +4,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../src/auth';
 import { parseLoginId } from '../src/lib/login';
 import { colors, s } from '../src/theme';
-import { Btn, KeyboardAwareScreen, useFieldChain } from '../src/ui/ux';
+import { Button, Card, Icon, KeyboardAwareScreen, useFieldChain } from '../src/ui/ux';
 
 type Errors = { login?: string; password?: string; form?: string };
 
-/** Brand orange: used on this screen only (docs/16). */
-const BRAND = '#E36C0A';
-const FILL = '#F2F4F7';
+const BRAND = colors.brand;
+const FILL = colors.field;
 
 function FieldError({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 }} accessibilityRole="alert" accessible>
-      <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center', marginTop: 2 }}>
-        <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800', lineHeight: 14 }}>!</Text>
-      </View>
+      <View style={{ marginTop: 2 }}><Icon name="alert" size={18} color={colors.error} /></View>
       <Text style={{ flex: 1, fontSize: 15, lineHeight: 20, color: colors.error }}>{text}</Text>
     </View>
   );
@@ -64,7 +61,7 @@ export default function SignIn() {
           <Text style={{ fontSize: 40, lineHeight: 46, fontWeight: '800', color: BRAND, letterSpacing: 2 }} accessibilityRole="header">TOYAM</Text>
           <Text style={{ fontSize: 13, lineHeight: 16, fontWeight: '600', color: colors.muted, letterSpacing: 1.6, marginTop: 2 }}>INVESTIGATION AND VALUATION</Text>
         </View>
-        <View style={{ backgroundColor: colors.card, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: 16 }}>
+        <Card>
           <Text style={{ fontSize: 18, lineHeight: 24, fontWeight: '600', color: colors.text }}>Field app</Text>
           <Text style={[s.label, { marginTop: 16 }]}>Email or mobile number</Text>
           <TextInput
@@ -94,10 +91,10 @@ export default function SignIn() {
           </View>
           {errors.password ? <FieldError text={errors.password} /> : null}
           {errors.form ? <FieldError text={errors.form} /> : null}
-          <View style={{ flexDirection: 'row', marginTop: 24 }}>
-            <Btn label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} busy={busy} accessibilityLabel={busy ? 'Signing in' : 'Sign in'} />
+          <View style={{ marginTop: 24 }}>
+            <Button label={busy ? 'Signing in…' : 'Sign in'} onPress={() => void submit()} busy={busy} accessibilityLabel={busy ? 'Signing in' : 'Sign in'} />
           </View>
-        </View>
+        </Card>
         <Text style={{ fontSize: 15, lineHeight: 20, color: colors.muted, textAlign: 'center' }}>Forgot your password? Ask the office.</Text>
       </KeyboardAwareScreen>
     </SafeAreaView>

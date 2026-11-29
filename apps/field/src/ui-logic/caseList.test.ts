@@ -3,7 +3,7 @@ import type { CaseRow } from '../lib/cases';
 import type { OutboxItem } from '../outbox/types';
 import type { TaskInfo } from './caseCards';
 import {
-  caseCard, dueChip, greeting, initials, insurerShortName, overdueCount, pendingFileCount, progressView, sortCases, statusLine, summaryLine,
+  caseCard, dueChip, greeting, initials, insurerShortName, overdueCount, pendingFileCount, progressView, sortCases, summaryLine,
 } from './caseList';
 import { categoryLabel, outboxSections, sectionsRetryable } from './outboxSections';
 
@@ -104,15 +104,6 @@ describe('card', () => {
     expect(c.progress).toBeNull();
     expect(c.newMessage).toBe(false);
     expect(c.taskTitle).toBeNull();
-  });
-});
-
-describe('status line', () => {
-  it('states', () => {
-    expect(statusLine(true, 0, null)).toEqual({ text: 'Everything sent', tone: 'green', tappable: true });
-    expect(statusLine(false, 3, null)).toEqual({ text: '3 files waiting for signal', tone: 'amber', tappable: true });
-    expect(statusLine(true, 1, null).text).toBe('1 file sending');
-    expect(statusLine(false, 0, '5 min ago').text).toBe('No signal · cases updated 5 min ago');
   });
 });
 
