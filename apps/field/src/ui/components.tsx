@@ -1,10 +1,24 @@
 // Presentational pieces for the offline experience. Text comes from src/ui-logic/offline.ts.
 import { useState, type ReactNode } from 'react';
-import { Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 import { colors, s } from '../theme';
 import type { Tone } from '../ui-logic/offline';
+import { BottomSheet } from './BottomSheet';
+import type { HapticKind } from './haptics';
+import { PressableScale } from './motion';
 
-export const amber = { bg: '#fff3d6', border: '#e8b84a', text: '#4a3500' };
+export const amber = { bg: colors.warningBg, border: colors.warningBorder, text: colors.warningText };
+
+/** offline / warning = amber (as before), error = red, info = blue, success = green. */
+export type BannerKind = 'offline' | 'warning' | 'error' | 'info' | 'success';
+
+const bannerColors: Record<BannerKind, { bg: string; border: string; text: string }> = {
+  offline: amber,
+  warning: amber,
+  error: { bg: colors.errorBg, border: colors.errorBorder, text: colors.errorText },
+  info: { bg: colors.infoBg, border: colors.infoBorder, text: colors.infoText },
+  success: { bg: colors.successBg, border: colors.successBorder, text: colors.successText },
+};
 
 const toneColor = (t: Tone) => (t === 'amber' ? '#8a5a00' : colors.muted);
 
@@ -23,33 +37,57 @@ export function Bar({ text, tone, onPress }: { text: string; tone: Tone; onPress
   );
 }
 
-export function Banner({ title, text, action, onAction, onClose }: {
+/**
+ * Inline banner at the top of a screen or above a form. `kind` default "warning" (the amber offline look).
+ * Screen readers hear it when it appears (live region).
+ */
+export function Banner({ title, text, action, onAction, onClose, closeLabel = 'OK', kind = 'warning' }: {
   title?: string; text: string; action?: string; onAction?: () => void; onClose?: () => void;
+  closeLabel?: string; kind?: BannerKind;
 }) {
+  const c = bannerColors[kind];
   return (
-    <View style={{ backgroundColor: amber.bg, borderBottomWidth: 1, borderBottomColor: amber.border, padding: 16, gap: 8 }}>
-      {title ? <Text style={{ fontSize: 17, fontWeight: '700', color: amber.text }}>{title}</Text> : null}
-      <Text style={{ fontSize: 16, color: amber.text }}>{text}</Text>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        {action ? <Btn label={action} onPress={onAction} compact /> : null}
-        {onClose ? <Btn label="OK" onPress={onClose} compact secondary /> : null}
-      </View>
+    <View
+      accessibilityLiveRegion={kind === 'error' ? 'assertive' : 'polite'}
+      style={{ backgroundColor: c.bg, borderBottomWidth: 1, borderBottomColor: c.border, padding: 16, gap: 8 }}
+    >
+      {title ? <Text style={{ fontSize: 17, fontWeight: '700', color: c.text }}>{title}</Text> : null}
+      <Text style={{ fontSize: 16, lineHeight: 22, color: c.text }}>{text}</Text>
+      {action || onClose ? (
+        <View style={{ flexDirection: 'row', gap: 12, flexWrap: 'wrap' }}>
+          {action ? <Btn label={action} onPress={onAction} compact /> : null}
+          {onClose ? <Btn label={closeLabel} onPress={onClose} compact secondary /> : null}
+        </View>
+      ) : null}
     </View>
   );
 }
 
-export function Btn({ label, onPress, secondary, compact }: { label: string; onPress?: () => void; secondary?: boolean; compact?: boolean }) {
+/**
+ * Standard button: 56 dp tall, press feedback (scale + ripple), optional haptic.
+ * `secondary` = outlined; `tone="danger"` = red (destructive); `busy` shows a spinner and blocks presses.
+ */
+export function Btn({ label, onPress, secondary, compact, tone, disabled, busy, haptic, accessibilityLabel }: {
+  label: string; onPress?: () => void; secondary?: boolean; compact?: boolean;
+  tone?: 'danger'; disabled?: boolean; busy?: boolean; haptic?: HapticKind | false; accessibilityLabel?: string;
+}) {
+  const danger = tone === 'danger';
+  const fill = secondary ? colors.card : danger ? colors.error : colors.primary;
+  const fg = secondary ? (danger ? colors.error : colors.text) : colors.onPrimary;
   return (
-    <Pressable
-      onPress={onPress} accessibilityRole="button"
+    <PressableScale
+      onPress={busy ? undefined : onPress} disabled={disabled} haptic={haptic}
+      accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+      ripple={secondary ? true : colors.rippleOnPrimary}
       style={{
         minHeight: 56, borderRadius: 10, paddingHorizontal: 20, alignItems: 'center', justifyContent: 'center',
-        backgroundColor: secondary ? colors.card : colors.primary, borderWidth: 1, borderColor: secondary ? colors.border : colors.primary,
-        flex: compact ? undefined : 1,
+        backgroundColor: fill, borderWidth: 1, borderColor: secondary ? (danger ? colors.errorBorder : colors.border) : fill,
+        flex: compact ? undefined : 1, flexDirection: 'row', gap: 10,
       }}
     >
-      <Text style={{ fontSize: 18, fontWeight: '700', color: secondary ? colors.text : colors.onPrimary }}>{label}</Text>
-    </Pressable>
+      {busy ? <ActivityIndicator color={fg} /> : null}
+      <Text style={{ fontSize: 18, fontWeight: '700', color: fg }}>{label}</Text>
+    </PressableScale>
   );
 }
 
@@ -57,15 +95,9 @@ export function Fresh({ text, tone }: { text: string; tone: Tone }) {
   return <Text style={{ fontSize: 14, color: toneColor(tone), marginTop: 4 }}>{text}</Text>;
 }
 
-export function Sheet({ visible, onClose, children }: { visible: boolean; onClose: () => void; children: ReactNode }) {
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.35)' }} onPress={onClose} accessibilityLabel="Close" />
-      <View style={{ backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, maxHeight: '80%' }}>
-        <ScrollView>{children}</ScrollView>
-      </View>
-    </Modal>
-  );
+/** Bottom sheet (animated, Back closes, keyboard-aware). Thin wrapper over BottomSheet, kept for existing callers. */
+export function Sheet({ visible, onClose, children, title }: { visible: boolean; onClose: () => void; children: ReactNode; title?: string }) {
+  return <BottomSheet visible={visible} onClose={onClose} title={title}>{children}</BottomSheet>;
 }
 
 export function ClockSheet({ view, onSend, onOutbox, onClose }: {

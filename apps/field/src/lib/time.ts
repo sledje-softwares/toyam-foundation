@@ -1,4 +1,6 @@
-/** "just now", "5 min ago", "2 h ago", "Yesterday", "3 days ago", then a date. */
+import { formatDmy } from '../ui-logic/dates';
+
+/** "just now", "5 min ago", "2 h ago", "Yesterday", "3 days ago", then a date (dd/mm/yyyy, India time). */
 export function relativeTime(iso: string | null | undefined, now: Date = new Date()): string {
   if (!iso) return '';
   const t = new Date(iso).getTime();
@@ -12,5 +14,5 @@ export function relativeTime(iso: string | null | undefined, now: Date = new Dat
   const d = Math.floor(h / 24);
   if (d === 1) return 'Yesterday';
   if (d < 7) return `${d} days ago`;
-  return new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDmy(t);
 }
