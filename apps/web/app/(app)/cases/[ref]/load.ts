@@ -1,6 +1,6 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { isCaseRef } from "@/lib/cases";
+import { intakeFieldRows, isCaseRef, type IntakeFieldRow } from "@/lib/cases";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
@@ -39,3 +39,28 @@ export const loadCase = cache(async (ref: string) => {
 });
 
 export type LoadedCase = Exclude<Awaited<ReturnType<typeof loadCase>>, "error" | null>;
+
+/**
+ * The template's intake fields with the case's values (dates formatted), in template order. Shared by the case header
+ * (insured name) and the Overview (referral brief, Details). "error" when either read failed.
+ */
+export const loadIntake = cache(async (caseId: string, templateId: string | null): Promise<IntakeFieldRow[] | "error"> => {
+  if (!templateId) return [];
+  const supabase = await createClient();
+  const [defs, values] = await Promise.all([
+    supabase
+      .from("case_template_fields")
+      .select("id, key, label, field_type, position, case_template_sections(position, title)")
+      .eq("template_id", templateId)
+      .eq("source", "intake"),
+    supabase.from("case_field_values").select("field_id, value, source").eq("case_id", caseId),
+  ]);
+  if (defs.error || values.error) return "error";
+  return intakeFieldRows(
+    (defs.data ?? []).map((f) => {
+      const s = one(f.case_template_sections);
+      return { id: f.id, key: f.key, label: f.label, field_type: f.field_type, position: f.position, section_position: s?.position ?? 0, section_title: s?.title ?? null };
+    }),
+    values.data ?? [],
+  );
+});

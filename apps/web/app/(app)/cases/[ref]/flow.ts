@@ -1,8 +1,8 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import { checklistProgress } from "@/lib/cases";
+import { checklistProgress, dueState } from "@/lib/cases";
 import { latestApproval } from "@/lib/reports";
-import type { FlowTask } from "@/lib/case-flow";
+import { cardActions, caseMenuItems, headerAction, nextStep, type FlowTask } from "@/lib/case-flow";
 import type { Enums } from "@/lib/database.types";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
@@ -16,6 +16,36 @@ export type CaseFlowData = {
   filesOnPhones: number;
   error: boolean;
 };
+
+/**
+ * What the user does next on the case, and where the header puts it: the stage's button and the ⋮ menu (the Overview's
+ * Next step card shows the rest). Same input on every tab.
+ */
+export function caseGuidance(
+  c: { case_ref: string; status: Enums<"case_status">; office_owner_id: string | null; due_at: string | null },
+  me: { id: string; role: Enums<"user_role"> },
+  flow: CaseFlowData,
+  now: Date,
+) {
+  const step = nextStep({
+    caseRef: c.case_ref,
+    status: c.status,
+    role: me.role,
+    hasOwner: Boolean(c.office_owner_id),
+    isOwner: c.office_owner_id === me.id,
+    latestDecision: flow.latestDecision,
+    tasks: flow.tasks,
+    filesOnPhones: flow.filesOnPhones,
+    due: dueState(c.due_at, c.status, now),
+    now,
+  });
+  const primary = headerAction(step);
+  const menu = caseMenuItems(
+    { caseRef: c.case_ref, status: c.status, role: me.role, isOwner: c.office_owner_id === me.id, hasTasks: flow.tasks.length > 0 },
+    primary,
+  );
+  return { step, primary, menu, cardActions: cardActions(step, primary, menu) };
+}
 
 /**
  * Tasks with checklist progress and file counts, the latest report approval and files waiting on phones: what the

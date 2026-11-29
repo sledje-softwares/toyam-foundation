@@ -1,72 +1,103 @@
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { chronological, dueState, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
-import { nextStep } from "@/lib/case-flow";
+import { chronological, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
+import { toCachedFile } from "@/lib/file-cache/view-core";
+import { ocrDisplay } from "@/lib/ocr-display";
+import { toFileComments } from "@/lib/evidence-comments";
+import { aiTextFromLabels } from "@/lib/evidence-item";
 import { EmptyState, ErrorState } from "@/components/ui";
 import { Composer } from "@/components/cases/composer";
-import { NextStepCard } from "@/components/cases/next-step-card";
-import { ThreadView, type ThreadMessage } from "@/components/cases/thread-view";
+import { ThreadView, type ThreadFile, type ThreadMessage } from "@/components/cases/thread-view";
 import { postCaseMessageAction } from "../actions";
-import { loadCaseFlow } from "../flow";
 import { loadCase, refParam } from "../load";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
 }
 
+// Each file carries what the evidence viewer shows (labels, AI description, OCR, operator comments) and the hashes the
+// browser file cache needs for the 64 px thumbnail; all read under RLS.
+const FILE_COLS =
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+
 export default async function CaseThreadPage({ params }: { params: Promise<{ ref: string }> }) {
-  const me = await requireRole(STAFF_ROLES);
+  await requireRole(STAFF_ROLES);
   const ref = refParam((await params).ref);
   const c = ref ? await loadCase(ref) : null;
   if (!c || c === "error") notFound();
 
   const supabase = await createClient();
-  const [{ data, error }, flow] = await Promise.all([
-    supabase
-      .from("case_messages")
-      .select(
-        "id, created_at, kind, body, visibility, withdrawn_at, sender:profiles!case_messages_sender_id_fkey(full_name, role), task:tasks!case_messages_task_id_fkey(title, kind, status), files:evidence!evidence_message_id_fkey(id, original_filename, evidence_type, withdrawn_at, comments:evidence_comments(id))",
-      )
-      .eq("case_id", c.id)
-      .order("created_at", { ascending: false })
-      .limit(THREAD_LIMIT),
-    loadCaseFlow(c.id),
-  ]);
+  const { data, error } = await supabase
+    .from("case_messages")
+    .select(
+      `id, created_at, kind, body, visibility, withdrawn_at, sender:profiles!case_messages_sender_id_fkey(full_name, role), task:tasks!case_messages_task_id_fkey(title, kind, status), files:evidence!evidence_message_id_fkey(${FILE_COLS})`,
+    )
+    .eq("case_id", c.id)
+    .order("created_at", { ascending: false })
+    .limit(THREAD_LIMIT);
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.
   await supabase.rpc("mark_thread_read", { p_case_id: c.id });
 
   const messages: ThreadMessage[] = chronological(
-    (data ?? []).map((m) => ({ ...m, sender: one(m.sender), task: one(m.task), files: m.files ?? [] })),
+    (data ?? []).map((m) => {
+      const task = one(m.task);
+      const files: ThreadFile[] = (m.files ?? []).map((r) => {
+        const active = (r.labels ?? []).filter((l) => l.is_active);
+        return {
+          id: r.id,
+          type: r.evidence_type,
+          name: r.original_filename || `${r.evidence_type} file`,
+          mime: r.mime_type,
+          source: r.capture_source,
+          server_received_at: r.server_received_at,
+          relevance: r.relevance,
+          file: r.storage_path ? toCachedFile(r) : null,
+          labels: active.map((l) => ({
+            categoryId: l.category_id,
+            name: one(l.category)?.name ?? "Category",
+            confidence: l.confidence,
+            source: l.source,
+            model: l.model,
+            setBy: one(l.creator)?.full_name ?? null,
+            setAt: l.created_at,
+          })),
+          ...aiTextFromLabels(r.labels),
+          comments: toFileComments(r.comments),
+          ocr: ocrDisplay(r.ocr),
+          processing: null,
+          matchScore: null,
+          matchFrom: null,
+          capturedAt: r.device_captured_at,
+          uploader: one(r.captured)?.full_name ?? (r.capture_source === "email_attachment" ? "Insurer" : null),
+          size: r.size_bytes,
+          sha256: r.sha256,
+          needsDetail: active.some((l) => l.needs_detail),
+          flagged: r.is_flagged,
+          flagReason: r.flag_reason,
+          withdrawn: Boolean(r.withdrawn_at),
+          staffOnly: m.visibility === "staff",
+          taskTitle: task?.title ?? null,
+          noteText: r.note_text,
+        };
+      });
+      return { ...m, sender: one(m.sender), task, files };
+    }),
   );
-  const now = new Date();
-  const step = nextStep({
-    caseRef: c.case_ref,
-    status: c.status,
-    role: me.role,
-    hasOwner: Boolean(c.office_owner_id),
-    isOwner: c.office_owner_id === me.id,
-    latestDecision: flow.latestDecision,
-    tasks: flow.tasks,
-    filesOnPhones: flow.filesOnPhones,
-    due: dueState(c.due_at, c.status, now),
-    now,
-  });
 
   return (
     <div className="max-w-4xl space-y-4">
-      {/* Phones and tablets: what to do next, above the thread (the Overview tab shows it on wide screens). */}
-      <NextStepCard step={step} className="lg:hidden" />
       {error ? (
         <ErrorState what="The thread" />
       ) : messages.length === 0 ? (
         <EmptyState title="No messages yet" />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted">
-            <span>{messages.length >= THREAD_LIMIT ? `Latest ${THREAD_LIMIT}` : `${messages.length} ${messages.length === 1 ? "message" : "messages"}`}</span>
-            <a href="#composer" className="inline-flex min-h-11 items-center rounded-full px-3 font-medium text-primary hover:bg-primary-soft lg:hidden">
+          {/* The tab shows the count; only say more when the list is cut. Phones get a jump to the composer. */}
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted ${messages.length >= THREAD_LIMIT ? "" : "lg:hidden"}`}>
+            {messages.length >= THREAD_LIMIT && <span>Latest {THREAD_LIMIT} messages</span>}
+            <a href="#composer" className="ml-auto inline-flex min-h-11 items-center rounded-full px-3 font-medium text-primary hover:bg-primary-soft lg:hidden">
               Latest ↓
             </a>
           </div>

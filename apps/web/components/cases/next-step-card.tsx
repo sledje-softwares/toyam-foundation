@@ -1,5 +1,5 @@
 import { ButtonLink } from "@/components/ui";
-import type { NextStep } from "@/lib/case-flow";
+import type { NextAction, NextStep } from "@/lib/case-flow";
 import { CompleteTaskButton } from "@/components/tasks/complete-task-button";
 
 const TONES: Record<NextStep["tone"], { box: string; eyebrow: string }> = {
@@ -12,9 +12,10 @@ const TONES: Record<NextStep["tone"], { box: string; eyebrow: string }> = {
 
 /**
  * "Next step" on a case: what to do now and the button for it, with progress and warnings (overdue, required
- * checklist items, files on phones). Derived by lib/case-flow.ts nextStep(); fades in on load.
+ * checklist items, files on phones). Derived by lib/case-flow.ts nextStep(); fades in on load. On the case page the
+ * header carries the main button and the ⋮ menu, so the page passes `actions` = cardActions() (what is left).
  */
-export function NextStepCard({ step, className = "" }: { step: NextStep; className?: string }) {
+export function NextStepCard({ step, actions = step.actions, className = "" }: { step: NextStep; actions?: NextAction[]; className?: string }) {
   const t = TONES[step.tone];
   return (
     <section
@@ -69,9 +70,9 @@ export function NextStepCard({ step, className = "" }: { step: NextStep; classNa
         </ul>
       )}
 
-      {step.actions.length > 0 && (
+      {actions.length > 0 && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
-          {step.actions.map((a) =>
+          {actions.map((a) =>
             a.kind === "link" ? (
               <ButtonLink key={a.label} href={a.href} variant={a.variant} className="min-h-11 sm:min-h-9">
                 {a.label}
