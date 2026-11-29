@@ -88,6 +88,6 @@ export function removeFileConfirm(label: string) {
 export function signOutWarning(files: number) {
   return {
     title: `${files} ${files === 1 ? 'file is' : 'files are'} not sent yet`,
-    body: 'If you sign out now they are deleted from this phone. If the office removed your access, the app tries to send them first (up to 7 days). Open the Outbox and send them before signing out.',
+    body: 'Signing out would delete them from this phone. Open the Outbox and let them send first. If the office removes your access, the app still tries to send them for up to 7 days.',
   };
 }

@@ -4,25 +4,30 @@
 // category chip are set in the composer. Thin screen; logic in src/share/intent.ts.
 import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Image, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { drafts } from '../src/capture/draft';
 import type { PreparedFile } from '../src/capture/item';
 import { CaptureError, preparePicked } from '../src/capture/prepare';
 import { fetchCaseList } from '../src/cache/fetch';
 import type { CaseRow } from '../src/lib/cases';
-import { relativeTime } from '../src/lib/time';
 import { clearInbox, clearInboxNotes, removeInboxFile } from '../src/share/inbox';
 import { NO_OPEN_CASE, shareCaseChoices, shareHeading, toPicked } from '../src/share/intent';
 import { colors, s } from '../src/theme';
-import { Btn } from '../src/ui/components';
+import { Banner, Btn } from '../src/ui/components';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { useShareInbox } from '../src/ui/ShareIntake';
+import { fetchTaskInfo } from '../src/lib/caseTasks';
+import { caseCardView, taskByCase, type TaskInfo } from '../src/ui-logic/caseCards';
+import { SHARE_OFFLINE_NOTE, shareChooseHint, shareSummary } from '../src/ui-logic/shareChoice';
+// TODO(field-foundation): swap for G's PressableScale / SkeletonList
+import { PressableScale } from '../src/ui-local/foundation';
 
 export default function Share() {
   const router = useRouter();
   const inbox = useShareInbox();
-  const { cache, guardCapture } = useOffline();
+  const { cache, guardCapture, snapshot, now } = useOffline();
+  const [tasks, setTasks] = useState<TaskInfo[]>([]);
   const [cases, setCases] = useState<CaseRow[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -34,6 +39,8 @@ export default function Share() {
       const fresh = await fetchCaseList();
       if (live && fresh) setCases(fresh);
       else if (live && !cached) setCases((c) => c ?? []);
+      const info = await fetchTaskInfo();
+      if (live && info) setTasks(info);
     })();
     return () => { live = false; };
   }, [cache]);
@@ -77,15 +84,24 @@ export default function Share() {
 
   return (
     <SafeAreaView style={s.screen} edges={['bottom']}>
+      {!snapshot.online ? <Banner text={SHARE_OFFLINE_NOTE} /> : null}
       <View style={{ padding: 16, gap: 6 }}>
-        <Text style={s.title}>{inbox ? shareHeading(inbox) : 'Nothing to send'}</Text>
-        {files.length > 0 ? <Text style={s.muted}>Choose the case. You can add a caption and a category before sending.</Text> : null}
+        <Text style={s.title} accessibilityRole="header">{inbox ? shareHeading(inbox) : 'Nothing to send'}</Text>
+        {files.length > 0 ? <Text style={s.text}>{shareSummary(files)}</Text> : null}
+        {files.length > 0 ? <Text style={s.muted}>{shareChooseHint(files.length)}</Text> : null}
       </View>
       {files.length > 0 ? (
-        <ScrollView style={{ maxHeight: 132, marginHorizontal: 16 }} contentContainerStyle={{ gap: 2 }}>
-          {files.map((f) => (
-            <Text key={f.local_path} style={s.text} numberOfLines={1}>{f.name ?? (f.mime.startsWith('image/') ? 'Photo' : 'File')}</Text>
+        <ScrollView horizontal style={{ flexGrow: 0, marginBottom: 4 }} contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }} showsHorizontalScrollIndicator={false}>
+          {files.slice(0, 12).map((f) => (
+            <View key={f.local_path} style={{ width: 72, height: 72, borderRadius: 10, backgroundColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }} accessibilityLabel={f.name ?? (f.mime.startsWith('image/') ? 'Photo' : 'File')}>
+              {f.mime.startsWith('image/') ? (
+                <Image source={{ uri: f.local_path }} style={{ width: 72, height: 72 }} resizeMode="cover" />
+              ) : (
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.muted }}>{f.mime === 'application/pdf' ? 'PDF' : f.mime.split('/')[0]?.toUpperCase()}</Text>
+              )}
+            </View>
           ))}
+          {files.length > 12 ? <View style={{ width: 72, height: 72, alignItems: 'center', justifyContent: 'center' }}><Text style={s.muted}>+{files.length - 12}</Text></View> : null}
         </ScrollView>
       ) : null}
       {notes.length > 0 ? (
@@ -98,7 +114,7 @@ export default function Share() {
       {files.length === 0 ? (
         <View style={{ padding: 16 }}><Btn label="OK" onPress={leave} /></View>
       ) : cases === null ? (
-        <ActivityIndicator style={{ marginTop: 24 }} color={colors.primary} />
+        <ActivityIndicator style={{ marginTop: 24 }} color={colors.primary} accessibilityLabel="Loading cases" />
       ) : choices.length === 0 ? (
         <View style={{ padding: 16, gap: 12 }}>
           <Text style={[s.text, { fontWeight: '700' }]}>{NO_OPEN_CASE.title}</Text>
@@ -110,23 +126,31 @@ export default function Share() {
         <FlatList
           data={choices}
           keyExtractor={(r) => r.case_id}
-          ListHeaderComponent={<Text style={[s.label, { marginHorizontal: 16 }]}>Open cases</Text>}
+          ListHeaderComponent={<Text style={[s.label, { marginHorizontal: 16 }]}>Open cases ({choices.length})</Text>}
           ListFooterComponent={
             <View style={{ padding: 16, gap: 8 }}>
               <Text style={s.muted}>Completed cases cannot take files. Ask the office for a new request.</Text>
               <Btn label="Remove the files" onPress={removeAll} secondary />
             </View>
           }
-          renderItem={({ item }) => (
-            <Pressable style={[s.card, busy && busy !== item.case_id ? { opacity: 0.5 } : null]} onPress={() => void choose(item)} disabled={!!busy} accessibilityRole="button">
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Text style={[s.text, { fontWeight: '700', flex: 1 }]} numberOfLines={1}>{item.title ?? item.case_ref}</Text>
-                {busy === item.case_id ? <ActivityIndicator color={colors.primary} /> : null}
-              </View>
-              <Text style={s.muted}>{item.case_ref} · {item.insurer_name}</Text>
-              <Text style={s.muted}>{relativeTime(item.last_message_at)}</Text>
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const v = caseCardView(item, taskByCase(tasks)[item.case_id], 0, now, false);
+            return (
+              <PressableScale
+                style={[s.card, { minHeight: 80, justifyContent: 'center' }, busy && busy !== item.case_id ? { opacity: 0.5 } : null]}
+                onPress={() => void choose(item)} disabled={!!busy} accessibilityRole="button"
+                accessibilityLabel={`Add files to ${v.a11y}`}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={[s.text, { fontWeight: '700', flex: 1 }]} numberOfLines={1}>{v.heading}</Text>
+                  {busy === item.case_id ? <ActivityIndicator color={colors.primary} /> : <Text style={{ fontSize: 22, color: colors.muted }}>›</Text>}
+                </View>
+                <Text style={s.muted}>{v.sub}</Text>
+                {v.taskTitle ? <Text style={s.text} numberOfLines={1}>{v.taskTitle}</Text> : null}
+                {v.dueText ? <Text style={{ fontSize: 15, fontWeight: '700', color: v.overdue ? colors.error : colors.muted }}>{v.dueText}</Text> : null}
+              </PressableScale>
+            );
+          }}
         />
       )}
     </SafeAreaView>

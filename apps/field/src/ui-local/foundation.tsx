@@ -5,7 +5,7 @@ import { AccessibilityInfo, Alert, Animated, Pressable, Text, View, type Pressab
 import { colors } from '../theme';
 
 export function PressableScale({ children, style, ...rest }: PressableProps & { style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const v = useRef(new Animated.Value(1)).current;
+  const [v] = useState(() => new Animated.Value(1));
   const to = (n: number) => Animated.timing(v, { toValue: n, duration: 90, useNativeDriver: true }).start();
   return (
     <Pressable {...rest} onPressIn={() => to(0.98)} onPressOut={() => to(1)}>
@@ -48,7 +48,7 @@ export function confirmAsk(o: { title: string; body?: string; confirm: string; c
 }
 
 export function SkeletonBlock({ height = 96 }: { height?: number }) {
-  const v = useRef(new Animated.Value(0.5)).current;
+  const [v] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
     const a = Animated.loop(Animated.sequence([
       Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: true }),
