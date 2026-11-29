@@ -30,7 +30,8 @@ comes with a label. Blue = action, green = done, amber = needs you, red = failed
 | export | values |
 |---|---|
 | `colors` | surfaces `screen #EEF1F4`, `card #FFF`, `border #D3D9E0`, `field #F2F4F7` (input fill), `track #E4E7EC`; text `text #101828`, `text2 #475467`, `text3 #667085`; `action #1D4ED8`, `actionPressed #1E40AF`, `actionTint #E8EEFC`, `onAction`; `brand #E36C0A`; `overlay`, `inverse / onInverse / inverseAction`, `skeleton`, `ripple`, `rippleOnPrimary` |
-| `tones` | `done` `#067647 on #E7F6EC`, `needs` `#93370D on #FEF0C7`, `late` `#B42318 on #FDECEA`, `info` `#344054 on #F2F4F7`; each `{ fg, bg, border }` |
+| `tones` | `done` `#067647 on #E7F6EC`, `needs` `#93370D on #FEF0C7`, `late` `#B42318 on #FDECEA`, `info` `#344054 on #F2F4F7`, `blue` (action tint); each `{ fg, bg, border }`. Colour-name aliases `green amber red grey` = done / needs / late / info |
+| `ink` | `primary secondary tertiary screen border action` (aliases of the text tiers / surfaces) |
 | `typo` | `screenTitle 22/28 bold`, `cardTitle 18/24 600`, `body 16/22`, `bodyStrong`, `secondary 15/20 text2`, `meta 15/20 text3`, `label 13/16 600 uppercase +0.4 text3`, `num` (600, tabular), `button 16 bold`, `chip 13 600` |
 | `space` | 4 dp grid: `xs 4 sm 8 md 12 lg 16 xl 20 xxl 24 xxxl 32`, plus `gutter 16`, `cardPad 16`, `betweenCards 12`, `section 24` |
 | `radius` | `card 14`, `button 12`, `chip 8`, `sheet 20` (and the old `sm md lg pill`) |
@@ -105,8 +106,8 @@ import { HeaderTitle } from '../src/ui/AppHeader';
 |---|---|
 | `Card` | `children, onPress?, padded = true, accessibilityLabel?, accessibilityHint?, haptic?`. With `onPress`: one 48 dp+ button, ripple, no scale. |
 | `SectionLabel` | `children: string, right?`. Uppercase 13 sp label, role header. |
-| `Chip` | `label, tone?: 'done'\|'needs'\|'late'\|'info'\|'neutral' (default), icon?`. 28 dp, radius 8. |
-| `ProgressBar` | `fraction, tone?: 'done'\|'needs'\|'neutral'\|'info', height = 6`. |
+| `Chip` | `label` (or `text`), `tone?: 'done'\|'needs'\|'late'\|'info'\|'neutral'` (default) or a colour name `'blue'\|'green'\|'amber'\|'red'\|'grey'`, `icon?`. 28 dp, radius 8. |
+| `ProgressBar` | `fraction, tone?: 'done'\|'needs'\|'neutral'\|'info'` or a colour name, `warn?` (= needs), `height = 6`. Grows to fill a row (`flexGrow: 1`). |
 | `ProgressSummary` | `view` from `progressSummary({ done, total, requiredLeft })` or `progressSummaryFromRows(rows)` → `{ text, tone, fraction, left, leftText, requiredLeft, allDone, empty, accessibilityLabel }`. |
 | `Button` | `label, onPress?, variant?: 'primary' (52, white on blue) \| 'secondary' (48, blue outline) \| 'quiet' (blue text), icon?: IconName, tone?: 'danger', disabled?, busy?, haptic?, accessibilityLabel?, accessibilityHint?, flex?, compact?`. Full width of its area unless `compact` / `quiet`. |
 | `Btn` (legacy) | same props as before + `hint`, `icon`; draws `Button` (secondary is now the blue outline). |
@@ -115,7 +116,7 @@ import { HeaderTitle } from '../src/ui/AppHeader';
 | `StatusLine` | `status` from `statusLine({ online, items, sending })` → `{ kind: 'sent'\|'sending'\|'waiting'\|'offline'\|'failed', tone, icon, text, waiting, failed, allSent }`, `onPress?` (adds a chevron). `failed` = held items ("N not sent"); the outbox never says "failed". |
 | `SyncStatusLine` | `hideWhenSent?, onPress?` (default → `/outbox`). In `src/ui/StatusStack.tsx`. |
 | `FactRow` / `Facts` | `label, value` / `items: { label, value }[]`. Label over value; empty values not rendered. |
-| `Avatar` | `name, size = 40, onPress?, accessibilityLabel?`. Initials via `initials()`; with `onPress` a 48 dp button. |
+| `Avatar` | `name` (or ready `text` initials), `size = 40, onPress?, accessibilityLabel?` (alias `label`). Initials via `initials()`; with `onPress` a 48 dp button. |
 | `ListRow` | `title, subtitle?, left?, right?, chevron?, onPress?, first?, titleStyle?`. 56 dp, hairline divider above unless `first`. Use inside `<Card padded={false}>`. |
 | `BottomBar` | `children, safeArea = true`. White, hairline top, children in equal columns. |
 | `Icon` | `name, size = 24, color = colors.text, stroke = 2`. Names: `back chevron-right chevron-down chevron-up plus camera check cross more upload clock alert wifi-off document chat send` (`ICON_NAMES`). Decorative (hidden from screen readers). Drawn with Views; replace the drawing in `Icon.tsx` only. |

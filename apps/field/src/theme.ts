@@ -6,19 +6,37 @@ import { duration, press } from './ui-logic/motion';
 // nothing that must be read lighter than `text3`. Colour means something: blue = action, green = done,
 // amber = needs you, red = failed / late, grey = information. Brand orange only on the sign-in screen.
 
-/** Status colour pairs (fg on bg) plus a firm border for banners / outlined chips. */
+const done = { fg: '#067647', bg: '#E7F6EC', border: '#75C69A' } as const;
+const needs = { fg: '#93370D', bg: '#FEF0C7', border: '#F5B54A' } as const;
+const late = { fg: '#B42318', bg: '#FDECEA', border: '#F1A39C' } as const;
+const info = { fg: '#344054', bg: '#F2F4F7', border: '#D0D5DD' } as const;
+const blue = { fg: '#1D4ED8', bg: '#E8EEFC', border: '#B7C8F5' } as const;
+
+/**
+ * Status colour pairs (fg on bg) plus a firm border for banners / outlined chips.
+ * Meaning names (done / needs / late / info) first; colour-name aliases (blue / green / amber / red / grey) point at
+ * the same values, for view-models that speak colours (src/ui-logic/caseList.ts `Tone`).
+ */
 export const tones = {
   /** done, sent, ticked */
-  done: { fg: '#067647', bg: '#E7F6EC', border: '#75C69A' },
+  done,
   /** needs the operator (required item left, waiting for signal) */
-  needs: { fg: '#93370D', bg: '#FEF0C7', border: '#F5B54A' },
+  needs,
   /** failed, refused, overdue */
-  late: { fg: '#B42318', bg: '#FDECEA', border: '#F1A39C' },
+  late,
   /** plain information */
-  info: { fg: '#344054', bg: '#F2F4F7', border: '#D0D5DD' },
+  info,
+  /** action tint (blue = something you can do: "New message", share prompt) */
+  blue,
+  green: done,
+  amber: needs,
+  red: late,
+  grey: info,
 } as const;
 
-export type StatusTone = keyof typeof tones;
+export type StatusTone = 'done' | 'needs' | 'late' | 'info';
+/** colour-name tones (same values as the status tones; `blue` = action tint) */
+export type ColorTone = 'blue' | 'green' | 'amber' | 'red' | 'grey';
 
 /**
  * Colours. New code uses the first block (screen … track); the legacy keys below map onto the same values so
@@ -104,6 +122,12 @@ export const colors = {
   /** @deprecated use `tones.info.fg` */
   infoText: tones.info.fg,
 };
+
+/** Text-tier aliases under the names the first screens used (`ink.primary` = `colors.text` …). */
+export const ink = {
+  primary: colors.text, secondary: colors.text2, tertiary: colors.text3, screen: colors.screen, border: colors.border,
+  action: colors.action,
+} as const;
 
 /** Spacing (dp, 4 dp grid). Screen gutter 16, card padding 16, 12 between cards, 24 between sections. */
 export const space = {
