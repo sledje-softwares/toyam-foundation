@@ -21,4 +21,5 @@ export function shareSummary(files: readonly Pick<InboxFile, 'mime'>[]): string 
 
 export const SHARE_OFFLINE_NOTE = 'You are offline. You can still pick a case. The files are saved on this phone and send when you are back online.';
 
-export const shareChooseHint = (n: number) => `Tap the case to add ${n === 1 ? 'this file' : `these ${n} files`}. You can add a caption before sending.`;
+/** Screen title: "Send 3 files to…". */
+export const shareTitle = (n: number) => `Send ${n} ${n === 1 ? 'file' : 'files'} to…`;

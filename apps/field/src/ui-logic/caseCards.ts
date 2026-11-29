@@ -4,7 +4,7 @@ import type { CaseRow } from '../lib/cases';
 import { formatDmy } from './dates';
 
 /** The open task of a case as the card shows it (tasks are readable by the assignee under RLS). */
-export interface TaskInfo { case_id: string; title: string; due_at: string | null; status: string }
+export interface TaskInfo { task_id?: string; case_id: string; title: string; due_at: string | null; status: string }
 
 /** The most urgent open task per case: earliest due date first, tasks without a due date last. */
 export function taskByCase(tasks: readonly TaskInfo[]): Record<string, TaskInfo> {
