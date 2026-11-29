@@ -121,7 +121,7 @@ import { HeaderTitle } from '../src/ui/AppHeader';
 | `BottomBar` | `children, safeArea = true`. White, hairline top, children in equal columns. |
 | `Icon` | `name, size = 24, color = colors.text, stroke = 2`. Names: `back chevron-right chevron-down chevron-up plus camera check cross more upload clock alert wifi-off document chat send` (`ICON_NAMES`). Decorative (hidden from screen readers). Drawn with Views; replace the drawing in `Icon.tsx` only. |
 | `AppHeader` | set as the Stack `header` in `app/_layout.tsx`: white bar, hairline border, back chevron, title 18 semibold; honours `title`, `headerTitle` (string or function), `headerLeft`, `headerRight`, `headerBackVisible`. `HeaderTitle({ title, subtitle? })` for two lines. |
-| `EmptyState` | `title, body?, icon?: IconName` (64 dp circle), `actionLabel?/onAction?` (secondary button), `secondaryLabel?/onSecondary?` (quiet). |
+| `EmptyState` | `title, body?, icon?: IconName` (64 dp circle), `actionLabel?/onAction?` (secondary button; `actionVariant="primary"` for the screen's one action, still compact), `secondaryLabel?/onSecondary?` (quiet). |
 
 Restyled to the system (same APIs): `Banner` (icon + tone pair, quiet action buttons), `Bar`, `Fresh`, `ClockSheet`,
 `BottomSheet` / `Sheet` (card title, 16 gutter, bordered top), `Snackbar` (radius 12, 52 dp, action not upper-cased),

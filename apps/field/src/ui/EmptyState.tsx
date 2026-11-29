@@ -6,7 +6,7 @@ import { Icon, type IconName } from './Icon';
 import { Button } from './kit';
 import { FadeIn } from './motion';
 
-export function EmptyState({ title, body, icon, actionLabel, onAction, secondaryLabel, onSecondary, style }: {
+export function EmptyState({ title, body, icon, actionLabel, onAction, actionVariant = 'secondary', secondaryLabel, onSecondary, style }: {
   title: string;
   /** one line under the title */
   body?: string;
@@ -14,6 +14,8 @@ export function EmptyState({ title, body, icon, actionLabel, onAction, secondary
   icon?: IconName;
   actionLabel?: string;
   onAction?: () => void;
+  /** 'primary' when the action is the whole point of the screen (e.g. "Allow camera"); still compact, never stretched */
+  actionVariant?: 'primary' | 'secondary';
   secondaryLabel?: string;
   onSecondary?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -29,7 +31,7 @@ export function EmptyState({ title, body, icon, actionLabel, onAction, secondary
         <Text style={[typo.cardTitle, { textAlign: 'center' }]}>{title}</Text>
         {body ? <Text style={[typo.secondary, { textAlign: 'center' }]}>{body}</Text> : null}
       </View>
-      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} variant="secondary" compact style={{ alignSelf: 'center' }} /> : null}
+      {actionLabel && onAction ? <Button label={actionLabel} onPress={onAction} variant={actionVariant} compact style={{ alignSelf: 'center' }} /> : null}
       {secondaryLabel && onSecondary ? <Button label={secondaryLabel} onPress={onSecondary} variant="quiet" style={{ alignSelf: 'center' }} /> : null}
     </FadeIn>
   );
