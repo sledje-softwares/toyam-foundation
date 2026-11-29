@@ -1,7 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Pressable, Text, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, AppState, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
@@ -13,11 +12,12 @@ import {
 } from '../../src/thread/model';
 import { colors, s } from '../../src/theme';
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
+import { checklistProgress } from '../../src/ui-logic/checklistProgress';
 import {
   OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome, type OpenTaskRow,
 } from '../../src/ui-logic/taskDone';
 import {
-  ADD_OFFLINE_TEXT, ADD_OFFLINE_TITLE, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
+  ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, addTargets, canRemoveItem,
   isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
 } from '../../src/ui-logic/checklistEdit';
 import { newUuid } from '../../src/outbox/runtime';
@@ -26,11 +26,15 @@ import { fileInfoView, newlySentComments, NOT_SENT_COMMENT_TEXT } from '../../sr
 import { useComments } from '../../src/comments/useComments';
 import { serverCommentIds } from '../../src/thread/info';
 import { FileInfoSheet, type CommentActions } from '../../src/ui/thread/FileInfo';
-import { ChecklistSheet, type ChecklistEditing, ClockSheet, Fresh, Sheet } from '../../src/ui/components';
+import { ClockSheet, Fresh } from '../../src/ui/components';
+import { ChecklistSheet, type ChecklistEditing } from '../../src/ui/thread/ChecklistSheet';
+import { ThreadList } from '../../src/ui/thread/ThreadList';
+import {
+  BottomSheet, haptic, KeyboardAwareScreen, PressableScale, useConfirm, useRefresh, useSnackbar, useSnackbarOffset,
+} from '../../src/ui/ux';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
 import { StatusStack } from '../../src/ui/StatusStack';
-import { Bubble } from '../../src/ui/thread/Bubble';
 import { Viewer } from '../../src/ui/thread/Viewer';
 
 type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name'>;
@@ -51,6 +55,12 @@ export default function Thread() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [files, setFiles] = useState<ThreadFiles>({ files: [], staff_last_read_at: null });
   const [error, setError] = useState<string | null>(null);
+  // false until the cache or the first fetch answered (skeleton instead of "No messages yet")
+  const [loaded, setLoaded] = useState(false);
+  const snackbar = useSnackbar();
+  const confirm = useConfirm();
+  const [composerH, setComposerH] = useState(0);
+  useSnackbarOffset(composerH);
   const router = useRouter();
   const { outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered } = useOffline();
   const [clockId, setClockId] = useState<string | null>(null);
@@ -100,6 +110,7 @@ export default function Thread() {
       }
       if (c) setRows((cur) => (cur.length > 0 ? cur : c.data));
       if (f) setFiles((cur) => (cur.files.length > 0 ? cur : f.data));
+      if (m && m.data.length > 0) setLoaded(true);
     })();
   }, [id, cache]);
 
@@ -127,6 +138,7 @@ export default function Thread() {
       }
     } finally {
       loading.current = false;
+      setLoaded(true);
     }
   }, [id, cache]);
 
@@ -207,9 +219,8 @@ export default function Thread() {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- remembers the display order
     if (keys.length !== order.length || keys.some((k, i) => k !== order[i])) setOrder(keys);
   }, [ordered, order]);
-  const listData = useMemo(() => [...ordered].reverse(), [ordered]); // inverted list: newest at the bottom
   // the state text ("Sent", "Processed", …) shows on items still on the phone and on the newest own message
-  const lastOwnKey = useMemo(() => listData.find((r) => r.mine && r.kind !== 'system')?.key ?? null, [listData]);
+  const lastOwnKey = useMemo(() => [...ordered].reverse().find((r) => r.mine && r.kind !== 'system')?.key ?? null, [ordered]);
 
   // server copies fetched with all their files: the provider stops keeping those items
   useEffect(() => {
@@ -240,14 +251,23 @@ export default function Thread() {
     },
     onRetry: () => { void comments?.sendNow(id); },
     onRemove: (cid) => {
-      Alert.alert('Remove this comment?', 'It was not sent and will be deleted from this phone.', [
-        { text: 'Keep', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => { void comments?.remove(cid); } },
-      ]);
+      void confirm({
+        title: 'Remove this comment?', body: 'It was not sent and will be deleted from this phone.',
+        confirmLabel: 'Remove', cancelLabel: 'Keep', tone: 'danger',
+      }).then((ok) => { if (ok) void comments?.remove(cid); });
     },
-  }), [comments, id]);
+    // offline the comment waits on the phone: say so once (online its line shows "Sending…")
+    savedNote: () => (online ? null : 'Comment saved · will send when online'),
+  }), [comments, id, confirm, online]);
   const openPending = useCallback((cid: string) => setClockId(cid), []);
   const retry = useCallback(() => { void outbox?.sendNow(id); }, [outbox, id]);
+  const refresh = useRefresh(async () => {
+    if (!snapshot.online) {
+      snackbar.show({ message: 'Offline · showing what is saved on this phone', kind: 'info' });
+      return;
+    }
+    await load();
+  });
 
   // "Mark task done": online only (never queued), confirmed first; afterwards the thread, the composer's task and the
   // cached case list are refreshed so the case shows under Completed when nothing is left open.
@@ -260,10 +280,15 @@ export default function Thread() {
     if (outcome.kind === 'done') {
       if (left) setOpenTasks(left);
       setContextKey((k) => k + 1);
+      // the success haptic comes with the snackbar
+      snackbar.show({ message: `${outcome.title}. ${outcome.text}`, kind: 'success' });
       void load();
       const list = await fetchCaseList();
       if (list) void cache?.putList(list);
+      return;
     }
+    // refusals and lost connections need reading: a dialog, with the error haptic
+    haptic.error();
     Alert.alert(outcome.title, outcome.text);
   }
 
@@ -294,24 +319,25 @@ export default function Thread() {
     setEditBusy(false);
     return outcome.kind === 'ok';
   }
-  async function removeItem(itemId: string) {
+  async function askRemove(itemId: string, text: string): Promise<boolean> {
+    if (editBusy) return false;
+    setEditMessage(null);
+    if (!snapshot.online) { setEditMessage(REMOVE_OFFLINE_TEXT); return false; }
+    const ok = await confirm({
+      title: REMOVE_CONFIRM.title, body: `"${text}"\n\n${REMOVE_CONFIRM.body}`,
+      confirmLabel: REMOVE_CONFIRM.confirm, cancelLabel: REMOVE_CONFIRM.cancel, tone: 'danger',
+    });
+    if (!ok) return false;
     setEditBusy(true);
     const outcome = removeItemOutcome(await removeChecklistItem(itemId));
     if (outcome.kind === 'ok') await afterEdit();
     setEditBusy(false);
-    if (outcome.kind === 'error') Alert.alert(outcome.title, outcome.text);
-  }
-  function askRemove(itemId: string) {
-    if (editBusy) return;
-    if (!snapshot.online) { Alert.alert(ADD_OFFLINE_TITLE, REMOVE_OFFLINE_TEXT); return; }
-    Alert.alert(REMOVE_CONFIRM.title, REMOVE_CONFIRM.body, [
-      { text: REMOVE_CONFIRM.cancel, style: 'cancel' },
-      { text: REMOVE_CONFIRM.confirm, style: 'destructive', onPress: () => { void removeItem(itemId); } },
-    ]);
+    if (outcome.kind === 'error') { haptic.error(); setEditMessage(`${outcome.title}. ${outcome.text}`); return false; }
+    return true;
   }
   const rowById = new Map(rows.map((r) => [r.checklist_item_id, r]));
   const editing: ChecklistEditing = {
-    canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove,
+    canAdd: addTarget !== null, busy: editBusy, message: editMessage, onAdd: addItem, onRemove: askRemove, clearMessage: () => setEditMessage(null),
     rowInfo: (rid) => {
       const r = rowById.get(rid);
       return { addedByYou: r ? isAddedByYou(r, me) : false, removable: r ? canRemoveItem(r, me, openTaskIds) : false };
@@ -329,77 +355,83 @@ export default function Thread() {
     if (!t) return;
     const waitingFiles = waiting.reduce((n, w) => n + w.files.length, 0);
     const c = taskDoneConfirm(t, { waitingFiles, checklist: rows });
-    Alert.alert(c.title, c.body, [
-      { text: c.cancel, style: 'cancel' },
-      { text: c.confirm, onPress: () => { void finishTask(taskId); } },
-    ]);
+    // required items missing or files still on the phone: amber confirm (warning haptic); never a block
+    const careful = checklistProgress(check.rows).requiredMissing > 0 || waitingFiles > 0;
+    void confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: careful ? 'warning' : 'default' })
+      .then((ok) => { if (ok) void finishTask(taskId); });
   }
 
+  const menuRow = { minHeight: 56, justifyContent: 'center' as const, paddingHorizontal: 4 };
   return (
-    <SafeAreaView style={s.screen} edges={['bottom']}>
+    <KeyboardAwareScreen
+      scroll={false}
+      footer={id ? (
+        <View onLayout={(e) => setComposerH(Math.round(e.nativeEvent.layout.height))}>
+          <Composer caseId={id} refreshKey={contextKey} />
+        </View>
+      ) : null}
+    >
       <StatusStack />
       <Stack.Screen options={{
         title: header?.case_ref ?? 'Case',
         headerRight: () => (
-          <Pressable onPress={() => setMenuOpen(true)} accessibilityRole="button" accessibilityLabel="Menu" style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
+          <PressableScale
+            onPress={() => setMenuOpen(true)} haptic="light" accessibilityRole="button" accessibilityLabel="Case menu"
+            accessibilityHint="Checklist, mark task done, outbox"
+            style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}
+          >
             <Text style={{ fontSize: 28, color: colors.text }}>⋮</Text>
-          </Pressable>
+          </PressableScale>
         ),
       }} />
-      <View style={{ padding: 16 }}>
-        <Text style={s.title}>{header?.title ?? header?.case_ref ?? ''}</Text>
+      <View style={{ paddingHorizontal: 16, paddingVertical: 12 }}>
+        <Text style={s.title} accessibilityRole="header">{header?.title ?? header?.case_ref ?? ''}</Text>
         {header ? <Text style={s.muted}>{header.insurer_name}</Text> : null}
         <Fresh {...freshnessView(syncedAt[id ?? ''], now)} />
       </View>
-      {error ? <Text style={[s.error, { marginHorizontal: 16 }]}>{error}</Text> : null}
-      {listData.length === 0 ? (
-        <View style={{ flex: 1 }}><Text style={[s.muted, { textAlign: 'center', marginTop: 40 }]}>No messages yet.</Text></View>
-      ) : (
-        <FlatList
-          data={listData}
-          inverted
-          keyExtractor={(r) => r.key}
-          // long threads: only rows near the screen are mounted; thumbnails decode at tile size
-          initialNumToRender={10} maxToRenderPerBatch={6} windowSize={7} removeClippedSubviews
-          contentContainerStyle={{ paddingVertical: 8 }}
-          renderItem={({ item }) => (
-            <Bubble row={item} width={gridWidth} online={online} now={now} onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
-              showLabel={!item.fromServer || item.key === lastOwnKey} />
-          )}
-        />
-      )}
+      {error ? <Text style={[s.error, { marginHorizontal: 16, marginTop: 0 }]} accessibilityLiveRegion="polite">{error}</Text> : null}
+      <ThreadList
+        caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
+        loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
+        onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+      />
       <ClockSheet
         view={clockItem ? clockSheetView(clockItem, now, clockReason) : null}
         onSend={() => { void outbox?.sendNow(id); setClockId(null); }}
         onOutbox={() => { setClockId(null); router.push('/outbox'); }}
         onClose={() => setClockId(null)}
       />
-      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
-        <Pressable
+      <BottomSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={header?.case_ref ?? 'Case'}>
+        <PressableScale
           onPress={() => { setMenuOpen(false); setCheckOpen(true); void loadChecklist(); }}
-          accessibilityRole="button" style={{ minHeight: 56, justifyContent: 'center' }}
+          scaleTo={1} accessibilityRole="button" style={menuRow}
         >
           <Text style={[s.text, { fontWeight: '600' }]}>{checklistMenuLabel(rows)}</Text>
-        </Pressable>
+        </PressableScale>
         {doneItems.map((d) => (
-          <Pressable
-            key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing}
-            accessibilityRole="button" accessibilityState={{ disabled: completing }}
-            style={{ minHeight: 56, justifyContent: 'center', borderTopWidth: 1, borderTopColor: colors.border }}
+          <PressableScale
+            key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing} scaleTo={1}
+            accessibilityRole="button" accessibilityState={{ disabled: completing, busy: completing }}
+            accessibilityHint={online ? 'Asks first' : 'Needs a connection'}
+            style={[menuRow, { borderTopWidth: 1, borderTopColor: colors.border }]}
           >
             <Text style={[s.text, { fontWeight: '600', color: completing ? colors.muted : colors.text }]}>
               {completing ? 'Marking done…' : d.label}
             </Text>
-          </Pressable>
+            {!online && !completing ? <Text style={[s.muted, { fontSize: 14 }]}>Needs a connection</Text> : null}
+          </PressableScale>
         ))}
-        <Pressable
-          onPress={() => { setMenuOpen(false); router.push('/outbox'); }}
-          accessibilityRole="button" style={{ minHeight: 56, justifyContent: 'center', borderTopWidth: 1, borderTopColor: colors.border }}
+        <PressableScale
+          onPress={() => { setMenuOpen(false); router.push('/outbox'); }} scaleTo={1}
+          accessibilityRole="button" style={[menuRow, { borderTopWidth: 1, borderTopColor: colors.border }]}
         >
           <Text style={[s.text, { fontWeight: '600' }]}>{threadOutboxLabel(snapshot.items)}</Text>
-        </Pressable>
-      </Sheet>
-      <ChecklistSheet view={checkOpen ? check : null} loading={false} onClose={() => { setCheckOpen(false); setEditMessage(null); }} editing={editing} />
+        </PressableScale>
+      </BottomSheet>
+      <ChecklistSheet
+        view={checkOpen ? check : null} online={online} editing={editing}
+        onClose={() => { setCheckOpen(false); setEditMessage(null); }}
+      />
       {viewer ? (
         <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={infoFor} actions={commentActions} />
       ) : null}
@@ -407,7 +439,6 @@ export default function Thread() {
         <FileInfoSheet key={fileSheet.file.key} file={sheetFile} view={sheetFile ? infoFor(sheetFile) : null} actions={commentActions}
           onClose={() => setFileSheet(null)} maxHeight={Math.round(height * 0.45)} />
       ) : null}
-      {id ? <Composer caseId={id} refreshKey={contextKey} /> : null}
-    </SafeAreaView>
+    </KeyboardAwareScreen>
   );
 }

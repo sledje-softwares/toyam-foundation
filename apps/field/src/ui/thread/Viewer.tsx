@@ -2,15 +2,16 @@
 // Gestures use React Native's PanResponder (no native gesture library, so no rebuild); maths in thread/zoom.ts.
 // Below the photo (D54): its categories, the reading's description and its comments with "Add comment"
 // (FileInfoPanel); "Hide" gives the photo the whole screen. The keyboard lifts the panel (KeyboardAvoidingView).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, FlatList, Image, KeyboardAvoidingView, Modal, Pressable, StatusBar, Text, useWindowDimensions, View,
+  ActivityIndicator, Animated, Easing, FlatList, Image, KeyboardAvoidingView, Modal, Pressable, StatusBar, Text, useWindowDimensions, View,
   type GestureResponderEvent, type ListRenderItemInfo,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { chipLabel, type ThreadFile } from '../../thread/model';
 import type { FileInfoView } from '../../ui-logic/fileInfo';
 import { FileInfoPanel, type CommentActions } from './FileInfo';
+import { haptic, motion, PressableScale, useReducedMotion } from '../ux';
 import { useImageUri } from './useImageUri';
 import { ZoomController } from './zoomController';
 
@@ -61,8 +62,26 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
   // the photo gets what the header and the panel leave (measured: it shrinks while the keyboard is up)
   const [pageH, setPageH] = useState(0);
   const visible = images.length > 0;
-  const current = images[Math.min(index, images.length - 1)] ?? null;
+  const at = Math.min(index, images.length - 1);
+  const current = images[at] ?? null;
   const view = current ? info(current) : null;
+  const pager = useRef<FlatList<ThreadFile>>(null);
+  // opening: the photo grows in from the thumbnail size (fade comes from the Modal); none with reduce motion
+  const still = useReducedMotion();
+  const [intro] = useState(() => new Animated.Value(still ? 1 : 0));
+  useEffect(() => {
+    Animated.timing(intro, { toValue: 1, duration: still ? 0 : motion.duration.slow, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [intro, still]);
+  const introScale = intro.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] });
+
+  /** Previous / next without swiping (one hand, gloves, a zoomed photo). */
+  function go(to: number) {
+    if (to < 0 || to >= images.length) return;
+    haptic.selection();
+    setZoomed(false);
+    setIndex(to);
+    pager.current?.scrollToIndex({ index: to, animated: !still });
+  }
 
   return (
     <Modal visible={visible} onRequestClose={onClose} animationType="fade" statusBarTranslucent>
@@ -71,15 +90,16 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: '#000' }}>
         <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8 }}>
-            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close" style={{ minWidth: 56, minHeight: 56, alignItems: 'center', justifyContent: 'center' }}>
+            <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close photo" style={{ minWidth: 56, minHeight: 56, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ color: '#fff', fontSize: 28 }}>×</Text>
             </Pressable>
             <Text style={{ color: '#fff', fontSize: 16, flex: 1 }} numberOfLines={1}>{current ? chipLabel(current) : ''}</Text>
-            {images.length > 1 ? <Text style={{ color: '#fff', fontSize: 16, paddingHorizontal: 12 }}>{Math.min(index, images.length - 1) + 1} of {images.length}</Text> : null}
+            {images.length > 1 ? <Text accessibilityLiveRegion="polite" style={{ color: '#fff', fontSize: 16, paddingHorizontal: 12 }}>{at + 1} of {images.length}</Text> : null}
           </View>
-          <View style={{ flex: 1 }} onLayout={(e) => setPageH(Math.round(e.nativeEvent.layout.height))}>
+          <Animated.View style={{ flex: 1, opacity: intro, transform: [{ scale: introScale }] }} onLayout={(e) => setPageH(Math.round(e.nativeEvent.layout.height))}>
             {visible && pageH > 0 ? (
               <FlatList
+                ref={pager}
                 data={images}
                 horizontal pagingEnabled showsHorizontalScrollIndicator={false}
                 scrollEnabled={!zoomed}
@@ -95,7 +115,13 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
                 )}
               />
             ) : null}
-          </View>
+            {images.length > 1 ? (
+              <>
+                <NavButton side="left" label="Previous photo" disabled={at <= 0} onPress={() => go(at - 1)} />
+                <NavButton side="right" label="Next photo" disabled={at >= images.length - 1} onPress={() => go(at + 1)} />
+              </>
+            ) : null}
+          </Animated.View>
           {current && view ? (
             showInfo ? (
               <FileInfoPanel
@@ -117,5 +143,20 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
         </SafeAreaView>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+function NavButton({ side, label, disabled, onPress }: { side: 'left' | 'right'; label: string; disabled: boolean; onPress: () => void }) {
+  if (disabled) return null;
+  return (
+    <PressableScale
+      onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8}
+      style={{
+        position: 'absolute', top: '50%', marginTop: -28, [side]: 8, width: 56, height: 56, borderRadius: 28,
+        alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.5)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)',
+      }}
+    >
+      <Text style={{ color: '#fff', fontSize: 30, lineHeight: 34 }}>{side === 'left' ? '‹' : '›'}</Text>
+    </PressableScale>
   );
 }

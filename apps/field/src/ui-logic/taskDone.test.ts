@@ -43,6 +43,14 @@ describe('confirmation', () => {
     expect(taskDoneConfirm({ title: 'T' }, { waitingFiles: 0, checklist: [row('captured'), row('pending'), row('pending')] }).body)
       .toContain('Checklist: 1 of 3 items ticked.');
   });
+  it('names required items that are not ticked yet', () => {
+    const req = (d: string, status = 'pending', n = 0): ChecklistRow => ({ ...row(status, n), description: d, is_mandatory: true });
+    const body = taskDoneConfirm({ title: 'T' }, { waitingFiles: 0, checklist: [req('RC copy'), req('Spot photos', 'captured'), row('pending')] }).body;
+    expect(body).toContain('Required item not ticked yet: "RC copy".');
+    const many = taskDoneConfirm({ title: 'T' }, { waitingFiles: 0, checklist: ['a', 'b', 'c', 'd', 'e'].map((d) => req(d)) }).body;
+    expect(many).toContain('Required items not ticked yet: "a", "b", "c" and 2 more.');
+    expect(taskDoneConfirm({ title: 'T' }, { waitingFiles: 0, checklist: [row('pending')] }).body).not.toContain('Required');
+  });
   it('files still on the phone will still be sent (late-upload window)', () => {
     expect(taskDoneConfirm({ title: 'T' }, { waitingFiles: 1 }).body).toContain('1 file is still saved on this phone. It will still be sent (within 72 h)');
     expect(taskDoneConfirm({ title: 'T' }, { waitingFiles: 4, graceHours: 48 }).body).toContain('4 files are still saved on this phone. They will still be sent (within 48 h)');

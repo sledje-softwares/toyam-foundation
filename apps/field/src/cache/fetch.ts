@@ -38,7 +38,7 @@ export async function fetchHeader(caseId: string, base: { case_ref: string; titl
 
 export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | null> {
   const [list, cats] = await Promise.all([
-    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, status, evidence_count, position, origin, added_by, task_id').eq('case_id', caseId).order('position'),
+    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, is_mandatory, status, evidence_count, position, origin, added_by, task_id').eq('case_id', caseId).order('position'),
     supabase.from('evidence_categories').select('id, code'),
   ]);
   if (list.error) return null;
@@ -46,7 +46,7 @@ export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | n
   return (list.data ?? []).map((r) => ({
     checklist_item_id: String(r.checklist_item_id), description: r.description ?? '', status: String(r.status),
     evidence_count: Number(r.evidence_count ?? 0), category_code: r.category_id ? code.get(r.category_id) ?? null : null,
-    origin: r.origin ?? null, added_by: r.added_by ?? null, task_id: r.task_id ?? null,
+    origin: r.origin ?? null, added_by: r.added_by ?? null, task_id: r.task_id ?? null, is_mandatory: r.is_mandatory === true,
   }));
 }
 
