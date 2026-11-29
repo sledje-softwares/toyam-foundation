@@ -33,21 +33,55 @@ report_email:
 checklists:
   - {name: Motor OD — garage and spot visit, default: true}
 
+judgement:                        # D68: the office's decision, recorded before the AI draft
+  outcomes:
+    - key: recommended
+      label: Claim recommended
+      sets: {investigation_status: Claim is recommended for settlement., repudiate_ground: null}
+    - key: repudiate
+      label: Repudiation recommended
+      sets: {investigation_status: Claim is recommended for repudiation.}
+    - key: discretion
+      label: Left to insurer discretion
+      sets: {investigation_status: The decision on the claim is left to the discretion of the insurer., repudiate_ground: null}
+
+draft_prompt: |
+  ICICI Lombard motor own-damage (OD) investigation report. The insurer asked for the claim to be verified; the report
+  must establish whether the loss occurred as stated, on the stated date, place and circumstances, and whether the
+  documents, vehicle and persons are genuine and consistent with each other and with the policy.
+  Establish, section by section: the insured and policy details match the claim; late intimation (over 10 days) and its
+  reason; the driver, licence validity and relation to the insured; the insured's version, taken at the place of loss,
+  and any discreet enquiry or neighbour enquiry; FIR / panchanama and nearest police station and hospital checks; GPS
+  timeline and CCTV, FASTag or e-challan traces; garage visit, whether the damage correlates with the accident
+  description, job card, odometer and gate-pass timing; towing details; break-in or rollover history.
+  Case Summary: one or two short paragraphs, the facts in order of events; **bold** may mark key discrepancies.
+  Observations: one point per line, each a distinct finding, ending with the discrepancies observed, if any.
+  Final Conclusion: a short paragraph that states the outcome the office recorded and the reasons behind it; bold
+  markup is allowed. Investigation Status and Repudiate Ground are fixed by the recorded outcome; do not rephrase them.
+  Tone: formal English, factual, third person, past tense for what was done and found. Write dates as dd/mm/yyyy.
+  Judgement: the office has recorded an outcome and notes. They are the human decision. The conclusion text must
+  follow them and never contradict or soften them; where the notes give reasons, restate them in plain words.
+  Evidence: state only what the supplied evidence, field values and statements support, and cite it through the refs
+  given. Do not invent facts, names, amounts, dates or places. When something needed is not available, write
+  "Not available" (or leave the field empty) rather than guess.
+  Personal data: never copy Aadhaar, driving licence, PAN or other ID numbers into prose; refer to the document by name.
+  Do not draft fields excluded from the draft; use them only as read-only context.
+
 sections:
   - key: case_reference
     title: Investigator and claim reference
     fields:
       - {key: firm_case_ref, label: Case ref. no (investigator), help: 'Firm format, e.g. TIVPL_ILGIC_10/2026'}
-      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Ref. No.]}, check: {kind: claim_no, group: claim_no}}
-      - {key: insurer_internal_claim_no, label: Insurer claim number, source: intake, extract: {labels: [Claim No.]}}
+      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Ref. No.]}, check: {kind: claim_no, group: claim_no}, draft: false}
+      - {key: insurer_internal_claim_no, label: Insurer claim number, source: intake, extract: {labels: [Claim No.]}, draft: false}
       - {key: interaction_no, label: Interaction no.}
-      - {key: policy_no, label: Policy no., source: intake, required: true, extract: {labels: [Policy No.]}, check: {kind: policy_no, group: policy_no}}
+      - {key: policy_no, label: Policy no., source: intake, required: true, extract: {labels: [Policy No.]}, check: {kind: policy_no, group: policy_no}, draft: false}
       - {key: date_of_loss, label: Date of loss, type: date, source: intake, extract: {labels: [Date of Loss]}, check: {kind: date, group: loss_date}}
       - {key: time_of_accident, label: Time of accident, source: intake, extract: {labels: [Time of Loss]}}
       - {key: national_holiday, label: Accident on a national holiday (name), help: 'No / holiday name'}
       - {key: intimation_date, label: Date of claim intimated to call centre, type: date, source: intake, extract: {labels: [Intimation Date]}, check: {kind: date, group: intimation_date}}
-      - {key: late_intimation_reason, label: Reason for late intimation (>10 days), type: long_text, assist: draft}
-      - {key: investigation_points, label: Red flags / points to address, type: long_text, source: intake}
+      - {key: late_intimation_reason, label: Reason for late intimation (>10 days), type: long_text}
+      - {key: investigation_points, label: Red flags / points to address, type: long_text, source: intake, draft: false}
 
   - key: insured
     title: Insured details
@@ -64,7 +98,7 @@ sections:
     title: Vehicle and policy details
     categories: [rc_document, vehicle_invoice, policy_document, loan_document]
     fields:
-      - {key: vehicle_no, label: Vehicle registration no., source: intake, extract: {labels: [Vehicle Reg. No]}, check: {kind: reg_no, group: vehicle_reg}}
+      - {key: vehicle_no, label: Vehicle registration no., source: intake, extract: {labels: [Vehicle Reg. No]}, check: {kind: reg_no, group: vehicle_reg}, draft: false}
       - {key: purchase_invoice, label: New vehicle invoice details}
       - {key: make_model, label: Make and model, source: intake, extract: {labels: [Make of Vehicle, Model of Vehicle]}}
       - {key: registration_date, label: Registration date, type: date, check: {kind: date, group: registration_date}}
@@ -89,31 +123,31 @@ sections:
       - {key: dl_rto, label: Licensing RTO}
       - {key: dl_observation, label: Observation}
       - {key: driver_injured, label: Driver injured or not}
-      - {key: neighbour_enquiry, label: Enquiry from neighbours for accident confirmation, type: long_text, assist: draft}
+      - {key: neighbour_enquiry, label: Enquiry from neighbours for accident confirmation, type: long_text}
       - {key: driver_relationship, label: Driver relationship}
       - {key: injuries_deaths, label: Injuries / deaths in the accident}
-      - {key: nearby_police_hospital, label: Nearest police station and hospitals checked, type: long_text, assist: draft}
-      - {key: discreet_enquiry, label: Discreet enquiry with driver at place of loss, type: long_text, assist: draft}
+      - {key: nearby_police_hospital, label: Nearest police station and hospitals checked, type: long_text}
+      - {key: discreet_enquiry, label: Discreet enquiry with driver at place of loss, type: long_text}
       - {key: bluetooth_photos, label: Photos exchanged via Bluetooth / snapshot of insured mobile}
 
   - key: statement
     title: Written statement
     categories: [written_statement, avr_recording]
     fields:
-      - {key: written_statement, label: Written statement of insured, type: long_text, required: true, help: 'Blank line between paragraphs', assist: draft}
+      - {key: written_statement, label: Written statement of insured, type: long_text, required: true, help: 'Blank line between paragraphs'}
 
   - key: timeline
     title: GPS timeline
     categories: [location_timeline]
     fields:
-      - {key: gps_timeline, label: GPS timeline of insured / driver, type: long_text, assist: draft}
+      - {key: gps_timeline, label: GPS timeline of insured / driver, type: long_text}
 
   - key: police
     title: Police intimation details
     categories: [fir_police_document]
     fields:
       - {key: fir_no, label: FIR no.}
-      - {key: fir_details, label: FIR details, type: long_text, assist: draft}
+      - {key: fir_details, label: FIR details, type: long_text}
       - {key: panchanama, label: Panchanama details}
       - {key: injury_details, label: Injury details (insured / driver / TP)}
       - {key: eye_witness, label: Eye witness}
@@ -128,7 +162,7 @@ sections:
       - {key: traces_inspection, label: Traces of blood / hair / other on vehicle}
       - {key: odometer_service, label: Odometer reading and service history}
       - {key: gate_pass, label: Date and time of gate pass entry}
-      - {key: towing, label: Towing vendor details, type: long_text, assist: draft}
+      - {key: towing, label: Towing vendor details, type: long_text}
       - {key: job_card, label: Job card date and details}
       - {key: garage_delay_status, label: Vehicle status if garage entry > 24 hrs after loss}
 
@@ -140,18 +174,18 @@ sections:
       - {key: fastag, label: FASTag details}
       - {key: travel_from_to, label: Travelling from where to where}
       - {key: purpose_of_travel, label: Purpose of travel}
-      - {key: accident_version, label: Accident version — exact loss location, type: long_text, assist: draft}
-      - {key: rehabilitation, label: How insured / driver left the loss location (towing), type: long_text, assist: draft}
+      - {key: accident_version, label: Accident version — exact loss location, type: long_text}
+      - {key: rehabilitation, label: How insured / driver left the loss location (towing), type: long_text}
       - {key: first_contact, label: After accident first contact details}
       - {key: police_clarification, label: Police intimation clarification}
-      - {key: discrepancy_observed, label: Discrepancy observed, type: long_text, help: 'Printed in bold; blank line between paragraphs', assist: draft}
+      - {key: discrepancy_observed, label: Discrepancy observed, type: long_text, help: 'Printed in bold; blank line between paragraphs'}
 
   - key: summary
     title: Case summary and observations
     categories: [echallan_check, location_timeline, cctv_footage]
     fields:
-      - {key: case_summary, label: Case summary and observation, type: long_text, required: true, assist: draft}
-      - {key: observations, label: Observations (bullets), type: long_text, required: true, help: 'One observation per line (or numbered); printed as bullets', assist: draft}
+      - {key: case_summary, label: Case summary and observation, type: long_text, required: true}
+      - {key: observations, label: Observations (bullets), type: long_text, required: true, help: 'One observation per line (or numbered); printed as bullets'}
 
   - key: conclusion
     title: Final conclusion

@@ -6,9 +6,11 @@ import type { IntakeConfig, IntakeTemplate } from '../../../supabase/functions/_
 import { imageSize, sniffImage, toBase64 } from '../../../supabase/functions/_shared/report/image.ts';
 import { templateInfo, validateLayout } from '../../../supabase/functions/_shared/report/validate.ts';
 
-export type AssistMode = 'draft' | 'format' | 'none';
+export type AssistMode = 'format' | 'none';
 export type TextShape = 'paragraphs' | 'ordered_list' | 'bullet_list' | 'lines' | 'sections' | 'merged_cell';
 export interface FieldCheck { kind: string; group?: string }
+
+export interface JudgementOutcome { key: string; label: string; sets?: Record<string, unknown> }
 
 export interface TemplateFieldYaml {
   key: string; label: string; type?: string; source?: string; required?: boolean; extract?: Record<string, unknown>;
@@ -16,6 +18,8 @@ export interface TemplateFieldYaml {
   assist?: AssistMode;
   /** D63: cross-verification kind and comparison group. */
   check?: FieldCheck;
+  /** D68: false leaves the field out of the AI draft. */
+  draft?: boolean;
   /** Derived by the loader from the report layout (long_text only). */
   text_shape?: TextShape;
   text_markup?: boolean;
@@ -28,6 +32,10 @@ export interface TemplateYaml {
   variant?: string;
   name: string;
   intake_rules?: Record<string, unknown>;
+  /** D68: outcomes the office chooses before the AI draft. */
+  judgement?: { outcomes?: JudgementOutcome[] };
+  /** D68: case-type instructions for the whole-report draft. */
+  draft_prompt?: string;
   sections: Array<{
     key: string;
     title: string;
@@ -64,6 +72,7 @@ export function validateTemplate(t: TemplateYaml, categoryCodes: Set<string>): s
       errors.push(...validateFieldAttributes(f, s.key));
     }
   }
+  errors.push(...validateJudgement(t));
   const p = (t.intake_rules as { subject_pattern?: string } | undefined)?.subject_pattern;
   if (p) try { new RegExp(p, 'i'); } catch { errors.push('bad subject_pattern'); }
   if (!keys.has('insurer_claim_no')) errors.push('template needs an insurer_claim_no field');
@@ -315,28 +324,88 @@ export function resolveTemplate(
 // in the YAML; the loader validates them, fills the `assist` default and derives `text_shape` / `text_markup` of every
 // long_text field from the report layout. All four travel in the field's JSON (a change is a new template version).
 
-export const ASSIST_MODES: readonly AssistMode[] = ['draft', 'format', 'none'];
-/** Fields that state an investigative conclusion: never `assist: draft` (rule 5, D61). */
-export const NO_DRAFT_KEYS: readonly string[] = ['final_conclusion', 'conclusion', 'investigation_status', 'repudiate_ground'];
-/** A section with this key never has draftable fields. */
-export const NO_DRAFT_SECTION = 'conclusion';
+export const ASSIST_MODES: readonly AssistMode[] = ['format', 'none'];
 export const CHECK_KINDS: readonly string[] = [
   'date', 'datetime', 'amount', 'reg_no', 'chassis_no', 'engine_no', 'policy_no', 'claim_no', 'name',
 ];
 const DATE_KINDS = ['date', 'datetime'];
 const DATE_COMPATIBLE_TYPES = ['date', 'datetime', 'text'];
 
-/** Static checks of one field's `assist` / `check`; pure. */
-export function validateFieldAttributes(f: TemplateFieldYaml, sectionKey: string): string[] {
+const OUTCOME_KEY = /^[a-z][a-z0-9_]{1,40}$/;
+
+/** Value `v` is valid for `f` (or null = empty); pure. Returns an error text or ''. */
+function setsValueError(f: TemplateFieldYaml, v: unknown): string {
+  if (v === null) return '';
+  const type = f.type ?? 'text';
+  const opts = Array.isArray(f.options) ? (f.options as unknown[]) : [];
+  switch (type) {
+    case 'choice': return typeof v === 'string' && opts.includes(v) ? '' : `must be one of ${opts.join(', ')}`;
+    case 'multi_choice': return Array.isArray(v) && v.every((x) => opts.includes(x)) ? '' : 'must be a list of options';
+    case 'boolean': return v === 'Yes' || v === 'No' ? '' : 'must be Yes or No';
+    case 'text': return typeof v === 'string' && v.length <= 4000 ? '' : 'must be text up to 4000 characters';
+    case 'long_text': return typeof v === 'string' && v.length <= 20000 ? '' : 'must be text up to 20000 characters';
+    case 'date': return typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? '' : 'must be a date yyyy-mm-dd';
+    default: return `fields of type ${type} cannot be set by an outcome`;
+  }
+}
+
+/** D68: `judgement` and `draft_prompt` of a template; pure. */
+export function validateJudgement(t: TemplateYaml): string[] {
+  const errors: string[] = [];
+  const j = t.judgement as unknown;
+  const hasPrompt = t.draft_prompt !== undefined;
+  if (j === undefined) {
+    if (hasPrompt) errors.push('draft_prompt is refused without judgement');
+    return errors;
+  }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return ['judgement must be {outcomes: [...]}'];
+  const extra = Object.keys(j).filter((k) => k !== 'outcomes');
+  if (extra.length) errors.push(`judgement: unknown key ${extra.join(', ')}`);
+  if (!hasPrompt) errors.push('judgement needs a draft_prompt');
+  else if (typeof t.draft_prompt !== 'string' || t.draft_prompt.trim().length < 1 || t.draft_prompt.length > 8000) {
+    errors.push('draft_prompt must be 1 to 8000 characters');
+  }
+  const outcomes = (j as { outcomes?: unknown }).outcomes;
+  if (!Array.isArray(outcomes) || outcomes.length < 2 || outcomes.length > 6) {
+    errors.push('judgement.outcomes must be 2 to 6 items');
+    return errors;
+  }
+  const fields = new Map<string, TemplateFieldYaml>();
+  for (const s of t.sections ?? []) for (const f of s.fields ?? []) fields.set(f.key, f);
+  const seen = new Set<string>();
+  for (const [i, o] of outcomes.entries()) {
+    const at = `judgement.outcomes[${i}]`;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) { errors.push(`${at}: must be {key, label, sets?}`); continue; }
+    const oo = o as Record<string, unknown>;
+    const bad = Object.keys(oo).filter((k) => !['key', 'label', 'sets'].includes(k));
+    if (bad.length) errors.push(`${at}: unknown key ${bad.join(', ')}`);
+    if (typeof oo.key !== 'string' || !OUTCOME_KEY.test(oo.key)) errors.push(`${at}: key must match ${OUTCOME_KEY}`);
+    else if (seen.has(oo.key)) errors.push(`${at}: duplicate key ${oo.key}`);
+    else seen.add(oo.key);
+    if (typeof oo.label !== 'string' || oo.label.length < 1 || oo.label.length > 80) errors.push(`${at}: label must be 1 to 80 characters`);
+    if (oo.sets === undefined) continue;
+    if (!oo.sets || typeof oo.sets !== 'object' || Array.isArray(oo.sets)) { errors.push(`${at}: sets must be a map of field key → value`); continue; }
+    for (const [k, v] of Object.entries(oo.sets)) {
+      const f = fields.get(k);
+      if (!f) { errors.push(`${at}: sets names unknown field ${k}`); continue; }
+      if (f.draft === false) errors.push(`${at}: sets field ${k} may not be draft: false`);
+      const e = setsValueError(f, v);
+      if (e) errors.push(`${at}: sets ${k} ${e}`);
+    }
+  }
+  return errors;
+}
+
+/** Static checks of one field's `assist` / `draft` / `check`; pure. */
+export function validateFieldAttributes(f: TemplateFieldYaml, _sectionKey?: string): string[] {
   const errors: string[] = [];
   const type = f.type ?? 'text';
   if (f.assist !== undefined) {
-    if (!ASSIST_MODES.includes(f.assist)) errors.push(`${f.key}: assist must be one of ${ASSIST_MODES.join(', ')}`);
+    if ((f.assist as string) === 'draft') errors.push(`${f.key}: assist draft was removed (D68): the whole report is drafted; use draft: false to exclude a field`);
+    else if (!ASSIST_MODES.includes(f.assist)) errors.push(`${f.key}: assist must be one of ${ASSIST_MODES.join(', ')}`);
     else if (f.assist !== 'none' && type !== 'long_text') errors.push(`${f.key}: assist ${f.assist} is only for long_text fields`);
-    if (f.assist === 'draft' && (NO_DRAFT_KEYS.includes(f.key) || sectionKey === NO_DRAFT_SECTION)) {
-      errors.push(`${f.key}: assist draft is not allowed on a conclusion field (rule 5)`);
-    }
   }
+  if (f.draft !== undefined && f.draft !== false) errors.push(`${f.key}: draft may only be false`);
   if (f.check !== undefined) {
     const c = f.check as Partial<FieldCheck> | null;
     if (!c || typeof c !== 'object' || Array.isArray(c)) errors.push(`${f.key}: check must be {kind, group?}`);

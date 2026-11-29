@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  CHECK_KINDS, NO_DRAFT_KEYS, TEMPLATES_DIR, type TemplateYaml, layoutTextShapes, readYaml, resolveFieldAttributes,
+  CHECK_KINDS, TEMPLATES_DIR, type TemplateYaml, layoutTextShapes, readYaml, resolveFieldAttributes,
   resolveTemplate, templateFiles, validateTemplate,
 } from '../src/template-config.ts';
 
@@ -17,16 +17,12 @@ function tpl(fields: Array<Record<string, unknown>>, sectionKey = 's'): Template
 const errs = (t: TemplateYaml) => validateTemplate(t, codes);
 
 describe('assist attribute', () => {
-  it('accepts draft on factual long_text and refuses it on conclusion fields', () => {
-    assert.deepEqual(errs(tpl([{ key: 'brief_remarks', label: 'B', type: 'long_text', assist: 'draft' }])), []);
-    for (const key of NO_DRAFT_KEYS) {
-      assert.match(errs(tpl([{ key, label: 'C', type: 'long_text', assist: 'draft' }])).join(), /conclusion field/);
-    }
-    assert.match(errs(tpl([{ key: 'anything', label: 'C', type: 'long_text', assist: 'draft' }], 'conclusion')).join(), /conclusion field/);
+  it('refuses assist draft with the D68 message', () => {
+    assert.match(errs(tpl([{ key: 'brief_remarks', label: 'B', type: 'long_text', assist: 'draft' }])).join(), /assist draft was removed \(D68\): the whole report is drafted; use draft: false to exclude a field/);
     assert.deepEqual(errs(tpl([{ key: 'conclusion', label: 'C', type: 'long_text', assist: 'format' }])), []);
   });
   it('refuses draft / format on other types and unknown values', () => {
-    assert.match(errs(tpl([{ key: 'a', label: 'A', assist: 'draft' }])).join(), /only for long_text/);
+    assert.match(errs(tpl([{ key: 'a', label: 'A', assist: 'format' }])).join(), /only for long_text/);
     assert.deepEqual(errs(tpl([{ key: 'a', label: 'A', assist: 'none' }])), []);
     assert.match(errs(tpl([{ key: 'a', label: 'A', type: 'long_text', assist: 'auto' }])).join(), /assist must be/);
   });
@@ -85,14 +81,13 @@ describe('shipped templates', () => {
   it('load without errors', () => {
     for (const r of resolved) assert.deepEqual(r.errors, [], r.file);
   });
-  it('annotate all 73 long_text fields; draft never on conclusion fields', () => {
+  it('annotate all 73 long_text fields with assist format', () => {
     let longText = 0;
     for (const r of resolved) {
       for (const f of r.config.sections.flatMap((s) => s.fields ?? []).filter((x) => x.type === 'long_text')) {
         longText += 1;
-        assert.ok(f.assist === 'draft' || f.assist === 'format', `${f.key} assist`);
+        assert.equal(f.assist, 'format', `${f.key} assist`);
         assert.ok(f.text_shape, `${f.key} text_shape`);
-        if (NO_DRAFT_KEYS.includes(f.key)) assert.equal(f.assist, 'format');
       }
     }
     assert.equal(longText, 73);
@@ -111,5 +106,47 @@ describe('shipped templates', () => {
     assert.equal(icl.case_summary.text_markup, true);
     assert.equal(icl.final_conclusion.text_markup, true);
     assert.equal(icl.date_of_loss.check?.kind, 'date');
+  });
+});
+
+describe('judgement, draft_prompt and draft: false (D68)', () => {
+  const withJ = (j: unknown, prompt: unknown = 'Instructions.', fields: Array<Record<string, unknown>> = []) => ({
+    ...tpl([{ key: 'status', label: 'S', type: 'choice', options: ['A', 'B'] }, { key: 'note', label: 'N' }, ...fields]),
+    judgement: j, draft_prompt: prompt,
+  }) as unknown as TemplateYaml;
+  const two = [{ key: 'yes', label: 'Yes', sets: { status: 'A', note: null } }, { key: 'no', label: 'No', sets: { status: 'B' } }];
+  it('accepts valid outcomes', () => {
+    assert.deepEqual(errs(withJ({ outcomes: two })), []);
+  });
+  it('needs the prompt with judgement and refuses it without', () => {
+    const noPrompt = withJ({ outcomes: two });
+    delete noPrompt.draft_prompt;
+    assert.match(errs(noPrompt).join(), /needs a draft_prompt/);
+    assert.match(errs({ ...tpl([]), draft_prompt: 'x' }).join(), /refused without judgement/);
+    assert.match(errs(withJ({ outcomes: two }, '')).join(), /1 to 8000/);
+    assert.match(errs(withJ({ outcomes: two }, 'x'.repeat(8001))).join(), /1 to 8000/);
+  });
+  it('checks count, keys, labels and sets', () => {
+    assert.match(errs(withJ({ outcomes: [two[0]] })).join(), /2 to 6/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'Bad', label: 'x' }] })).join(), /key must match/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'yes', label: 'x' }] })).join(), /duplicate key/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'no', label: '' }] })).join(), /label must be/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'no', label: 'x', sets: { status: 'C' } }] })).join(), /sets status/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'no', label: 'x', sets: { nope: 'C' } }] })).join(), /unknown field/);
+    assert.match(errs(withJ({ outcomes: [two[0], { key: 'no', label: 'x', extra: 1 }] })).join(), /unknown key/);
+  });
+  it('refuses sets on a draft: false field and bad draft values', () => {
+    const t = withJ({ outcomes: two }, 'p', [{ key: 'other', label: 'O', draft: false }]);
+    assert.deepEqual(errs(t), []);
+    t.sections[0].fields!.find((f) => f.key === 'status')!.draft = false;
+    assert.match(errs(t).join(), /draft: false/);
+    assert.match(errs(tpl([{ key: 'a', label: 'A', draft: true }])).join(), /draft may only be false/);
+  });
+  it('shipped templates have 3 outcomes and a prompt under 3000 characters', () => {
+    for (const file of templateFiles()) {
+      const t = readYaml<TemplateYaml>(file);
+      assert.equal(t.judgement?.outcomes?.length, 3, file);
+      assert.ok(t.draft_prompt && t.draft_prompt.length < 3000, file);
+    }
   });
 });

@@ -37,21 +37,54 @@ checklists:
   - {name: Motor theft — spot and documents, default: true}
   - {name: Motor OD — garage and spot visit}
 
+judgement:                        # D68: the office's decision, recorded before the AI draft
+  outcomes:
+    - key: recommended
+      label: Claim recommended
+      sets: {investigation_status: Recommended, repudiate_ground: null}
+    - key: repudiate
+      label: Repudiation recommended
+      sets: {investigation_status: Repudiate}
+    - key: discretion
+      label: Left to insurer discretion
+      sets: {investigation_status: Insurer discretion, repudiate_ground: null}
+
+draft_prompt: |
+  IndusInd (Reliance) motor theft investigation report for the insurer's RCU department. The report must establish
+  whether the vehicle was stolen as claimed: when, where and how it was last parked and found missing; keys (number,
+  who held them, duplicate key); the insured's ownership and the sale history and RTO record; finance or hypothecation
+  status; the intimation timeline (police, insurer, delay and reasons); the FIR / GD and the untraced report; CCTV, mobile
+  location and call-record checks; spot verification at the parking place; and statements of the insured and witnesses.
+  Sections: Theft details and Spot verification are factual and short. Written statements: one block per person, in the
+  person's own account, name and relation first; add nothing the person did not say. Observations and findings:
+  a numbered list (1. 2. 3.), one finding each, covering every RCU trigger point in order, and noting
+  inconsistencies in the theft story, delays, missing documents and the reminder / deficiency letters sent.
+  Conclusion: a short paragraph that states the recorded outcome and the reasons. The Investigation Status choice and
+  the Repudiate ground are fixed by the recorded outcome.
+  Tone: formal English, factual, third person, past tense for what was done and found. Write dates as dd/mm/yyyy.
+  Judgement: the office has recorded an outcome and notes. They are the human decision. The conclusion text must
+  follow them and never contradict or soften them; where the notes give reasons, restate them in plain words.
+  Evidence: state only what the supplied evidence, field values and statements support, and cite it through the refs
+  given. Do not invent facts, names, amounts, dates or places. When something needed is not available, write
+  "Not available" (or leave the field empty) rather than guess.
+  Personal data: never copy Aadhaar, driving licence, PAN or other ID numbers into prose; refer to the document by name.
+  Do not draft fields excluded from the draft; use them only as read-only context.
+
 sections:
   - key: insured
     title: Insured details
     fields:
       - {key: insured_name, label: Insured name, source: intake, required: true, extract: {labels: [Insured Name]}, check: {kind: name, group: insured_name}}
-      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Number]}, check: {kind: claim_no, group: claim_no}}
-      - {key: policy_no, label: Policy number, source: intake, required: true, extract: {labels: [Policy Number]}, check: {kind: policy_no, group: policy_no}}
+      - {key: insurer_claim_no, label: Claim no, source: intake, required: true, extract: {labels: [Claim Number]}, check: {kind: claim_no, group: claim_no}, draft: false}
+      - {key: policy_no, label: Policy number, source: intake, required: true, extract: {labels: [Policy Number]}, check: {kind: policy_no, group: policy_no}, draft: false}
       - {key: present_address, label: Present address, type: long_text}
       - {key: permanent_address, label: Permanent address, type: long_text}
       - {key: policy_address, label: Policy address, type: long_text, source: intake, extract: {labels: [Address Line 1, Address Line 2, City, State, PinCode], within: Insured Details}}
       - {key: insured_mobile, label: Insured contact number, source: intake, extract: {labels: [Mobile Number], within: Insured Details}}
       - {key: insured_email, label: Insured email ID, source: intake, extract: {labels: [Email Id], within: Insured Details}}
-      - {key: vehicle_no, label: Vehicle number, source: intake, extract: {labels: [Vehicle Number]}, check: {kind: reg_no, group: vehicle_reg}}
+      - {key: vehicle_no, label: Vehicle number, source: intake, extract: {labels: [Vehicle Number]}, check: {kind: reg_no, group: vehicle_reg}, draft: false}
       - {key: vehicle_class, label: Vehicle type, source: intake, help: 'From the subject, e.g. TWL'}
-      - {key: investigation_points, label: RCU trigger (points to address), type: long_text, source: intake, help: 'Numbered points, one per line; printed as a numbered list'}
+      - {key: investigation_points, label: RCU trigger (points to address), type: long_text, source: intake, help: 'Numbered points, one per line; printed as a numbered list', draft: false}
 
   - key: loss_and_policy
     title: Loss, intimation and policy
@@ -73,8 +106,8 @@ sections:
       - {key: loss_dt_claim_form, label: Loss date/time as per claim form, check: {kind: datetime, group: loss_date}}
       - {key: loss_dt_statement, label: Loss date/time as per intimation / written statement, check: {kind: datetime, group: loss_date}}
       - {key: loss_dt_fir, label: Loss date/time as per FIR / GD, check: {kind: datetime, group: loss_date}}
-      - {key: mismatch_reason, label: 'If mismatching, reason', type: long_text, assist: draft}
-      - {key: brief_remarks, label: Brief remarks of the theft, type: long_text, required: true, assist: draft}
+      - {key: mismatch_reason, label: 'If mismatching, reason', type: long_text}
+      - {key: brief_remarks, label: Brief remarks of the theft, type: long_text, required: true}
 
   - key: theft
     title: Theft details
@@ -83,13 +116,13 @@ sections:
       - {key: loss_type_secondary, label: Loss type (secondary), source: intake, extract: {labels: [Secondary Type Of Loss]}}
       - {key: cause_of_loss_intimated, label: Cause of loss as intimated, type: long_text, source: intake, extract: {labels: [Cause/Description Of Loss]}}
       - {key: loss_location, label: Location of loss as intimated, source: intake, extract: {labels: [Location Of Loss]}}
-      - {key: parked_place, label: Place where the vehicle was parked, type: long_text, assist: draft}
+      - {key: parked_place, label: Place where the vehicle was parked, type: long_text}
       - {key: parked_datetime, label: Date and time parked}
       - {key: missing_datetime, label: Date and time noticed missing}
       - {key: noticed_by, label: Who noticed the vehicle missing}
-      - {key: security_measures, label: 'How the vehicle was secured (lock, steering lock, guard, tracker)', type: long_text, assist: draft}
+      - {key: security_measures, label: 'How the vehicle was secured (lock, steering lock, guard, tracker)', type: long_text}
       - {key: vehicle_recovered, label: Vehicle recovered, type: choice, options: ['No', 'Yes', 'Partly']}
-      - {key: theft_remarks, label: Other details regarding the theft, type: long_text, assist: draft}
+      - {key: theft_remarks, label: Other details regarding the theft, type: long_text}
 
   - key: keys
     title: Keys and vehicle photographs
@@ -97,19 +130,19 @@ sections:
     fields:
       - {key: keys_issued, label: Number of keys issued with the vehicle, type: number}
       - {key: keys_submitted, label: Number of keys submitted to the insurer, type: number, required: true}
-      - {key: key_missing_detail, label: 'Any key missing or duplicated, details', type: long_text, assist: draft}
-      - {key: key_remarks, label: Observation on the keys, type: long_text, assist: draft}
+      - {key: key_missing_detail, label: 'Any key missing or duplicated, details', type: long_text}
+      - {key: key_remarks, label: Observation on the keys, type: long_text}
 
   - key: ownership
     title: Ownership, sale and RTO check
     categories: [vehicle_invoice]
     fields:
       - {key: sold_check, label: Was the vehicle sold or transferred, type: choice, options: ['No', 'Yes', 'Not known']}
-      - {key: sold_details, label: 'If yes, buyer and details', type: long_text, assist: draft}
+      - {key: sold_details, label: 'If yes, buyer and details', type: long_text}
       - {key: rto_transfer_check, label: Transfer of ownership recorded at RTO, type: choice, options: ['No', 'Yes', 'Not checked']}
-      - {key: transfer_forms, label: 'Forms and NOC found (Form 28 / 29 / 30, NOC)', type: long_text, assist: draft}
+      - {key: transfer_forms, label: 'Forms and NOC found (Form 28 / 29 / 30, NOC)', type: long_text}
       - {key: papers_genuine, label: Vehicle papers found genuine, type: choice, options: ['Yes', 'No', 'Not verified']}
-      - {key: rto_remarks, label: RTO verification remarks, type: long_text, assist: draft}
+      - {key: rto_remarks, label: RTO verification remarks, type: long_text}
 
   - key: finance
     title: Finance / hypothecation
@@ -120,30 +153,30 @@ sections:
       - {key: loan_status, label: Loan status (running / closed, arrears)}
       - {key: loan_statement, label: Loan statement obtained, type: choice, options: ['Yes', 'No', 'Not applicable']}
       - {key: non_repossession_letter, label: Non-repossession letter from the financer, type: choice, options: ['Yes', 'No', 'Not applicable']}
-      - {key: finance_remarks, label: Finance remarks, type: long_text, assist: draft}
+      - {key: finance_remarks, label: Finance remarks, type: long_text}
 
   - key: tracking
     title: CCTV, mobile location and call records
     categories: [cctv_footage, location_timeline]
     fields:
       - {key: cctv_checked, label: CCTV footage of the parking place checked, type: choice, options: ['Yes', 'No', 'Not available']}
-      - {key: cctv_details, label: CCTV findings, type: long_text, assist: draft}
-      - {key: mobile_location, label: Mobile location of the last user of the vehicle, type: long_text, assist: draft}
-      - {key: call_records, label: Call records / timeline checked, type: long_text, assist: draft}
-      - {key: tracker_gps, label: Tracker / GPS details, type: long_text, assist: draft}
+      - {key: cctv_details, label: CCTV findings, type: long_text}
+      - {key: mobile_location, label: Mobile location of the last user of the vehicle, type: long_text}
+      - {key: call_records, label: Call records / timeline checked, type: long_text}
+      - {key: tracker_gps, label: Tracker / GPS details, type: long_text}
 
   - key: fir
     title: FIR / GD and untraced report
     categories: [fir_police_document]
     fields:
       - {key: fir_no_date, label: FIR / GD date and number}
-      - {key: fir_delay, label: Any delay in FIR / GD and reason, type: long_text, assist: draft}
+      - {key: fir_delay, label: Any delay in FIR / GD and reason, type: long_text}
       - {key: police_station, label: Police station name and address}
       - {key: io_details, label: Investigating officer and contact}
-      - {key: fir_narration, label: Brief FIR / GD narration, type: long_text, assist: draft}
+      - {key: fir_narration, label: Brief FIR / GD narration, type: long_text}
       - {key: untraced_report, label: Final / untraced (non-traceable) report number and date}
       - {key: untraced_court, label: Court acceptance of the final report, type: choice, options: ['Not yet', 'Accepted', 'Not applicable']}
-      - {key: police_followup, label: Police follow-up and investigation status, type: long_text, assist: draft}
+      - {key: police_followup, label: Police follow-up and investigation status, type: long_text}
 
   - key: registration
     title: Vehicle registration details
@@ -159,7 +192,7 @@ sections:
       - {key: engine_no, label: Engine number, check: {kind: engine_no, group: engine_no}}
       - {key: chassis_no, label: Chassis number, check: {kind: chassis_no, group: chassis_no}}
       - {key: modifications, label: Any modifications in vehicle, type: choice, options: ['Yes', 'No']}
-      - {key: hypothecation, label: Hypothecation / other observation, type: long_text, assist: draft}
+      - {key: hypothecation, label: Hypothecation / other observation, type: long_text}
 
   - key: spot
     title: Spot verification (parking place)
@@ -168,20 +201,20 @@ sections:
       - {key: spot_matches, label: Intimation / claim form spot matching, type: choice, options: ['Yes', 'No']}
       - {key: actual_spot, label: 'If no, proper loss location'}
       - {key: spot_witness, label: Spot witness name(s)}
-      - {key: spot_details, label: Other details regarding the spot, type: long_text, assist: draft}
+      - {key: spot_details, label: Other details regarding the spot, type: long_text}
 
   - key: statements
     title: Written statements
     categories: [written_statement, avr_recording, insured_photo, id_document]
     fields:
-      - {key: statements, label: 'Statements (name, relation, version)', type: long_text, required: true, help: 'One statement per block, blocks separated by a line with --- ; the first line of a block is the name and relation (e.g. Mr. X (Rider''s Statement)), the rest is the statement', assist: draft}
+      - {key: statements, label: 'Statements (name, relation, version)', type: long_text, required: true, help: 'One statement per block, blocks separated by a line with --- ; the first line of a block is the name and relation (e.g. Mr. X (Rider''s Statement)), the rest is the statement'}
 
   - key: findings
     title: Observations / findings
     categories: [echallan_check]
     fields:
-      - {key: findings, label: Observations and findings (numbered), type: long_text, required: true, help: 'Start each finding with 1. 2. 3. ; lines that follow belong to the same finding; blank line for a new paragraph inside it', assist: draft}
-      - {key: documents_collected, label: Documents collected, type: long_text, help: 'One document per line (or numbered); blank lines are ignored', assist: draft}
+      - {key: findings, label: Observations and findings (numbered), type: long_text, required: true, help: 'Start each finding with 1. 2. 3. ; lines that follow belong to the same finding; blank line for a new paragraph inside it'}
+      - {key: documents_collected, label: Documents collected, type: long_text, help: 'One document per line (or numbered); blank lines are ignored'}
 
   - key: reminders
     title: Reminder letter / document deficiency letter
