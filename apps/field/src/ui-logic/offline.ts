@@ -83,6 +83,10 @@ export interface ChecklistRow {
   category_code: string | null;
   status: string;
   evidence_count: number;
+  /** D57: 'template' | 'extra' | 'office' | 'field'; absent in caches written before. */
+  origin?: string | null;
+  added_by?: string | null;
+  task_id?: string | null;
 }
 
 export type TickState = 'done' | 'pending' | 'todo';

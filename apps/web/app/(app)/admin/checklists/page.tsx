@@ -10,6 +10,7 @@ import {
   filterTemplates,
   groupTemplates,
   isClaimType,
+  countItems,
   itemsLabel,
   overridesAllInsurers,
   parseStatusFilter,
@@ -30,7 +31,7 @@ export default async function ChecklistsPage({ searchParams }: { searchParams: P
   const [tpl, ins] = await Promise.all([
     supabase
       .from("checklist_templates")
-      .select("id, name, claim_type, insurer_id, is_active, version, updated_at, insurers(name), checklist_template_items(is_mandatory)")
+      .select("id, name, claim_type, insurer_id, is_active, version, updated_at, insurers(name), checklist_template_items(is_mandatory, is_extra)")
       .limit(2000),
     supabase.from("insurers").select("id, name").order("name"),
   ]);
@@ -46,7 +47,7 @@ export default async function ChecklistsPage({ searchParams }: { searchParams: P
 
   const all: TemplateRow[] = (tpl.data ?? []).map((r) => {
     const insurer = Array.isArray(r.insurers) ? r.insurers[0] : r.insurers;
-    const items = r.checklist_template_items ?? [];
+    const counts = countItems(r.checklist_template_items ?? []);
     return {
       id: r.id,
       name: r.name,
@@ -56,8 +57,7 @@ export default async function ChecklistsPage({ searchParams }: { searchParams: P
       is_active: r.is_active,
       version: r.version,
       updated_at: r.updated_at,
-      items: items.length,
-      required: items.filter((i) => i.is_mandatory).length,
+      ...counts,
     };
   });
   const insurers = ins.data ?? [];
@@ -134,7 +134,7 @@ export default async function ChecklistsPage({ searchParams }: { searchParams: P
                           </Link>
                         </td>
                         <td className="px-3 py-2">{r.insurer_name ?? (r.insurer_id ? "Unknown insurer" : ALL_INSURERS)}</td>
-                        <td className="px-3 py-2 tabular-nums">{itemsLabel(r.items, r.required)}</td>
+                        <td className="px-3 py-2 tabular-nums">{itemsLabel(r.items, r.required, r.extra)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{r.version}</td>
                         <td className="px-3 py-2">{formatRelativeDay(r.updated_at)}</td>
                         <td className="px-3 py-2">

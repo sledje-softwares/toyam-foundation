@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Enums } from "@/lib/database.types";
 import { workloadMaps } from "@/lib/workload";
+import type { CategoryOption, ChecklistItemOption } from "@/lib/task-items";
 import { availabilityNote, sortChecklistOptions, type ChecklistOption, type TaskKind, type TaskStatus } from "@/lib/tasks";
 
 /** Shared by the assign page and its server action, so both offer and accept the same choices. */
@@ -133,4 +134,37 @@ export async function loadCaseTasks(supabase: Supabase, caseId: string): Promise
     created_at: t.created_at,
     completed_at: t.completed_at,
   }));
+}
+
+/** Standard and extra items of the offered checklists (D57), in checklist order. */
+export async function loadChecklistItems(supabase: Supabase, checklistIds: string[]): Promise<ChecklistItemOption[] | null> {
+  if (checklistIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("checklist_template_items")
+    .select("id, template_id, description, category_id, is_mandatory, is_extra, position")
+    .in("template_id", checklistIds)
+    .order("position")
+    .limit(2000);
+  if (error) return null;
+  return (data ?? []).map((i) => ({
+    id: i.id,
+    checklist_id: i.template_id,
+    description: i.description,
+    category_id: i.category_id,
+    is_mandatory: i.is_mandatory,
+    is_extra: i.is_extra,
+  }));
+}
+
+/** Active evidence categories for custom items; the ones the case's template reports on come first (in_template). */
+export async function loadCategoryOptions(supabase: Supabase, templateId: string | null): Promise<CategoryOption[] | null> {
+  const [cats, used] = await Promise.all([
+    supabase.from("evidence_categories").select("id, name").eq("is_active", true).order("name").limit(500),
+    templateId
+      ? supabase.from("case_template_section_categories").select("category_id, case_template_sections!inner(template_id)").eq("case_template_sections.template_id", templateId).limit(1000)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (cats.error) return null;
+  const inTemplate = new Set((used.data ?? []).map((u) => u.category_id));
+  return (cats.data ?? []).map((c) => ({ id: c.id, name: c.name, in_template: inTemplate.has(c.id) }));
 }

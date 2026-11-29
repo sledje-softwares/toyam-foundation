@@ -245,6 +245,17 @@ from (values
     (7, 'Photo with insured',            'photo',    false, true,  'insured_photo')
 ) as i(pos, descr, etype, mandatory, cam, code);
 
+-- Extra items (D57): offered unticked when assigning a task; never copied without a selection.
+insert into public.checklist_template_items
+    (template_id, position, description, required_evidence_type, is_mandatory, camera_only, category_id, is_extra)
+select 'c0000000-0000-4000-8000-000000000003', i.pos, i.descr, i.etype::public.evidence_type, i.mandatory, i.cam,
+       (select c.id from public.evidence_categories c where c.code = i.code), true
+from (values
+    (8,  'RC copy',                        'document', true,  false, 'rc_document'),
+    (9,  'Repair estimate / job card',     'document', true,  false, 'estimate'),
+    (10, 'Towing bill (if towed)',         'document', false, false, 'towing_bill')
+) as i(pos, descr, etype, mandatory, cam, code);
+
 -- Theft checklist linked from the IGI theft template (by name; default there).
 insert into public.checklist_templates (id, name, claim_type)
 values ('c0000000-0000-4000-8000-000000000004', 'Motor theft — spot and documents', 'motor');

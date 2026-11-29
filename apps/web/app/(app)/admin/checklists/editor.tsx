@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { Button, ButtonLink, ConfirmDialog, FormField, InlineAlert, Select, TextInput, toast } from "@/components/ui";
 import {
   addItem,
+  countGroup,
+  itemsSummary,
+  setItemGroup,
   ALL_INSURERS,
   buildSavePayload,
   CLAIM_TYPE_LABELS,
@@ -99,11 +102,17 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
     setRemoved(r.removed);
     setState((s) => ({ ...s, items: r.items }));
   };
-  const add = () => {
+  const add = (extra: boolean) => {
     const key = nextKey();
     focusNext.current = { key, field: "description" };
-    setItems((items) => addItem(items, key));
+    setItems((items) => addItem(items, key, extra));
   };
+  const regroup = (key: string, extra: boolean) => {
+    focusNext.current = { key, field: "group" };
+    setItems((items) => setItemGroup(items, key, extra));
+  };
+  const standardCount = countGroup(state.items, false);
+  const extraCount = countGroup(state.items, true);
 
   const claim = state.claim_type || null;
   const catGroups = useMemo(
@@ -174,6 +183,9 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
       className="space-y-6"
     >
       {initial.id && <InlineAlert tone="info">{impactText(ownOpen)}</InlineAlert>}
+      <p className="text-sm text-text-muted" aria-live="polite">
+        {itemsSummary(standardCount, extraCount)}
+      </p>
       {!initial.id && (
         <InlineAlert tone="info">A new checklist is saved as not in use. After saving you can put it in use; tasks created before that are not affected.</InlineAlert>
       )}
@@ -202,75 +214,99 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
             </FormField>
           </section>
 
-          <section aria-labelledby="items-h" className="space-y-3 rounded-lg border border-border bg-surface p-4 sm:p-5">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 id="items-h" className="text-base font-semibold">
-                Items <span className="text-sm font-normal text-text-muted">({state.items.length} of at most {MAX_ITEMS})</span>
-              </h2>
-              <p className="text-xs text-text-muted">Move a focused row with Alt+↑ / Alt+↓.</p>
-            </div>
-            <dl className="grid gap-1 text-xs text-text-muted">
-              <div>
-                <dt className="inline font-medium">Required: </dt>
-                <dd className="inline">{REQUIRED_TIP}</dd>
-              </div>
-              <div>
-                <dt className="inline font-medium">Camera only: </dt>
-                <dd className="inline">{CAMERA_TIP}</dd>
-              </div>
-              <div>
-                <dt className="inline font-medium">Evidence category: </dt>
-                <dd className="inline">The item ticks itself when a file with this label is posted to the task.</dd>
-              </div>
-            </dl>
-            {errors.fieldErrors.items && <p className="text-sm text-danger">{errors.fieldErrors.items}</p>}
+          {([false, true] as const).map((extra) => {
+            const group = state.items.filter((x) => x.is_extra === extra);
+            const total = extra ? extraCount : standardCount;
+            const hid = extra ? "extra-h" : "items-h";
+            return (
+              <section key={hid} aria-labelledby={hid} className="space-y-3 rounded-lg border border-border bg-surface p-4 sm:p-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h2 id={hid} className="text-base font-semibold">
+                    {extra ? "Extra items — offered unticked when assigning a task" : "Standard items"}{" "}
+                    <span className="text-sm font-normal text-text-muted">({total} of at most {MAX_ITEMS})</span>
+                  </h2>
+                  {!extra && <p className="text-xs text-text-muted">Move a focused row with Alt+↑ / Alt+↓.</p>}
+                </div>
+                {extra ? (
+                  <p className="text-xs text-text-muted">
+                    Less often needed. Staff can tick them when assigning a task; they are not copied to a task unless chosen.
+                  </p>
+                ) : (
+                  <>
+                    <p className="text-xs text-text-muted">Copied to every new task with this checklist (staff can untick them when assigning).</p>
+                    <dl className="grid gap-1 text-xs text-text-muted">
+                      <div>
+                        <dt className="inline font-medium">Required: </dt>
+                        <dd className="inline">{REQUIRED_TIP}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-medium">Camera only: </dt>
+                        <dd className="inline">{CAMERA_TIP}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-medium">Evidence category: </dt>
+                        <dd className="inline">The item ticks itself when a file with this label is posted to the task.</dd>
+                      </div>
+                    </dl>
+                  </>
+                )}
+                {!extra && errors.fieldErrors.items && <p className="text-sm text-danger">{errors.fieldErrors.items}</p>}
+                {extra && errors.fieldErrors.items && /extra items\./.test(errors.fieldErrors.items) && (
+                  <p className="text-sm text-danger">{errors.fieldErrors.items}</p>
+                )}
 
-            {state.items.length === 0 ? (
-              <div className="rounded border border-dashed border-border-input px-4 py-6 text-center text-sm">
-                <p>Add the first item the field operator should capture.</p>
-              </div>
-            ) : (
-              <ol className="space-y-2">
-                {state.items.map((it, idx) => (
-                  <ItemRow
-                    key={it.key}
-                    item={it}
-                    index={idx}
-                    count={state.items.length}
-                    error={errors.itemErrors[it.key]}
-                    catGroups={catGroups}
-                    claimLabel={claim ? CLAIM_TYPE_LABELS[claim] : null}
-                    onChange={(patch) => setItems((items) => updateItem(items, it.key, patch))}
-                    onMove={(d, field) => move(it.key, d, field)}
-                    onRemove={() => remove(it.key)}
-                  />
-                ))}
-              </ol>
-            )}
+                {group.length === 0 ? (
+                  <div className="rounded border border-dashed border-border-input px-4 py-6 text-center text-sm">
+                    <p>{extra ? "No extra items. Add one, or move a standard item here." : "Add the first item the field operator should capture."}</p>
+                  </div>
+                ) : (
+                  <ol className="space-y-2">
+                    {group.map((it, idx) => (
+                      <ItemRow
+                        key={it.key}
+                        item={it}
+                        index={idx}
+                        count={group.length}
+                        error={errors.itemErrors[it.key]}
+                        catGroups={catGroups}
+                        claimLabel={claim ? CLAIM_TYPE_LABELS[claim] : null}
+                        onChange={(patch) => setItems((items) => updateItem(items, it.key, patch))}
+                        onMove={(d, field) => move(it.key, d, field)}
+                        onRemove={() => remove(it.key)}
+                        onRegroup={() => regroup(it.key, !extra)}
+                        canRegroup={countGroup(state.items, !extra) < MAX_ITEMS}
+                      />
+                    ))}
+                  </ol>
+                )}
 
-            <div role="status" className="min-h-6 text-sm">
-              {removed && !state.items.some((x) => x.key === removed.item.key) && (
-                <span>
-                  Item removed.{" "}
-                  <button
-                    type="button"
-                    data-undo
-                    className="font-medium text-primary underline hover:no-underline"
-                    onClick={() => {
-                      focusNext.current = { key: removed.item.key, field: "description" };
-                      setItems((items) => undoRemove(items, removed));
-                      setRemoved(null);
-                    }}
-                  >
-                    Undo
-                  </button>
-                </span>
-              )}
-            </div>
-            <Button variant="secondary" onClick={add} disabled={state.items.length >= MAX_ITEMS}>
-              + Add item
-            </Button>
-          </section>
+                {extra === (removed?.item.is_extra ?? false) && (
+                  <div role="status" className="min-h-6 text-sm">
+                    {removed && !state.items.some((x) => x.key === removed.item.key) && (
+                      <span>
+                        Item removed.{" "}
+                        <button
+                          type="button"
+                          data-undo
+                          className="font-medium text-primary underline hover:no-underline"
+                          onClick={() => {
+                            focusNext.current = { key: removed.item.key, field: "description" };
+                            setItems((items) => undoRemove(items, removed));
+                            setRemoved(null);
+                          }}
+                        >
+                          Undo
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                )}
+                <Button variant="secondary" onClick={() => add(extra)} disabled={total >= MAX_ITEMS}>
+                  {extra ? "+ Add extra item" : "+ Add item"}
+                </Button>
+              </section>
+            );
+          })}
         </div>
 
         <Preview state={state} catNames={catNames} />
@@ -350,6 +386,8 @@ function ItemRow({
   onChange,
   onMove,
   onRemove,
+  onRegroup,
+  canRegroup,
 }: {
   item: EditorItem;
   index: number;
@@ -360,6 +398,8 @@ function ItemRow({
   onChange: (patch: Partial<Omit<EditorItem, "key" | "id">>) => void;
   onMove: (delta: -1 | 1, field: string) => void;
   onRemove: () => void;
+  onRegroup: () => void;
+  canRegroup: boolean;
 }) {
   const n = index + 1;
   const errId = `item-${item.key}-err`;
@@ -430,6 +470,17 @@ function ItemRow({
           <button type="button" data-field="down" className={ICON_BTN} aria-label={`Move item ${n} down`} disabled={index === count - 1} onClick={() => onMove(1, "down")}>
             ↓
           </button>
+          <button
+            type="button"
+            data-field="group"
+            className="inline-flex min-h-11 items-center justify-center rounded border border-border-input bg-surface px-2 text-xs hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 sm:min-h-8"
+            aria-label={item.is_extra ? `Move item ${n} to standard items` : `Move item ${n} to extra items`}
+            title={canRegroup ? undefined : "The other group is full."}
+            disabled={!canRegroup}
+            onClick={onRegroup}
+          >
+            {item.is_extra ? "To standard" : "To extra"}
+          </button>
           <button type="button" data-field="remove" className={ICON_BTN} aria-label={`Remove item ${n}`} onClick={onRemove}>
             ✕
           </button>
@@ -485,7 +536,9 @@ function Chip({ children }: { children: React.ReactNode }) {
 }
 
 function Preview({ state, catNames }: { state: EditorState; catNames: Map<string, string> }) {
-  const required = state.items.filter((i) => i.is_mandatory).length;
+  const standard = state.items.filter((i) => !i.is_extra);
+  const extras = state.items.filter((i) => i.is_extra);
+  const required = standard.filter((i) => i.is_mandatory).length;
   return (
     <aside aria-labelledby="preview-h" className="xl:sticky xl:top-4 xl:self-start">
       <h2 id="preview-h" className="mb-2 text-sm font-semibold">
@@ -495,11 +548,11 @@ function Preview({ state, catNames }: { state: EditorState; catNames: Map<string
         <p className="font-semibold">{state.name.trim() || "Untitled checklist"}</p>
         <p className="text-xs text-text-muted">0 of {required} required done</p>
         <hr className="my-2 border-border" />
-        {state.items.length === 0 ? (
+        {standard.length === 0 ? (
           <p className="text-sm text-text-muted">No items yet.</p>
         ) : (
           <ol className="space-y-2">
-            {state.items.map((it, i) => (
+            {standard.map((it, i) => (
               <li key={it.key} className="text-sm">
                 <p>
                   <span className="mr-1 tabular-nums text-text-muted">{i + 1}</span>
@@ -514,6 +567,20 @@ function Preview({ state, catNames }: { state: EditorState; catNames: Map<string
               </li>
             ))}
           </ol>
+        )}
+        {extras.length > 0 && (
+          <>
+            <hr className="my-2 border-border" />
+            <p className="text-xs font-medium text-text-muted">More items (offered unticked)</p>
+            <ul className="mt-1 space-y-1">
+              {extras.map((it) => (
+                <li key={it.key} className="text-sm">
+                  {it.description.trim() || <span className="italic text-text-muted">No description</span>}
+                  {it.is_mandatory && <span className="ml-1"><Chip>Required</Chip></span>}
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </div>
       <p className="mt-1 text-xs text-text-muted">Approximate — the field app layout may differ slightly.</p>

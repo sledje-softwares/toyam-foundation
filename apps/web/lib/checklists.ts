@@ -46,8 +46,12 @@ export type TemplateRow = {
   is_active: boolean;
   version: number;
   updated_at: string;
+  /** Standard items (the ones every task copies by default). */
   items: number;
+  /** Required standard items. */
   required: number;
+  /** Extra items (offered unticked when assigning a task). */
+  extra: number;
 };
 
 export type StatusFilter = "in_use" | "not_in_use" | "all";
@@ -97,8 +101,20 @@ export function groupTemplates(rows: TemplateRow[], only: ClaimType | null): { c
   }));
 }
 
-export function itemsLabel(items: number, required: number): string {
-  return `${items} · ${required} req.`;
+export function itemsLabel(items: number, required: number, extra = 0): string {
+  return extra > 0 ? `${items} · ${required} req. · ${extra} extra` : `${items} · ${required} req.`;
+}
+
+/** Counts for the list row from raw template items (rows without is_extra count as standard). */
+export function countItems(items: { is_mandatory: boolean; is_extra?: boolean | null }[]): { items: number; required: number; extra: number } {
+  const std = items.filter((i) => !i.is_extra);
+  return { items: std.length, required: std.filter((i) => i.is_mandatory).length, extra: items.length - std.length };
+}
+
+/** "7 items · 3 extra" (extra part only when there are extras). */
+export function itemsSummary(items: number, extra: number): string {
+  const base = `${items} ${items === 1 ? "item" : "items"}`;
+  return extra > 0 ? `${base} · ${extra} extra` : base;
 }
 
 // ---------------------------------------------------------------- editor (T14)
@@ -113,6 +129,8 @@ export type EditorItem = {
   camera_only: boolean;
   /** "" = no category. */
   category_id: string;
+  /** Extra items are offered unticked when assigning a task; standard items are copied by default. */
+  is_extra: boolean;
 };
 
 export type EditorState = {
@@ -126,21 +144,35 @@ export type EditorState = {
 };
 
 export function newItem(key: string, type: EvidenceType = "photo"): EditorItem {
-  return { key, id: null, description: "", required_evidence_type: type, is_mandatory: true, camera_only: type === "photo", category_id: "" };
+  return { key, id: null, description: "", required_evidence_type: type, is_mandatory: true, camera_only: type === "photo", category_id: "", is_extra: false };
 }
 
-export function addItem(items: EditorItem[], key: string): EditorItem[] {
-  return items.length >= MAX_ITEMS ? items : [...items, newItem(key)];
+export function countGroup(items: EditorItem[], extra: boolean): number {
+  return items.filter((x) => x.is_extra === extra).length;
 }
 
-/** Moves the item one place up (-1) or down (+1); unchanged at the ends. */
+/** Adds a blank item to the standard (default) or extra group; unchanged when that group is full. */
+export function addItem(items: EditorItem[], key: string, extra = false): EditorItem[] {
+  return countGroup(items, extra) >= MAX_ITEMS ? items : [...items, { ...newItem(key), is_extra: extra }];
+}
+
+/** Moves the item one place up (-1) or down (+1) within its own group (standard / extra); unchanged at the ends. */
 export function moveItem(items: EditorItem[], key: string, delta: -1 | 1): EditorItem[] {
   const i = items.findIndex((x) => x.key === key);
-  const j = i + delta;
-  if (i < 0 || j < 0 || j >= items.length) return items;
+  if (i < 0) return items;
+  let j = i + delta;
+  while (j >= 0 && j < items.length && items[j].is_extra !== items[i].is_extra) j += delta;
+  if (j < 0 || j >= items.length) return items;
   const next = items.slice();
   [next[i], next[j]] = [next[j], next[i]];
   return next;
+}
+
+/** Moves the item to the other group (end of it); unchanged when that group is full. */
+export function setItemGroup(items: EditorItem[], key: string, extra: boolean): EditorItem[] {
+  const i = items.findIndex((x) => x.key === key);
+  if (i < 0 || items[i].is_extra === extra || countGroup(items, extra) >= MAX_ITEMS) return items;
+  return [...items.slice(0, i), ...items.slice(i + 1), { ...items[i], is_extra: extra }];
 }
 
 export type Removed = { item: EditorItem; index: number };
@@ -194,8 +226,11 @@ export function validateChecklist(s: EditorState, opts: { isActive?: boolean; ot
     fieldErrors.name = "Another checklist in use for this claim type and insurer has this name.";
   }
   if (!s.claim_type) fieldErrors.claim_type = "Choose a claim type.";
-  if (s.items.length === 0) fieldErrors.items = "Add at least one item.";
-  else if (s.items.length > MAX_ITEMS) fieldErrors.items = `A checklist can have at most ${MAX_ITEMS} items.`;
+  const standard = countGroup(s.items, false);
+  const extra = countGroup(s.items, true);
+  if (standard === 0) fieldErrors.items = extra > 0 ? "Keep at least one standard item (extra items are not copied by default)." : "Add at least one item.";
+  else if (standard > MAX_ITEMS) fieldErrors.items = `A checklist can have at most ${MAX_ITEMS} standard items.`;
+  else if (extra > MAX_ITEMS) fieldErrors.items = `A checklist can have at most ${MAX_ITEMS} extra items.`;
   for (const it of s.items) {
     const d = it.description.trim();
     if (d.length < DESC_MIN || d.length > DESC_MAX) itemErrors[it.key] = `Describe the item in ${DESC_MIN} to ${DESC_MAX} characters.`;
@@ -241,6 +276,7 @@ export const SaveItemSchema = z.object({
   is_mandatory: z.boolean(),
   camera_only: z.boolean(),
   category_id: z.guid().nullable(),
+  is_extra: z.boolean(),
 });
 
 export const SavePayloadSchema = z
@@ -250,7 +286,11 @@ export const SavePayloadSchema = z
     name: z.string().trim().min(NAME_MIN).max(NAME_MAX),
     claim_type: z.enum(CLAIM_TYPES),
     insurer_id: z.guid().nullable(),
-    items: z.array(SaveItemSchema).min(1).max(MAX_ITEMS),
+    items: z.array(SaveItemSchema).max(MAX_ITEMS * 2),
+  })
+  .refine((p) => p.items.some((i) => !i.is_extra), { message: "At least one standard item is required." })
+  .refine((p) => p.items.filter((i) => !i.is_extra).length <= MAX_ITEMS && p.items.filter((i) => i.is_extra).length <= MAX_ITEMS, {
+    message: `At most ${MAX_ITEMS} standard and ${MAX_ITEMS} extra items.`,
   })
   .refine((p) => (p.id === null) === (p.expected_version === null), { message: "id and expected_version go together" })
   .refine((p) => p.items.every((i) => !(i.camera_only && i.required_evidence_type === "note")), { message: "A note can't be camera only." });
@@ -272,6 +312,7 @@ export function buildSavePayload(s: EditorState): SavePayload {
       is_mandatory: it.is_mandatory,
       camera_only: it.required_evidence_type === "note" ? false : it.camera_only,
       category_id: it.category_id || null,
+      is_extra: it.is_extra,
     })),
   };
 }
@@ -279,7 +320,7 @@ export function buildSavePayload(s: EditorState): SavePayload {
 /** True when the form differs from what was loaded (keys and ids of new items are ignored). */
 export function isDirty(initial: EditorState, current: EditorState): boolean {
   const snap = (s: EditorState) =>
-    JSON.stringify([s.name, s.claim_type, s.insurer_id, s.items.map((i) => [i.id, i.description, i.required_evidence_type, i.is_mandatory, i.camera_only, i.category_id])]);
+    JSON.stringify([s.name, s.claim_type, s.insurer_id, s.items.map((i) => [i.id, i.description, i.required_evidence_type, i.is_mandatory, i.camera_only, i.category_id, i.is_extra])]);
   return snap(initial) !== snap(current);
 }
 

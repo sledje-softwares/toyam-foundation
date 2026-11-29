@@ -38,7 +38,7 @@ export async function fetchHeader(caseId: string, base: { case_ref: string; titl
 
 export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | null> {
   const [list, cats] = await Promise.all([
-    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, status, evidence_count, position').eq('case_id', caseId).order('position'),
+    supabase.from('v_case_checklist').select('checklist_item_id, description, category_id, status, evidence_count, position, origin, added_by, task_id').eq('case_id', caseId).order('position'),
     supabase.from('evidence_categories').select('id, code'),
   ]);
   if (list.error) return null;
@@ -46,6 +46,7 @@ export async function fetchChecklist(caseId: string): Promise<ChecklistRow[] | n
   return (list.data ?? []).map((r) => ({
     checklist_item_id: String(r.checklist_item_id), description: r.description ?? '', status: String(r.status),
     evidence_count: Number(r.evidence_count ?? 0), category_code: r.category_id ? code.get(r.category_id) ?? null : null,
+    origin: r.origin ?? null, added_by: r.added_by ?? null, task_id: r.task_id ?? null,
   }));
 }
 
@@ -149,6 +150,25 @@ export async function fetchCaseOpenTasks(caseId: string): Promise<OpenTaskRow[] 
 export async function completeTask(taskId: string): Promise<RpcErrorLike | null> {
   try {
     const { error } = await supabase.rpc('complete_field_task', { p_task_id: taskId });
+    return error ? { code: error.code, message: error.message } : null;
+  } catch (e) {
+    return { code: null, message: e instanceof Error ? e.message : 'Network request failed' };
+  }
+}
+
+/** add_field_checklist_item: online only, never queued. Returns null when added (also when the id was already used). */
+export async function addChecklistItem(taskId: string, description: string, clientItemId: string): Promise<RpcErrorLike | null> {
+  try {
+    const { error } = await supabase.rpc('add_field_checklist_item', { p_task_id: taskId, p_description: description, p_client_item_id: clientItemId });
+    return error ? { code: error.code, message: error.message } : null;
+  } catch (e) {
+    return { code: null, message: e instanceof Error ? e.message : 'Network request failed' };
+  }
+}
+
+export async function removeChecklistItem(itemId: string): Promise<RpcErrorLike | null> {
+  try {
+    const { error } = await supabase.rpc('remove_field_checklist_item', { p_item_id: itemId });
     return error ? { code: error.code, message: error.message } : null;
   } catch (e) {
     return { code: null, message: e instanceof Error ? e.message : 'Network request failed' };

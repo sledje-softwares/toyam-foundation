@@ -3,7 +3,8 @@
 import { useActionState, useMemo, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, REQUEST_MIN, TITLE_MAX, TITLE_MIN, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
-import { plural, TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
+import { TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
+import type { CategoryOption, ChecklistItemOption } from "@/lib/task-items";
 import { defaultOperator, suggestionReason } from "@/lib/case-flow";
 import {
   ButtonLink,
@@ -16,11 +17,13 @@ import {
   SubmitButton,
   Textarea,
   TextInput,
+  useConfirm,
   useFormValidation,
   useUnsavedChangesGuard,
 } from "@/components/ui";
 import { OperatorPicker } from "@/components/tasks/operator-picker";
 import { createFieldTaskAction, type TaskFormState } from "./actions";
+import { ItemsEditor, useItemSelection } from "./items-editor";
 import type { CaseTask, Operator } from "./load";
 
 const INITIAL: TaskFormState = { error: null, fieldErrors: {}, values: null };
@@ -68,6 +71,8 @@ export function TaskForm({
   caseRef,
   operators,
   checklists,
+  checklistItems,
+  categories,
   previous,
   defaults,
   caseDueAt,
@@ -78,6 +83,10 @@ export function TaskForm({
   caseRef: string;
   operators: Operator[];
   checklists: ChecklistOption[];
+  /** Standard and extra items of the offered checklists. */
+  checklistItems: ChecklistItemOption[];
+  /** Active evidence categories for custom items. */
+  categories: CategoryOption[];
   previous: CaseTask[];
   defaults: TaskFormValues;
   caseDueAt: string | null;
@@ -93,6 +102,25 @@ export function TaskForm({
   const [location, setLocation] = useState(v.location);
   const [dirty, setDirty] = useState(false);
   useUnsavedChangesGuard(dirty);
+  const confirm = useConfirm();
+  const selection = useItemSelection(checklistItems, v.checklist_id);
+  const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const standardCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && !i.is_extra).length;
+  const extraCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && i.is_extra).length;
+  const onChecklist = async (id: string) => {
+    if (id === selection.checklistId) return;
+    if (selection.edited) {
+      const ok = await confirm({
+        title: "Change the checklist?",
+        body: "Your changes to the items (unticked, edited or extra items) are discarded. Custom items you added are kept.",
+        confirmLabel: "Change checklist",
+        tone: "warning",
+      });
+      if (!ok) return;
+    }
+    selection.switchTo(id);
+    setDirty(true);
+  };
   const operatorIds = new Set(operators.map((o) => o.id));
   const row = useRef<HTMLDivElement>(null);
   const { errors: clientErrors, summary, summaryRef, formProps } = useFormValidation({
@@ -206,24 +234,37 @@ export function TaskForm({
         <Legend>Checklist</Legend>
         <p id="checklist-hint" className="text-xs text-text-muted">
           {checklists.length
-            ? "The items are copied onto this task. They tick themselves as matching files are labelled."
-            : "No checklist in use for this case type. An admin sets them up in Checklists."}
+            ? "Choose the items for this task. They tick themselves as matching files are labelled."
+            : "No checklist in use for this case type. An admin sets them up in Checklists. You can still add custom items."}
         </p>
         <div className="mt-1 grid gap-2">
           {checklists.map((c) => (
             <label key={c.id} className={RADIO_CARD}>
-              <input type="radio" name="checklist_id" value={c.id} defaultChecked={v.checklist_id === c.id} className="accent-primary" />
+              <input
+                type="radio"
+                name="checklist_id"
+                value={c.id}
+                checked={selection.checklistId === c.id}
+                onChange={() => void onChecklist(c.id)}
+                className="accent-primary"
+              />
               <span>
-                {c.name} <span className="text-text-muted">({plural(c.items, "item")}{c.is_default ? ", default" : ""})</span>
+                {c.name}{" "}
+                <span className="text-text-muted">
+                  ({standardCount(c.id)} {standardCount(c.id) === 1 ? "item" : "items"}
+                  {extraCount(c.id) > 0 ? `, ${extraCount(c.id)} more` : ""}
+                  {c.is_default ? ", default" : ""})
+                </span>
               </span>
             </label>
           ))}
           <label className={RADIO_CARD}>
-            <input type="radio" name="checklist_id" value="" defaultChecked={!v.checklist_id} className="accent-primary" />
+            <input type="radio" name="checklist_id" value="" checked={!selection.checklistId} onChange={() => void onChecklist("")} className="accent-primary" />
             No checklist
           </label>
         </div>
         <ErrorText id="checklist-err" error={e.checklist_id} />
+        <ItemsEditor selection={selection} categories={categories} categoryNames={categoryNames} errors={state.itemErrors} onChange={() => setDirty(true)} />
       </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
