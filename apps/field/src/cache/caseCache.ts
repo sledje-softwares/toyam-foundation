@@ -2,6 +2,7 @@ import type { CaseRow } from '../lib/cases';
 import type { OutboxItem } from '../outbox/types';
 import type { ServerFile } from '../thread/model';
 import type { ChecklistRow } from '../ui-logic/offline';
+import type { TaskDetails } from '../ui-logic/caseScreen';
 import { trimMessages } from './logic';
 import type { CacheStore } from './store';
 
@@ -24,6 +25,8 @@ export interface CaseHeader {
   case_ref: string;
   title: string | null;
   insurer_name: string;
+  /** cases.insurer_claim_no; absent in caches written before 2026-11-29. */
+  claim_no?: string | null;
   policy_no: string | null;
   incident_date: string | null;
   suspicion_summary: string | null;
@@ -37,6 +40,7 @@ const key = {
   list: 'list',
   header: (id: string) => `header:${id}`,
   checklist: (id: string) => `checklist:${id}`,
+  caseTasks: (id: string) => `tasks:${id}`,
   messages: (id: string) => `messages:${id}`,
   files: (id: string) => `files:${id}`,
   tasks: 'known_tasks',
@@ -70,6 +74,9 @@ export class CaseCache {
   putHeader(id: string, h: CaseHeader) { return this.write(key.header(id), h); }
   getChecklist(id: string) { return this.read<ChecklistRow[]>(key.checklist(id)); }
   putChecklist(id: string, rows: ChecklistRow[]) { return this.write(key.checklist(id), rows); }
+  /** This operator's tasks on the case (the case screen's task card, offline too). */
+  getTasks(id: string) { return this.read<TaskDetails[]>(key.caseTasks(id)); }
+  putTasks(id: string, rows: TaskDetails[]) { return this.write(key.caseTasks(id), rows); }
   getMessages(id: string) { return this.read<Msg[]>(key.messages(id)); }
   putMessages(id: string, msgs: Msg[]) { return this.write(key.messages(id), trimMessages(msgs)); }
   getFiles(id: string) { return this.read<ThreadFiles>(key.files(id)); }

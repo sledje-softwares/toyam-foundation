@@ -138,6 +138,17 @@ export function cardTask<T extends Pick<TaskDetails, 'status' | 'due_at' | 'crea
   return open[0] ?? null;
 }
 
+/** The card's task: the open one (cardTask), else the newest task (shown as done). */
+export function shownTask<T extends Pick<TaskDetails, 'status' | 'due_at' | 'created_at'>>(tasks: readonly T[] | null | undefined): T | null {
+  const open = cardTask(tasks);
+  if (open) return open;
+  let newest: T | null = null;
+  for (const t of tasks ?? []) if (!newest || t.created_at > newest.created_at) newest = t;
+  return newest;
+}
+
+export const isOpenTask = (t: Pick<TaskDetails, 'status'> | null | undefined): boolean => !!t && (t.status === 'pending' || t.status === 'in_progress');
+
 // ------------------------------------------------------------------ checklist tab
 
 export interface CaptureLine {
@@ -247,9 +258,9 @@ export function groupChecklist(
 /** True while any not-ticked item has files that reached the office (the checklist is re-read soon). */
 export const anyChecking = (g: ChecklistGroups): boolean => g.needed.some((r) => r.capture.sent > 0);
 
-export interface DoneThumbs {
+export interface DoneThumbs<F extends ServerFileLike = ServerFileLike> {
   /** up to `max` images to show */
-  shown: ServerFileLike[];
+  shown: F[];
   /** "+2" beyond them */
   more: number;
   /** files the server counted for the item (a count when no thumbnail can be matched) */
@@ -260,10 +271,13 @@ export interface DoneThumbs {
  * Thumbnails of the files that ticked a done item: thread images labelled with the item's category. The thread only
  * holds the latest messages, so `count` falls back to the server's evidence_count.
  */
-export function doneThumbs(
-  row: { categoryCode: string | null }, evidenceCount: number, images: readonly ServerFileLike[], max = 3,
-): DoneThumbs {
-  const matched = row.categoryCode ? images.filter((f) => f.kind === 'image' && f.labels.some((l) => l.code === row.categoryCode)) : [];
+export function doneThumbs<F extends ServerFileLike>(
+  row: { categoryCode: string | null }, evidenceCount: number, images: readonly F[], max = 3,
+): DoneThumbs<F> {
+  // server files only (state null): a photo still on the phone is not what ticked the item
+  const matched = row.categoryCode
+    ? images.filter((f) => f.state === null && f.kind === 'image' && f.labels.some((l) => l.code === row.categoryCode))
+    : [];
   const count = Math.max(evidenceCount, matched.length);
   const shown = matched.slice(0, max);
   return { shown, more: Math.max(0, count - shown.length), count };

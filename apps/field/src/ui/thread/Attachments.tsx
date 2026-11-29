@@ -59,14 +59,14 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick }: {
       onPress={onPress} accessibilityRole="imagebutton" scaleTo={0.95}
       accessibilityLabel={more > 0 ? `${more} more photos` : `${f.name}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${comments > 0 ? `, ${comments} ${comments === 1 ? 'comment' : 'comments'}` : ''}`}
       accessibilityHint="Opens the photo"
-      style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', backgroundColor: '#dfe3e8' }}
+      style={{ width: size, height: size, borderRadius: 8, overflow: 'hidden', backgroundColor: colors.track }}
     >
       {img.uri ? (
         // resizeMethod "resize": Android decodes at tile size, never the full photo (memory on long threads)
         <Image source={{ uri: img.uri }} style={{ width: size, height: size }} resizeMode="cover" resizeMethod="resize" onError={img.onError} fadeDuration={0} />
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          {img.loading ? <ActivityIndicator color={colors.muted} /> : <Text style={{ fontSize: 28 }}>{KIND_ICON.image}</Text>}
+          {img.loading ? <ActivityIndicator color={colors.text3} /> : <Text style={{ fontSize: 28 }}>{KIND_ICON.image}</Text>}
         </View>
       )}
       {f.state === 'sending' ? (
@@ -114,7 +114,11 @@ export function ImageGrid({ images, width, online, onOpen, serverTick }: {
  * PDFs, documents, audio and video: icon, name and size, plus the sending state while on the phone.
  * Tap → the file's details and comments (D54) when `onOpen` is given.
  */
-export function FileChips({ files, onOpen }: { files: readonly ThreadFile[]; onOpen?: (f: ThreadFile) => void }) {
+export function FileChips({ files, onOpen, onDark }: {
+  files: readonly ThreadFile[]; onOpen?: (f: ThreadFile) => void;
+  /** inside an own (action blue) bubble: light chip, white text */
+  onDark?: boolean;
+}) {
   if (files.length === 0) return null;
   return (
     <View style={{ gap: 6, marginTop: 6 }}>
@@ -123,16 +127,16 @@ export function FileChips({ files, onOpen }: { files: readonly ThreadFile[]; onO
           key={f.key} disabled={!onOpen} onPress={() => onOpen?.(f)} accessibilityRole={onOpen ? 'button' : undefined}
           accessibilityLabel={`${chipLabel(f)}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${f.comments.length > 0 ? `, ${f.comments.length} comments` : ''}`}
           accessibilityHint={onOpen ? 'Shows details and comments' : undefined}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.05)' }}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, borderRadius: 8, backgroundColor: onDark ? 'rgba(255,255,255,0.16)' : colors.field }}
         >
           <Text style={{ fontSize: 22 }}>{KIND_ICON[f.kind]}</Text>
-          <Text style={{ flex: 1, fontSize: 16, color: colors.text }} numberOfLines={1}>{chipLabel(f)}</Text>
+          <Text style={{ flex: 1, fontSize: 16, color: onDark ? colors.onAction : colors.text }} numberOfLines={1}>{chipLabel(f)}</Text>
           {f.state ? (
-            <Text style={{ fontSize: 13, color: colors.muted }}>
+            <Text style={{ fontSize: 13, color: onDark ? '#DCE4FB' : colors.text3 }}>
               {f.state === 'sending' ? `${Math.round((f.progress ?? 0) * 100)}%` : STATE_TEXT[f.state]}
             </Text>
           ) : commentBadge(f) ? (
-            <Text style={{ fontSize: 13, color: colors.muted }}>{commentBadge(f)}</Text>
+            <Text style={{ fontSize: 13, color: onDark ? '#DCE4FB' : colors.text3 }}>{commentBadge(f)}</Text>
           ) : null}
         </PressableScale>
       ))}

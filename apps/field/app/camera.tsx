@@ -1,6 +1,7 @@
 // In-app camera (5.4): single shots and bursts, torch, GPS (camera only, optional), device capture time.
 // Shots are compressed, copied into the app sandbox (never the gallery) and hashed while the operator
-// keeps shooting; "Send N" queues them with the composer's caption and category chip.
+// keeps shooting; Done queues them with the composer's caption and category chip. Opened from a checklist row
+// ("Shoot", case screen) the draft's category is that item's and the bottom bar names the item (`item` param).
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Location from 'expo-location';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
@@ -13,6 +14,7 @@ import { CaptureError, discardPrepared, prepareCameraShot } from '../src/capture
 import type { Gps } from '../src/outbox/types';
 import { colors, s } from '../src/theme';
 import { Banner, Btn } from '../src/ui/components';
+import { Icon } from '../src/ui/Icon';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { EnterItem, haptic, PressableScale, timing, useConfirm, useReducedMotion, useSnackbar } from '../src/ui/ux';
 
@@ -21,7 +23,7 @@ type Shot = { key: string; state: 'preparing' } | { key: string; state: 'ready';
 const NO_GPS_TEXT = 'Photos are sent without location. You can allow location for this app in the phone settings.';
 
 export default function Camera() {
-  const { caseId, taskId } = useLocalSearchParams<{ caseId: string; taskId: string }>();
+  const { caseId, taskId, item } = useLocalSearchParams<{ caseId: string; taskId: string; item?: string }>();
   const router = useRouter();
   const { outbox, storage, guardCapture, snapshot } = useOffline();
   const online = snapshot.online;
@@ -204,14 +206,6 @@ export default function Camera() {
       <View style={{ flex: 1 }}>
         <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter={false} />
         <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: flash }} />
-        {shots.length > 0 ? (
-          <View pointerEvents="none" accessibilityLiveRegion="polite"
-            style={{ position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 16, paddingHorizontal: 14, paddingVertical: 6 }}>
-            <Text style={{ color: '#fff', fontSize: 16, fontWeight: '700' }}>
-              {shots.length} {shots.length === 1 ? 'photo' : 'photos'}{waiting ? ' · saving…' : ''}
-            </Text>
-          </View>
-        ) : null}
       </View>
       {gpsNote ? <Text style={{ color: '#fff', fontSize: 15, padding: 8, backgroundColor: '#0008' }}>{gpsNote}</Text> : null}
       {shots.length > 0 ? (
@@ -232,25 +226,34 @@ export default function Camera() {
           ))}
         </ScrollView>
       ) : null}
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, backgroundColor: '#000' }}>
-        <PressableScale onPress={() => void close()} accessibilityRole="button" accessibilityLabel={ready.length > 0 ? 'Close without sending' : 'Close camera'} style={ctl}>
-          <Text style={ctlText}>Close</Text>
-        </PressableScale>
-        <PressableScale onPress={() => setTorch((t) => !t)} haptic="selection" accessibilityRole="switch" accessibilityState={{ checked: torch }} accessibilityLabel="Torch" style={ctl}>
-          <Text style={[ctlText, torch && { color: '#ffd54f' }]}>{torch ? 'Torch on' : 'Torch'}</Text>
-        </PressableScale>
-        <PressableScale onPress={() => void shoot()} scaleTo={0.9} ripple={false} accessibilityRole="button" accessibilityLabel="Take photo"
-          style={{ width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: '#fff', backgroundColor: colors.primary }} />
-        <PressableScale onPress={() => void send()} disabled={ready.length === 0 || waiting || busy} accessibilityRole="button"
-          accessibilityLabel={waiting ? 'Saving photos' : `Done, queue ${ready.length} ${ready.length === 1 ? 'photo' : 'photos'}`}
-          accessibilityState={{ disabled: ready.length === 0 || waiting || busy, busy: waiting || busy }}
-          style={[ctl, { backgroundColor: colors.primary, opacity: ready.length === 0 || waiting || busy ? 0.4 : 1 }]}>
-          <Text style={ctlText}>{waiting ? 'Saving…' : ready.length > 0 ? `Done (${ready.length})` : 'Done'}</Text>
-        </PressableScale>
+      <View style={{ backgroundColor: '#000', paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16 }}>
+        {/* what is being shot and how many: one line, read by screen readers when it changes */}
+        <View accessibilityLiveRegion="polite" style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8, minHeight: 24, marginBottom: 12 }}>
+          {item ? <Text style={{ flex: 1, color: '#fff', fontSize: 17, lineHeight: 22, fontWeight: '700' }} numberOfLines={2}>{item}</Text> : <View style={{ flex: 1 }} />}
+          <Text style={{ color: '#D0D5DD', fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'] }}>
+            {shots.length === 0 ? 'No photos yet' : `${shots.length} ${shots.length === 1 ? 'photo' : 'photos'}${waiting ? ' · saving…' : ''}`}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+          <PressableScale onPress={() => void close()} accessibilityRole="button" accessibilityLabel={ready.length > 0 ? 'Close without sending' : 'Close camera'} style={ctl}>
+            <Icon name="cross" color="#fff" />
+          </PressableScale>
+          <PressableScale onPress={() => setTorch((t) => !t)} haptic="selection" accessibilityRole="switch" accessibilityState={{ checked: torch }} accessibilityLabel="Torch" style={ctl}>
+            <Text style={[ctlText, torch && { color: '#FEC84B' }]}>{torch ? 'Torch on' : 'Torch'}</Text>
+          </PressableScale>
+          <PressableScale onPress={() => void shoot()} scaleTo={0.9} ripple={false} accessibilityRole="button" accessibilityLabel={item ? `Take photo of ${item}` : 'Take photo'}
+            style={{ width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: '#fff', backgroundColor: colors.action }} />
+          <PressableScale onPress={() => void send()} disabled={ready.length === 0 || waiting || busy} accessibilityRole="button"
+            accessibilityLabel={waiting ? 'Saving photos' : `Done, queue ${ready.length} ${ready.length === 1 ? 'photo' : 'photos'}`}
+            accessibilityState={{ disabled: ready.length === 0 || waiting || busy, busy: waiting || busy }}
+            style={[ctl, { minWidth: 88, backgroundColor: colors.action, opacity: ready.length === 0 || waiting || busy ? 0.4 : 1 }]}>
+            <Text style={ctlText}>{waiting ? 'Saving…' : ready.length > 0 ? `Done (${ready.length})` : 'Done'}</Text>
+          </PressableScale>
+        </View>
       </View>
     </SafeAreaView>
   );
 }
 
-const ctl = { minHeight: 56, minWidth: 64, paddingHorizontal: 10, borderRadius: 10, alignItems: 'center' as const, justifyContent: 'center' as const };
+const ctl = { minHeight: 56, minWidth: 64, paddingHorizontal: 10, borderRadius: 12, alignItems: 'center' as const, justifyContent: 'center' as const };
 const ctlText = { color: '#fff', fontSize: 16, fontWeight: '700' as const };

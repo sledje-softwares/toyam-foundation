@@ -64,8 +64,8 @@ export function ThreadList({
   const renderItem = useCallback(({ item }: { item: Entry }) => {
     if (item.type === 'day') {
       return (
-        <View style={{ alignItems: 'center', marginTop: 14, marginBottom: 2 }} accessibilityRole="header">
-          <Text style={{ fontSize: 14, fontWeight: '600', color: colors.muted, backgroundColor: '#e8ecf1', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12, overflow: 'hidden' }}>
+        <View style={{ alignItems: 'center', marginTop: 16, marginBottom: 4 }} accessibilityRole="header">
+          <Text style={{ fontSize: 13, lineHeight: 16, fontWeight: '600', color: colors.text3, backgroundColor: colors.track, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 8, overflow: 'hidden' }}>
             {item.label}
           </Text>
         </View>
@@ -92,9 +92,7 @@ export function ThreadList({
         ListEmptyComponent={
           <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
             <Text style={[s.text, { fontWeight: '600', textAlign: 'center' }]}>No messages yet</Text>
-            <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>
-              Photos, documents and messages you send to the office appear here.
-            </Text>
+            <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Write to the office below.</Text>
           </View>
         }
       />

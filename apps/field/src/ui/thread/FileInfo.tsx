@@ -27,7 +27,7 @@ export interface CommentActions {
 
 function palette(dark: boolean) {
   return dark
-    ? { text: '#fff', muted: '#c3cad3', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(31,95,191,0.75)', input: '#1c232c', border: '#3a4552', amber: AMBER_DARK, bg: '#0d1117' }
+    ? { text: '#fff', muted: '#D0D5DD', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(29,78,216,0.8)', input: '#1F2630', border: '#344054', amber: AMBER_DARK, bg: '#161B22' }
     : { text: colors.text, muted: colors.muted, chip: '#eef1f5', ownChip: '#dbe8fb', input: colors.card, border: colors.border, amber: AMBER, bg: colors.card };
 }
 
@@ -116,7 +116,13 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
   }
 
   return (
-    <View style={{ backgroundColor: p.bg, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}>
+    <View
+      style={[
+        { backgroundColor: p.bg, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 },
+        // in the viewer: a card on the black page (rounded top, firm border)
+        dark && { borderTopLeftRadius: 14, borderTopRightRadius: 14, borderWidth: 1, borderBottomWidth: 0, borderColor: p.border },
+      ]}
+    >
       <ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
           <View style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -159,7 +165,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
             <PressableScale
               onPress={() => void send()} disabled={!canSend} accessibilityRole="button" accessibilityLabel={busy ? 'Saving comment' : 'Send comment'}
               accessibilityState={{ disabled: !canSend, busy }}
-              style={{ minHeight: 48, minWidth: 72, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: canSend ? colors.primary : p.border }}
+              style={{ minHeight: 48, minWidth: 72, paddingHorizontal: 14, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: canSend ? colors.action : p.border }}
             >
               {busy ? <ActivityIndicator color={colors.onPrimary} /> : <Text style={{ color: colors.onPrimary, fontSize: 16, fontWeight: '700' }}>Send</Text>}
             </PressableScale>

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { chipLabel, type ThreadFile } from '../../thread/model';
 import type { FileInfoView } from '../../ui-logic/fileInfo';
 import { FileInfoPanel, type CommentActions } from './FileInfo';
+import { Icon } from '../Icon';
 import { haptic, motion, PressableScale, useReducedMotion } from '../ux';
 import { useImageUri } from './useImageUri';
 import { ZoomController } from './zoomController';
@@ -89,12 +90,14 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
       {/* padding: lifts the panel above the keyboard (0 when the window already resized) */}
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: '#000' }}>
         <SafeAreaView style={{ flex: 1, backgroundColor: '#000' }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingHorizontal: 8 }}>
+          {/* top bar: "2 of 5" and close (the file's labels and name are in the card below) */}
+          <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 56, paddingLeft: 16, paddingRight: 4 }}>
+            <Text accessibilityLiveRegion="polite" style={{ color: '#fff', fontSize: 18, fontWeight: '700', flex: 1, fontVariant: ['tabular-nums'] }} numberOfLines={1}>
+              {images.length > 1 ? `${at + 1} of ${images.length}` : current ? chipLabel(current) : ''}
+            </Text>
             <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Close photo" style={{ minWidth: 56, minHeight: 56, alignItems: 'center', justifyContent: 'center' }}>
-              <Text style={{ color: '#fff', fontSize: 28 }}>×</Text>
+              <Icon name="cross" color="#fff" />
             </Pressable>
-            <Text style={{ color: '#fff', fontSize: 16, flex: 1 }} numberOfLines={1}>{current ? chipLabel(current) : ''}</Text>
-            {images.length > 1 ? <Text accessibilityLiveRegion="polite" style={{ color: '#fff', fontSize: 16, paddingHorizontal: 12 }}>{at + 1} of {images.length}</Text> : null}
           </View>
           <Animated.View style={{ flex: 1, opacity: intro, transform: [{ scale: introScale }] }} onLayout={(e) => setPageH(Math.round(e.nativeEvent.layout.height))}>
             {visible && pageH > 0 ? (
@@ -132,7 +135,7 @@ export function Viewer({ images, start, online, onClose, info, actions }: {
             ) : (
               <Pressable
                 onPress={() => setShowInfo(true)} accessibilityRole="button" accessibilityLabel="Show details and comments"
-                style={{ minHeight: 52, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: '#0d1117' }}
+                style={{ minHeight: 52, paddingHorizontal: 16, justifyContent: 'center', backgroundColor: '#161B22', borderTopLeftRadius: 14, borderTopRightRadius: 14, borderWidth: 1, borderBottomWidth: 0, borderColor: '#344054' }}
               >
                 <Text style={{ color: '#fff', fontSize: 16, fontWeight: '600' }}>
                   Details and comments{view.count > 0 ? ` (${view.count})` : ''}

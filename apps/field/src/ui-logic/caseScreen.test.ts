@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   anyChecking, captureLine, cardTask, checklistTabLabel, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
-  progressLine, TabMemory, taskFacts, unreadCount,
+  isOpenTask, progressLine, shownTask, TabMemory, taskFacts, unreadCount,
 } from './caseScreen';
 import type { ChecklistRow, TickState } from './offline';
 
@@ -93,6 +93,14 @@ describe('task card', () => {
     expect(cardTask([t('a', null, '2'), t('b', null, '1')])?.id).toBe('b');
     expect(cardTask([])).toBeNull();
     expect(cardTask(null)).toBeNull();
+  });
+  it('shown task: the open one, else the newest (done)', () => {
+    const t = (id: string, created: string, status: string) => ({ id, due_at: null, created_at: created, status });
+    expect(shownTask([t('a', '1', 'completed'), t('b', '3', 'completed'), t('c', '2', 'cancelled')])?.id).toBe('b');
+    expect(shownTask([t('a', '1', 'in_progress'), t('b', '3', 'completed')])?.id).toBe('a');
+    expect(isOpenTask(t('a', '1', 'pending'))).toBe(true);
+    expect(isOpenTask(t('a', '1', 'completed'))).toBe(false);
+    expect(isOpenTask(null)).toBe(false);
   });
   it('mark task done becomes primary when nothing required is left', () => {
     expect(doneIsPrimary({ total: 3, requiredLeft: 0 })).toBe(true);
