@@ -99,7 +99,7 @@ Background draft failures: `report_drafts.status = 'failed'`, `error_code` `upst
 
 ## Limits (`config/assist-limits.yaml`)
 
-Per user per minute / per day (rolling 24 h), per case per day, input caps, role overrides of the daily limit, the
+Per user per minute / per day (calendar day, Asia/Kolkata), per case per day, input caps, role overrides of the daily limit, the
 monthly budget and the alert share, for `format`, `draft`, `name_match`, `crosscheck`. The **database enforces the
 counts and the budget** (`report_assist_begin`, configured by `load_assist_limits(p_config jsonb)`); the function holds
 no counters (no in-memory burst guard: docs/17 keeps limits in the database so they hold across isolates) and applies
@@ -121,7 +121,7 @@ Load it into **every target project** (local and hosted) after a change; redeplo
 
 | Name | Default | Meaning |
 |---|---|---|
-| `TEXT_ASSIST_PROVIDER` | `anthropic` with a key, else `stub` | Format, box, name check: `anthropic` · `openai_compatible` · `stub` · `off` |
+| `TEXT_ASSIST_PROVIDER` | `anthropic` with a key, else `off` (`stub` only when set explicitly) | Format, box, name check: `anthropic` · `openai_compatible` · `stub` · `off` |
 | `TEXT_MODEL_FORMAT` / `TEXT_MODEL_NAME_MATCH` | `claude-haiku-5-5` | models |
 | `TEXT_BASE_URL`, `TEXT_API_KEY` | — | `openai_compatible` only (https); `TEXT_API_KEY` falls back to `ANTHROPIC_API_KEY` for `anthropic` only |
 | `DRAFT_PROVIDER` | the text provider | draft: `anthropic` · `openai_compatible` · `stub` · `off` |

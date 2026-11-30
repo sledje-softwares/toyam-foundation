@@ -95,9 +95,10 @@ export function readAssistConfig(get: Get): AssistConfig {
   const anthropicKey = val(get, 'ANTHROPIC_API_KEY');
   const textKey = val(get, 'TEXT_API_KEY');
 
-  // TEXT group: default anthropic when a key is set, else stub.
+  // TEXT group: default anthropic when a key is set, else off. The stub is used only when asked for
+  // explicitly (TEXT_ASSIST_PROVIDER=stub), so a hosted project without a key never returns stub text.
   const tk = kindOf(val(get, 'TEXT_ASSIST_PROVIDER'));
-  const textKind: ProviderKind = tk === null ? (textKey || anthropicKey ? 'anthropic' : 'stub') : tk === 'invalid' ? 'off' : tk;
+  const textKind: ProviderKind = tk === null ? (textKey || anthropicKey ? 'anthropic' : 'off') : tk === 'invalid' ? 'off' : tk;
   // An Anthropic key is never sent to another host: the fallback applies to the anthropic provider only.
   const textApiKey = textKind === 'anthropic' ? textKey ?? anthropicKey : textKey;
   const textBase = cleanBaseUrl(val(get, 'TEXT_BASE_URL'));

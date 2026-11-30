@@ -20,7 +20,7 @@ Two independent settings groups — the draft can move to another provider while
 
 | Env (edge-function secret / var) | Default | Meaning |
 |---|---|---|
-| `TEXT_ASSIST_PROVIDER` | `anthropic` when a key is set, else `stub` | Format, box, name check: `anthropic` · `openai_compatible` · `stub` (deterministic, local dev and tests) · `off` (503 `assist_disabled`) |
+| `TEXT_ASSIST_PROVIDER` | `anthropic` when a key is set, else `off` (`stub` only when set explicitly, local dev) | Format, box, name check: `anthropic` · `openai_compatible` · `stub` (deterministic, local dev and tests) · `off` (503 `assist_disabled`) |
 | `TEXT_MODEL_FORMAT` | `claude-haiku-5-5` | Format + sticky box |
 | `TEXT_MODEL_NAME_MATCH` | `claude-haiku-5-5` | name verdicts |
 | `TEXT_BASE_URL`, `TEXT_API_KEY` | — | only for `openai_compatible`; `TEXT_API_KEY` falls back to `ANTHROPIC_API_KEY` for `anthropic` |

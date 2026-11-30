@@ -23,7 +23,7 @@ const req = (over: Partial<TextRequest> = {}): TextRequest => ({
 });
 
 describe('readAssistConfig', () => {
-  it('defaults: anthropic with a key (Haiku 5.5 everywhere), stub without one', () => {
+  it('defaults: anthropic with a key (Haiku 5.5 everywhere), off without one (stub only when asked for)', () => {
     const c = readAssistConfig(env({ ANTHROPIC_API_KEY: KEY }));
     assert.equal(c.format.kind, 'anthropic');
     assert.equal(c.format.model, 'claude-haiku-5-5');
@@ -36,9 +36,13 @@ describe('readAssistConfig', () => {
     assert.equal(c.draft.timeoutMs, 140000);
     assert.equal(c.draft.thinkingBudget, null);
     const none = readAssistConfig(env({}));
-    assert.equal(none.format.kind, 'stub');
-    assert.equal(none.draft.kind, 'stub');
-    assert.equal(none.format.disabled, null);
+    assert.equal(none.format.kind, 'off');
+    assert.equal(none.draft.kind, 'off');
+    assert.ok(none.format.disabled);
+    const stub = readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub' }));
+    assert.equal(stub.format.kind, 'stub');
+    assert.equal(stub.draft.kind, 'stub');
+    assert.equal(stub.format.disabled, null);
   });
   it('off per group, and an unknown provider is off', () => {
     const c = readAssistConfig(env({ ANTHROPIC_API_KEY: KEY, DRAFT_PROVIDER: 'off' }));
@@ -189,7 +193,7 @@ describe('openai_compatible adapter', () => {
 describe('stub and off', () => {
   it('stub answers deterministically from the caller, without fetch', async () => {
     const f = fakeFetch(() => 'throw');
-    const a = createAdapter(readAssistConfig(env({})).draft, f.fetch);
+    const a = createAdapter(readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub' })).draft, f.fetch);
     const r = await a.complete(req({ stub: () => '{"fields":[]}' }));
     assert.ok(r.ok && r.text === '{"fields":[]}' && r.model === 'stub');
     assert.equal(f.sent.length, 0);
