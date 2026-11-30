@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgeText, canUseValue, checkedLabel, runErrorMessage, stateAfter, stateFindings, type CrosscheckState } from "./model";
+import { badgeText, canUseValue, findingHeadline, findingValueText, visibleFindingForField, checkedLabel, runErrorMessage, stateAfter, stateFindings, type CrosscheckState } from "./model";
 import type { CrosscheckFinding } from "@/lib/report-workspace";
 
 const finding = { id: "x", status: "mismatch", values: [] } as unknown as CrosscheckFinding;
@@ -43,5 +43,30 @@ describe("labels", () => {
     expect(badgeText({ status: "mismatch", values: [] })).toBe("Check · values differ");
     expect(badgeText({ status: "unconfirmed", values: [] })).toBe("Not confirmed");
     expect(badgeText({ status: "acknowledged", values: [] })).toBe("Checked · fine");
+  });
+});
+
+describe("readable findings", () => {
+  it("formats dates, datetimes and amounts for people", () => {
+    expect(findingValueText("date", "2026-11-21")).toBe("21/11/2026");
+    expect(findingValueText("datetime", "2026-11-21 21:30")).toBe("21/11/2026 21:30");
+    expect(findingValueText("datetime", "2026-11-21T21:30")).toBe("21/11/2026 21:30");
+    expect(findingValueText("amount", "185000")).toBe("₹1,85,000");
+    expect(findingValueText("amount", "Rs. 1,85,000")).toBe("₹1,85,000");
+    expect(findingValueText("reg_no", "MH 12 AB 1234")).toBe("MH 12 AB 1234");
+  });
+  it("words the headline without keys or raw values", () => {
+    const one = { status: "unconfirmed", decided_by: "rule", values: [{}] } as never;
+    expect(findingHeadline(one)).toMatch(/nothing to compare/);
+    expect(findingHeadline({ status: "mismatch", decided_by: "rule", values: [{}, {}] } as never)).toBe("These values differ.");
+  });
+  it("drops 'not confirmed' under an empty report field but keeps mismatches", () => {
+    const v = (value: string) => [{ source: "report", field_key: "loss_datetime", value }, { source: "intake", field_key: "x", value: "2026-11-21 21:30" }];
+    const unconf = (value: string) => ({ status: "unconfirmed", field_keys: ["loss_datetime"], values: v(value) }) as never;
+    expect(visibleFindingForField(unconf(""), "loss_datetime")).toBeNull();
+    expect(visibleFindingForField(unconf("2026-11-21T21:30"), "loss_datetime")).not.toBeNull();
+    const mm = { status: "mismatch", field_keys: ["loss_datetime"], values: v("") } as never;
+    expect(visibleFindingForField(mm, "loss_datetime")).toBe(mm);
+    expect(visibleFindingForField(null, "a")).toBeNull();
   });
 });

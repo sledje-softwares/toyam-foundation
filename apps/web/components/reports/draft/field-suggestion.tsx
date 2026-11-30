@@ -1,17 +1,18 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { PanelFile } from "@/lib/reports";
 import type { EvidenceItem } from "@/lib/evidence-item";
 import { wordDiff, type DraftRef, type Suggestion } from "@/lib/report-draft";
 import { isoLocalToDmyHm, isoToDmy } from "@/lib/date-input";
 import { parseMulti } from "@/lib/reports";
-import { Button } from "@/components/ui";
+import { Button, useConfirm } from "@/components/ui";
 import { EvidenceThumb } from "@/components/evidence/evidence-tile";
 import { Icon } from "@/components/evidence/icons";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { AiIcon, RichText } from "../assist/rich-text";
 import { useDraft } from "./context";
+import { liveView, readLiveValue } from "./live";
 
 /** Evidence the AI cited, as small image chips ("E3 · RC photo"); a click opens the file in the viewer. */
 export function RefChips({ refs, files }: { refs: DraftRef[]; files: ReadonlyMap<string, PanelFile> }) {
@@ -93,13 +94,34 @@ function Diff({ before, after }: { before: string; after: string }) {
  */
 export function FieldSuggestion({ fieldKey, onAccept, markup = false }: { fieldKey: string; onAccept: (s: Suggestion) => void; markup?: boolean }) {
   const d = useDraft();
-  const s = d?.current ? d.suggestions.find((x) => x.key === fieldKey) : undefined;
-  if (!d || !s || s.kind === "same" || d.decided.has(fieldKey)) return null;
+  const confirm = useConfirm();
+  const anchor = useRef<HTMLDivElement>(null);
+  const saved = d?.current ? d.suggestions.find((x) => x.key === fieldKey) : undefined;
+  // What the form holds now: typing is not saved yet, so the saved value alone would go stale.
+  const [live, setLive] = useState<string | null>(null);
+  const type = saved?.type ?? "";
+  useEffect(() => {
+    const form = anchor.current?.closest("form") ?? null;
+    if (!form || !type) return;
+    const read = () => setLive(readLiveValue(form, fieldKey, type));
+    read();
+    form.addEventListener("input", read);
+    form.addEventListener("change", read);
+    return () => {
+      form.removeEventListener("input", read);
+      form.removeEventListener("change", read);
+    };
+  }, [fieldKey, type]);
+  const view = saved ? liveView(saved, live) : null;
+  const s: Suggestion | undefined = saved && view ? { ...saved, kind: view.kind, current: view.current } : undefined;
+  if (!d || !s || !view) return <div ref={anchor} hidden />;
+  if (s.kind === "same" || d.decided.has(fieldKey)) return <div ref={anchor} hidden />;
   const fill = s.kind === "fill";
   const shown = displayValue(s.type, s.value);
   const long = s.type === "long_text" || s.type === "text";
   return (
     <div
+      ref={anchor}
       role="group"
       aria-label={`AI ${fill ? "value" : "suggestion"} for ${s.label}`}
       data-ai-suggestion={fieldKey}
@@ -139,12 +161,21 @@ export function FieldSuggestion({ fieldKey, onAccept, markup = false }: { fieldK
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <Button
           variant={fill ? "primary" : "secondary"}
-          onClick={() => {
+          onClick={async () => {
+            if (view.needsConfirm) {
+              const ok = await confirm({
+                title: "Replace the text in this box?",
+                body: "The box already has text. Accepting puts the AI's text in its place; Keep mine leaves it as it is.",
+                confirmLabel: "Replace with AI text",
+                cancelLabel: "Keep mine",
+              });
+              if (!ok) return;
+            }
             onAccept(s);
             d.decide(fieldKey, "accepted");
           }}
         >
-          Accept
+          {view.needsConfirm ? "Replace…" : "Accept"}
         </Button>
         <Button variant="ghost" onClick={() => d.decide(fieldKey, "rejected")}>
           Reject

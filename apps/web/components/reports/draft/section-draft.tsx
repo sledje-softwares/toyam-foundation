@@ -10,6 +10,7 @@ import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-vi
 import { AiIcon } from "../assist/rich-text";
 import { useAssist } from "../assist/context";
 import { useDraft } from "./context";
+import { pickEmptyInLive, readLiveValueInPage } from "./live";
 
 export type SetPhotosAction = (input: {
   case_id: string;
@@ -81,11 +82,17 @@ export function SectionDraftBar({ sectionKey, setPhotos }: { sectionKey: string;
               variant="secondary"
               className="sm:ml-auto"
               onClick={() => {
-                onAcceptMany(fills);
-                for (const s of fills) d.decide(s.key, "accepted");
+                // Only boxes still empty in the live form; anything typed since the draft arrived stays as it is.
+                const empty = pickEmptyInLive(fills, (x) => readLiveValueInPage(x.key, x.type));
+                if (!empty.length) {
+                  toast({ kind: "info", message: "No empty boxes left: nothing was changed." });
+                  return;
+                }
+                onAcceptMany(empty);
+                for (const s of empty) d.decide(s.key, "accepted");
                 toast({
                   kind: "success",
-                  message: `Filled ${fills.length} empty fields with the AI text. Check them, then save.`,
+                  message: `Filled ${empty.length} empty ${empty.length === 1 ? "box" : "boxes"} with the AI text. Check them, then save.`,
                 });
               }}
             >
