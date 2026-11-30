@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import type { ActionResult } from "@/lib/reports";
 import type { EvidenceItem } from "@/lib/evidence-item";
-import { planMatchesChoices, planPayload, sectionPlan, type Suggestion } from "@/lib/report-draft";
+import { choosablePhotoIds, planMatchesChoices, planPayload, sectionPlan, type Suggestion } from "@/lib/report-draft";
 import { Button, toast, useConfirm } from "@/components/ui";
 import { EvidenceThumb } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
@@ -34,7 +34,9 @@ export function SectionDraftBar({ sectionKey, setPhotos }: { sectionKey: string;
   const output = d?.row?.output ?? null;
   const photoChoices = d?.photoChoices;
   const files = d?.files;
-  const plan = useMemo(() => (current ? sectionPlan(output, sectionKey) : []), [current, output, sectionKey]);
+  // Only photos of this case the page loaded and that can still be chosen (SEC-P2W-2).
+  const usable = useMemo(() => choosablePhotoIds(files?.values() ?? []), [files]);
+  const plan = useMemo(() => (current ? sectionPlan(output, sectionKey, usable) : []), [current, output, sectionKey, usable]);
   const chosen = useMemo(
     () => (photoChoices ?? []).filter((c) => c.sectionKey === sectionKey).sort((a, b) => a.position - b.position),
     [photoChoices, sectionKey],

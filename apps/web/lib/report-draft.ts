@@ -194,10 +194,29 @@ export const POLL_SLOW_MS = 5000;
 export const POLL_SLOW_AFTER_MS = 30_000;
 export const POLL_GIVE_UP_MS = 7 * 60_000;
 
-/** Delay before the next poll (2 s, then 5 s after 30 s); null = stop and say it is taking too long (7 min). */
-export function nextPollDelay(elapsedMs: number): number | null {
-  if (elapsedMs >= POLL_GIVE_UP_MS) return null;
-  return elapsedMs < POLL_SLOW_AFTER_MS ? POLL_FAST_MS : POLL_SLOW_MS;
+/** Failed reads in a row before polling stops (signed out, offline, RLS refused): "taking longer than expected". */
+export const POLL_MAX_ERRORS = 5;
+export const POLL_MAX_BACKOFF_MS = 30_000;
+
+/**
+ * Delay before the next poll (2 s, then 5 s after 30 s); null = stop and say it is taking too long (7 min).
+ * `errors` = failed reads in a row: each doubles the delay (up to 30 s) and the fifth stops polling (SEC-P2W-3).
+ */
+export function nextPollDelay(elapsedMs: number, errors = 0): number | null {
+  if (!(elapsedMs < POLL_GIVE_UP_MS) || errors >= POLL_MAX_ERRORS) return null;
+  const base = elapsedMs < POLL_SLOW_AFTER_MS ? POLL_FAST_MS : POLL_SLOW_MS;
+  return errors > 0 ? Math.min(base * 2 ** errors, POLL_MAX_BACKOFF_MS) : base;
+}
+
+/**
+ * Time a poll has run, for nextPollDelay: the larger of the time since polling started in this tab and the time
+ * since the draft was created (server time). A browser clock behind the server makes the second negative, so it can
+ * never stretch the 2-second phase or the 7-minute budget (SEC-P2W-3); a clock ahead only stops polling earlier.
+ */
+export function pollElapsed(now: number, localStart: number, createdAtMs: number): number {
+  const local = now - localStart;
+  const server = Number.isFinite(createdAtMs) ? now - createdAtMs : 0;
+  return Math.max(local, server, 0);
 }
 
 /** Progress steps: Queued → Writing → Checking (checking = the server validates after the model answered). */
@@ -402,13 +421,26 @@ export type PhotoChoice = {
   draftId: string | null;
 };
 
-/** The draft's photos of one section in order (positions renumbered 1…n as the server stores them). */
-export function sectionPlan(output: DraftOutput | null, sectionKey: string): DraftPhoto[] {
+/**
+ * The draft's photos of one section in order (positions renumbered 1…n as the server stores them). With `usable`,
+ * only those evidence ids are kept: the photos of this case the page loaded that can still be chosen (photo, not
+ * withdrawn, not marked not relevant), so Accept photos never sends an id the page did not show (SEC-P2W-2).
+ */
+export function sectionPlan(output: DraftOutput | null, sectionKey: string, usable?: ReadonlySet<string>): DraftPhoto[] {
   if (!output) return [];
+  const seen = new Set<string>();
   return output.photos
-    .filter((p) => p.sectionKey === sectionKey)
+    .filter((p) => p.sectionKey === sectionKey && (!usable || usable.has(p.evidenceId)))
+    .filter((p) => !seen.has(p.evidenceId) && !!seen.add(p.evidenceId))
     .sort((a, b) => a.position - b.position)
     .map((p, i) => ({ ...p, position: i + 1 }));
+}
+
+/** Evidence ids a photo plan may use: photos the page loaded for the case, not marked not relevant (SEC-P2W-2). */
+export function choosablePhotoIds(files: Iterable<{ id: string; type: string; relevance?: string | null }>): Set<string> {
+  const out = new Set<string>();
+  for (const f of files) if (f.type === "photo" && f.relevance !== "not_relevant") out.add(f.id);
+  return out;
 }
 
 /** Payload of set_report_photo_choices for a plan (or [] = back to automatic placement). */

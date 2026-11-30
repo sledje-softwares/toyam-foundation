@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  choosablePhotoIds,
+  pollElapsed,
   draftErrorText,
   draftIsCurrent,
   draftStep,
@@ -323,5 +325,65 @@ describe("photo plan", () => {
         [...choices].reverse().map((c, i) => ({ ...c, position: i + 1 })),
       ),
     ).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------
+// WP7c security review (docs/15-security-findings/I-phase2-web.md)
+// ---------------------------------------------------------------------
+describe("SEC-P2W-3 polling cannot become a request flood", () => {
+  it("backs off on failed reads and stops after five in a row", () => {
+    expect(nextPollDelay(0, 1)).toBe(4000);
+    expect(nextPollDelay(0, 2)).toBe(8000);
+    expect(nextPollDelay(60_000, 2)).toBe(20_000);
+    expect(nextPollDelay(60_000, 3)).toBe(30_000);
+    expect(nextPollDelay(0, 5)).toBeNull();
+    expect(nextPollDelay(Number.NaN)).toBeNull();
+  });
+  it("a browser clock behind the server never stretches the budget", () => {
+    const now = 1_000_000_000;
+    // Draft created "2 h in the future" from the browser's view: the tab's own clock counts.
+    expect(pollElapsed(now, now - 10_000, now + 2 * 3_600_000)).toBe(10_000);
+    expect(nextPollDelay(pollElapsed(now, now - 8 * 60_000, now + 3_600_000))).toBeNull();
+    // A draft already 10 min old on load stops at once.
+    expect(nextPollDelay(pollElapsed(now, now, now - 10 * 60_000))).toBeNull();
+    expect(pollElapsed(now, now, Number.NaN)).toBe(0);
+  });
+  it("a whole run is bounded (worst case: always 'still running')", () => {
+    let t = 0;
+    let calls = 0;
+    for (let d = nextPollDelay(t); d !== null; d = nextPollDelay(t)) {
+      t += d;
+      calls++;
+    }
+    expect(calls).toBeLessThanOrEqual(100);
+  });
+});
+
+describe("SEC-P2W-2 photo plan only uses photos the page loaded for this case", () => {
+  const o = parseDraftOutput({
+    fields: [],
+    photos: [
+      { evidence_id: "e8", section_key: "spot", position: 1, caption: "" },
+      { evidence_id: "other-case", section_key: "spot", position: 2, caption: "x" },
+      { evidence_id: "e8", section_key: "spot", position: 3, caption: "dup" },
+      { evidence_id: "pdf", section_key: "spot", position: 4, caption: "" },
+      { evidence_id: "nr", section_key: "spot", position: 5, caption: "" },
+      { evidence_id: "e9", section_key: "spot", position: 6, caption: "Front" },
+    ],
+  })!;
+  const usable = choosablePhotoIds([
+    { id: "e8", type: "photo", relevance: "relevant" },
+    { id: "e9", type: "photo", relevance: "unreviewed" },
+    { id: "pdf", type: "pdf", relevance: "relevant" },
+    { id: "nr", type: "photo", relevance: "not_relevant" },
+  ]);
+  it("drops unknown, non-photo, not-relevant and repeated ids, then renumbers", () => {
+    expect([...usable].sort()).toEqual(["e8", "e9"]);
+    const plan = sectionPlan(o, "spot", usable);
+    expect(planPayload(plan)).toEqual([
+      { evidence_id: "e8", position: 1, caption: null },
+      { evidence_id: "e9", position: 2, caption: "Front" },
+    ]);
   });
 });

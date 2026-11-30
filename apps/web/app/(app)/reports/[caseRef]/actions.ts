@@ -26,6 +26,7 @@ import {
   assistRefsFor,
   FORMAT_MAX_INPUT,
   isStaleAssistError,
+  JUDGEMENT_NOTES_MAX,
   parseDraftReply,
   parseFailure,
   parseFormatReply,
@@ -132,9 +133,9 @@ export async function saveSection(_prev: SectionState, fd: FormData): Promise<Se
   let { data, error } = await write(true);
   // A draft made out of date (new judgement) or an expired Format id: the person still chose these words, so
   // they are saved as theirs (no AI provenance), and told.
-  let staleAssist = false;
+  let staleAssist: string | null = null;
   if (error && Object.keys(assist).length && isStaleAssistError(error)) {
-    staleAssist = true;
+    staleAssist = /Draft is out of date/.test(error.message ?? "") ? STALE_ASSIST_NOTICE : UNKNOWN_ASSIST_NOTICE;
     ({ data, error } = await write(false));
   }
   if (error) {
@@ -155,10 +156,12 @@ export async function saveSection(_prev: SectionState, fd: FormData): Promise<Se
       saved: result.saved.length,
     });
   }
-  return { ...INITIAL_SECTION_STATE, savedAt: Date.now(), saved: result.saved.length, ...(staleAssist ? { notice: STALE_ASSIST_NOTICE } : {}) };
+  return { ...INITIAL_SECTION_STATE, savedAt: Date.now(), saved: result.saved.length, ...(staleAssist ? { notice: staleAssist } : {}) };
 }
 
 const STALE_ASSIST_NOTICE = "The AI draft was out of date (a new judgement was recorded), so the values are recorded as typed by you.";
+/** SEC-P2W-6: an expired Format id (24 h) or an id of another case / field is not called "out of date". */
+const UNKNOWN_ASSIST_NOTICE = "The AI text could no longer be linked to its source, so the values are recorded as typed by you.";
 
 // ---------------------------------------------------------------------
 // 7.5 Relevance and labels
@@ -386,7 +389,13 @@ export async function formatText(input: FormatRequest): Promise<FormatOutcome> {
   return parseFormatReply(r.status, r.body);
 }
 
-const JudgementInput = z.object({ case_id: Id, case_ref: CaseRef, outcome_key: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/), notes: z.string() });
+// Notes are checked trimmed by validateNotes; the raw text is capped too so padding cannot inflate the RPC (SEC-P2W-5).
+const JudgementInput = z.object({
+  case_id: Id,
+  case_ref: CaseRef,
+  outcome_key: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/),
+  notes: z.string().max(JUDGEMENT_NOTES_MAX * 2),
+});
 
 /** record_case_judgement (append-only; the latest counts). The outcome is the person's choice (rule 5). */
 type JudgementResult = { error: string | null; fieldErrors: Record<string, string>; id: string | null };
@@ -396,6 +405,10 @@ export async function recordJudgement(fd: FormData): Promise<JudgementResult> {
   const parsed = JudgementInput.safeParse({ case_id: fd.get("case_id"), case_ref: fd.get("case_ref"), outcome_key: fd.get("outcome_key"), notes: String(fd.get("notes") ?? "") });
   if (!parsed.success) {
     const outcome = parsed.error.issues.some((i) => i.path[0] === "outcome_key");
+    if (!outcome && parsed.error.issues.some((i) => i.path[0] === "notes" && i.code === "too_big")) {
+      const msg = "Keep the notes under 4 000 characters.";
+      return { error: msg, fieldErrors: { notes: msg }, id: null };
+    }
     return { error: outcome ? "Choose an outcome." : RELOAD, fieldErrors: outcome ? { outcome_key: "Choose an outcome." } : {}, id: null };
   }
   const notesError = validateNotes(parsed.data.notes);

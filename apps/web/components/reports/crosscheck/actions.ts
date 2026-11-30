@@ -5,7 +5,7 @@ import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { supabaseEnv } from "@/lib/supabase/env";
 import { mapDbError } from "@/lib/validation/db-errors";
-import type { CrosscheckFinding } from "@/lib/report-workspace";
+import { parseFindings, replyCheckedAt, replyCode } from "@/lib/crosscheck-reply";
 import { runErrorMessage, type AckResult, type CrosscheckRun } from "./model";
 
 const Id = z.guid();
@@ -42,17 +42,22 @@ export async function runCrosscheck(caseId: string): Promise<CrosscheckRun> {
   } catch {
     body = null;
   }
-  const b = body as { ok?: boolean; findings?: CrosscheckFinding[]; checked_at?: string; names?: { failed?: number }; error?: { code?: string; message?: string; retry_after?: number } } | null;
+  const b = body as { ok?: boolean; findings?: unknown; checked_at?: unknown; names?: { failed?: unknown }; error?: { code?: unknown; retry_after?: unknown } } | null;
+  // SEC-P2W-1: only the documented shape reaches the browser (malformed findings dropped, codes checked).
   if (res.ok && b?.ok && Array.isArray(b.findings)) {
-    return { ok: true, findings: b.findings, checkedAt: b.checked_at ?? new Date().toISOString(), namesFailed: b.names?.failed ?? 0 };
+    const failed = Number(b.names?.failed);
+    return { ok: true, findings: parseFindings(b.findings), checkedAt: replyCheckedAt(b.checked_at), namesFailed: Number.isInteger(failed) && failed > 0 ? failed : 0 };
   }
-  const code = b?.error?.code ?? (res.status === 401 ? "unauthorized" : "internal");
-  return { ok: false, code, message: runErrorMessage(code), retryAfter: typeof b?.error?.retry_after === "number" ? b.error.retry_after : undefined };
+  const code = replyCode(b?.error?.code, res.status === 401 ? "unauthorized" : "internal");
+  const ra = Number(b?.error?.retry_after);
+  return { ok: false, code, message: runErrorMessage(code), retryAfter: Number.isFinite(ra) && ra > 0 ? Math.min(Math.ceil(ra), 86_400) : undefined };
 }
 
 /** "Values are fine": a note is required; a changed value gives a new fingerprint and the finding comes back. */
 export async function acknowledgeFinding(caseId: string, fingerprint: string, note: string): Promise<AckResult> {
   await requireRole(STAFF_ROLES);
+  // A server action is a public endpoint: arguments may be anything (SEC-P2W-4).
+  if (typeof caseId !== "string" || typeof fingerprint !== "string" || typeof note !== "string") return { ok: false, message: "Reload the page and try again." };
   const n = note.trim();
   if (!Id.safeParse(caseId).success || !Fingerprint.safeParse(fingerprint).success) return { ok: false, message: "Reload the page and try again." };
   if (n.length < 1 || n.length > 500) return { ok: false, message: "Write a short note (up to 500 characters) on why the values are fine." };
