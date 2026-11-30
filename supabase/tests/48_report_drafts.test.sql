@@ -196,6 +196,12 @@ select matches(pg_temp.svc($$select public.report_assist_finish(pg_temp.id('d1_a
     '^22023', '[28] hashes must be SHA-256 hex');
 select matches(pg_temp.svc($$select public.report_assist_finish(pg_temp.id('d1_a'), pg_temp.done('Story', 'Repudiate') #- '{draft,output}')$$),
     '^22023', '[29] a done draft needs output');
+-- D71 (20261130900000): a finished draft pre-fills the EMPTY boxes. D1's story holds office text so [35]-[37] still
+-- test accepting a draft value over an existing value; status stays empty and is pre-filled (pre-fill: 51_draft_prefill)
+insert into public.case_field_values (case_id, field_id, value, source)
+select c.id, f.id, 'Office story', 'office'
+  from public.cases c join public.case_template_fields f on f.template_id = c.template_id and f.key = 'story'
+ where c.id = '48300000-0000-4000-8000-000000000001';
 select is(pg_temp.svc($$select public.report_assist_finish(pg_temp.id('d1_a'), pg_temp.done(E'The vehicle was not at the spot.', 'Repudiate', '48800000-0000-4000-8000-000000000001'))$$),
     'ok', '[30] service role finishes the draft');
 select ok((pg_temp.drow(pg_temp.id('d1'))).status = 'done' and (pg_temp.drow(pg_temp.id('d1'))).output is not null
@@ -211,7 +217,7 @@ select throws_ok($$delete from public.report_drafts where id = pg_temp.id('d1')$
 -- [35-44] save_case_field_values with a draft id
 -- =====================================================================
 select pg_temp.as_user('48000000-0000-4000-8000-0000000000c1');
-select is(public.save_case_field_values('48300000-0000-4000-8000-000000000001', '{"story":"The vehicle was not at the spot."}', '{"story":null}',
+select is(public.save_case_field_values('48300000-0000-4000-8000-000000000001', '{"story":"The vehicle was not at the spot."}', '{"story":"Office story"}',
                                         jsonb_build_object('story', pg_temp.id('d1'))) -> 'saved', '["story"]'::jsonb,
     '[35] any staff in scope accepts a draft value (not only the requester)');
 select is((pg_temp.val('48300000-0000-4000-8000-000000000001', 'story')).source::text, 'llm', '[36] equal to the draft -> llm');
@@ -219,7 +225,7 @@ select is((pg_temp.val('48300000-0000-4000-8000-000000000001', 'story')).source_
     jsonb_build_object('id', pg_temp.id('d1'), 'action', 'draft', 'model', 'claude-haiku-5-5',
                        'refs', '["48800000-0000-4000-8000-000000000001"]'::jsonb, 'edited', false, 'judgement_id', pg_temp.id('j1')),
     '[37] source_ref.assist: draft, judgement id, refs of that field from the stored output');
-select lives_ok($$select public.save_case_field_values('48300000-0000-4000-8000-000000000001', '{"status":"Recommended"}', '{"status":null}',
+select lives_ok($$select public.save_case_field_values('48300000-0000-4000-8000-000000000001', '{"status":"Recommended"}', '{"status":"Repudiate"}',
                    jsonb_build_object('status', pg_temp.id('d1')))$$, '[38] a different value with the draft id');
 select ok((pg_temp.val('48300000-0000-4000-8000-000000000001', 'status')).source::text = 'office'
       and (pg_temp.val('48300000-0000-4000-8000-000000000001', 'status')).source_ref -> 'assist' ->> 'edited' = 'true',

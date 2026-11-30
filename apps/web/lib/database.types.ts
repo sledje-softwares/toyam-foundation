@@ -2172,6 +2172,11 @@ isOneToOne: false
               "field_last_read_at": string,"staff_last_read_at": string
             }[]
                            },
+"case_unreviewed_ai_fields":
+{ Args: { "p_case_id": string }; Returns: {
+              "draft_id": string,"field_key": string,"section_key": string
+            }[]
+                           },
 "claim_intake_retries":
 { Args: { "p_limit"?: number }; Returns: {
               "id": string,"raw_storage_path": string
@@ -2322,6 +2327,9 @@ isOneToOne: false
                            },
 "load_evidence_categories":
 { Args: { "p_categories": Json }; Returns: number
+                           },
+"mark_fields_reviewed":
+{ Args: { "p_case_id": string,"p_field_keys": (string)[] }; Returns: number
                            },
 "mark_thread_read":
 { Args: { "p_case_id": string }; Returns: undefined
