@@ -16,7 +16,14 @@ import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, isMissingColumn } from "@/lib/evidence-item";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
-import type { SectionPanel } from "@/lib/report-workspace";
+import {
+  groupMandatoryPending,
+  threadAwaitingReply,
+  unreviewedDraftCount,
+  type GapData,
+  type SectionPanel,
+  type ThreadMessageLite,
+} from "@/lib/report-workspace";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -64,7 +71,53 @@ export type Workspace = {
   sendTarget: SendTarget | null;
   /** Field values by key (subject / file name patterns). */
   valuesByKey: Record<string, string>;
+  /** Field key -> section key (cross-check badges open the right section). */
+  sectionOfField: Record<string, string>;
+  /** Field key -> label (cross-check popovers and gap lines name the field). */
+  labelOfField: Record<string, string>;
+  /** The advisory gap checklist, rules only (docs/17 E); the browser adds the cross-check counts. */
+  gaps: GapData;
 };
+
+/** Phase 2 tables are newer than the generated types: read them through a loose view of the client. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Loose = { from: (t: string) => any };
+
+const PLACEHOLDER = /\[to be confirmed/i;
+
+/** The gap checklist inputs that need their own reads (judgement, draft, mandatory checklist items, thread). */
+async function loadGapExtras(supabase: Supabase, caseId: string, templateId: string | null) {
+  const loose = supabase as unknown as Loose;
+  const [tplRes, judgementRes, draftRes, checklistRes, tasksRes, msgRes] = await Promise.all([
+    templateId ? loose.from("case_templates").select("judgement").eq("id", templateId).maybeSingle() : null,
+    loose.from("case_judgements").select("id").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
+    loose.from("report_drafts").select("id, judgement_id, status, output").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
+    supabase.from("v_case_checklist").select("task_id, is_mandatory, status").eq("case_id", caseId).eq("is_mandatory", true).eq("status", "pending").limit(500),
+    supabase.from("tasks").select("id, title, status").eq("case_id", caseId).neq("status", "cancelled").limit(200),
+    supabase
+      .from("case_messages")
+      .select("created_at, kind, visibility, withdrawn_at, sender:profiles!case_messages_sender_id_fkey(role)")
+      .eq("case_id", caseId)
+      .order("created_at", { ascending: false })
+      .limit(60),
+  ]);
+  return {
+    hasJudgement: !!(tplRes?.data as { judgement: unknown } | null)?.judgement,
+    judgementId: ((judgementRes.data as { id: string }[] | null)?.[0]?.id ?? null) as string | null,
+    draft: ((draftRes.data as { id: string; judgement_id: string; status: string; output: { fields?: { key: string; value: string; kind: string }[] } | null }[] | null)?.[0] ?? null),
+    checklist: checklistRes.data ?? [],
+    tasks: tasksRes.data ?? [],
+    messages: (msgRes.data ?? []).map(
+      (m): ThreadMessageLite => ({
+        created_at: m.created_at,
+        kind: m.kind,
+        visibility: m.visibility,
+        withdrawn: !!m.withdrawn_at,
+        senderRole: one(m.sender)?.role ?? null,
+      }),
+    ),
+  };
+}
 
 const PANEL_EVIDENCE =
   "id, case_id, sha256, size_bytes, evidence_type, mime_type, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
@@ -280,6 +333,25 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     ? { to_addresses: t.to_addresses ?? [], cc_addresses: t.cc_addresses ?? [], original_subject: t.original_subject ?? null }
     : null;
   const valuesByKey = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.value] as const)));
+  const sectionOfField = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, s.key] as const)));
+  const labelOfField = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.label] as const)));
+
+  const extras = await loadGapExtras(supabase, c.id, tpl?.id ?? null);
+  const taskTitles = Object.fromEntries(extras.tasks.map((t) => [t.id, t.title]));
+  const liveTaskIds = new Set(extras.tasks.map((t) => t.id));
+  const gaps: GapData = {
+    evidence: sections
+      .filter((s) => (sectionPanels[s.id]?.categories.length ?? 0) > 0 && sectionPanels[s.id].matched.length === 0)
+      .map((s) => ({ sectionKey: s.key, title: s.title, categories: sectionPanels[s.id].categories.map((k) => k.name) })),
+    checklist: groupMandatoryPending(extras.checklist.filter((r) => liveTaskIds.has(r.task_id)), taskTitles),
+    thread: threadAwaitingReply(extras.messages),
+    judgementMissing: extras.hasJudgement && !extras.judgementId,
+    draftReview:
+      extras.draft && extras.draft.status === "done" && extras.draft.judgement_id === extras.judgementId
+        ? { count: unreviewedDraftCount(extras.draft.output?.fields, valuesByKey) }
+        : null,
+    placeholders: sections.flatMap((s) => s.fields.filter((f) => PLACEHOLDER.test(f.value)).map((f) => ({ sectionKey: s.key, fieldKey: f.key, label: f.label }))),
+  };
 
   return {
     case: base,
@@ -295,5 +367,8 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     sends,
     sendTarget,
     valuesByKey,
+    sectionOfField,
+    labelOfField,
+    gaps,
   };
 }
