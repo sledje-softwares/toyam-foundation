@@ -1,4 +1,6 @@
 import type { CrosscheckFinding } from "@/lib/report-workspace";
+import { displayFieldValue } from "@/lib/date-input";
+import { formatINR } from "@/lib/format";
 
 /** What the server action hands the browser (never throws; the page shows the message). */
 export type CrosscheckRun =
@@ -73,4 +75,35 @@ export function badgeText(f: Pick<CrosscheckFinding, "status" | "values">): stri
     default:
       return "Checked · fine";
   }
+}
+
+/** A compared value as the person reads it: dd/mm/yyyy, dd/mm/yyyy hh:mm, ₹ with Indian grouping; anything else as is. */
+export function findingValueText(kind: string, value: string): string {
+  const v = value.trim();
+  if (kind === "date" || kind === "datetime") return displayFieldValue(kind, v) ?? v;
+  if (kind === "amount") {
+    const n = Number(v.replace(/[₹,\s]|rs\.?/gi, ""));
+    return v !== "" && Number.isFinite(n) ? formatINR(n) : v;
+  }
+  return v;
+}
+
+/** The sentence at the top of the panel. Built here: the stored reason names field keys and prints raw values. */
+export function findingHeadline(f: Pick<CrosscheckFinding, "status" | "values" | "decided_by">): string {
+  if (f.status === "acknowledged") return "Marked as fine";
+  if (f.status === "mismatch") return "These values differ.";
+  return f.values.length < 2 ? "Only one source so far, so there is nothing to compare it with." : "The values could not be matched with certainty.";
+}
+
+/**
+ * The finding to show beside a field. A "not confirmed" mark under an empty field only says that nothing was typed
+ * (nothing to confirm, no decision to make), so it is left out; a mismatch always shows.
+ */
+export function visibleFindingForField<T extends Pick<CrosscheckFinding, "status" | "values" | "field_keys">>(
+  best: T | null,
+  fieldKey: string,
+): T | null {
+  if (!best) return null;
+  if (best.status === "unconfirmed" && !best.values.some((v) => v.source === "report" && v.field_key === fieldKey && v.value.trim() !== "")) return null;
+  return best;
 }

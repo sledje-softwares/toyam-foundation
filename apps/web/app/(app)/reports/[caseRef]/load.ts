@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/lib/database.types";
 import {
   bestMatchOrigins,
   bestMatchScores,
@@ -79,19 +80,20 @@ export type Workspace = {
   gaps: GapData;
 };
 
-/** Phase 2 tables are newer than the generated types: read them through a loose view of the client. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Loose = { from: (t: string) => any };
+/** The `fields` list of a draft's stored output (Json column), or null when it has none. */
+export function draftFields(output: Json): { key: string; value: string; kind: string }[] | null {
+  const f = output && typeof output === "object" && !Array.isArray(output) ? output.fields : null;
+  return Array.isArray(f) ? (f as { key: string; value: string; kind: string }[]) : null;
+}
 
 const PLACEHOLDER = /\[to be confirmed/i;
 
 /** The gap checklist inputs that need their own reads (judgement, draft, mandatory checklist items, thread). */
 async function loadGapExtras(supabase: Supabase, caseId: string, templateId: string | null) {
-  const loose = supabase as unknown as Loose;
   const [tplRes, judgementRes, draftRes, checklistRes, tasksRes, msgRes] = await Promise.all([
-    templateId ? loose.from("case_templates").select("judgement").eq("id", templateId).maybeSingle() : null,
-    loose.from("case_judgements").select("id").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
-    loose.from("report_drafts").select("id, judgement_id, status, output").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
+    templateId ? supabase.from("case_templates").select("judgement").eq("id", templateId).maybeSingle() : null,
+    supabase.from("case_judgements").select("id").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
+    supabase.from("report_drafts").select("id, judgement_id, status, output").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
     supabase.from("v_case_checklist").select("task_id, is_mandatory, status").eq("case_id", caseId).eq("is_mandatory", true).eq("status", "pending").limit(500),
     supabase.from("tasks").select("id, title, status").eq("case_id", caseId).neq("status", "cancelled").limit(200),
     supabase
@@ -102,9 +104,9 @@ async function loadGapExtras(supabase: Supabase, caseId: string, templateId: str
       .limit(60),
   ]);
   return {
-    hasJudgement: !!(tplRes?.data as { judgement: unknown } | null)?.judgement,
-    judgementId: ((judgementRes.data as { id: string }[] | null)?.[0]?.id ?? null) as string | null,
-    draft: ((draftRes.data as { id: string; judgement_id: string; status: string; output: { fields?: { key: string; value: string; kind: string }[] } | null }[] | null)?.[0] ?? null),
+    hasJudgement: !!tplRes?.data?.judgement,
+    judgementId: judgementRes.data?.[0]?.id ?? null,
+    draft: draftRes.data?.[0] ?? null,
     checklist: checklistRes.data ?? [],
     tasks: tasksRes.data ?? [],
     messages: (msgRes.data ?? []).map(
@@ -348,7 +350,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     judgementMissing: extras.hasJudgement && !extras.judgementId,
     draftReview:
       extras.draft && extras.draft.status === "done" && extras.draft.judgement_id === extras.judgementId
-        ? { count: unreviewedDraftCount(extras.draft.output?.fields, valuesByKey) }
+        ? { count: unreviewedDraftCount(draftFields(extras.draft.output), valuesByKey) }
         : null,
     placeholders: sections.flatMap((s) => s.fields.filter((f) => PLACEHOLDER.test(f.value)).map((f) => ({ sectionKey: s.key, fieldKey: f.key, label: f.label }))),
   };

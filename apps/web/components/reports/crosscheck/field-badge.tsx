@@ -5,7 +5,7 @@ import { FIELD_PREFIX } from "@/lib/reports";
 import { findingForField, SOURCE_LABEL, type CrosscheckFinding } from "@/lib/report-workspace";
 import { toast } from "@/components/ui";
 import { gotoSection } from "../goto";
-import { badgeText, canUseValue } from "./model";
+import { badgeText, canUseValue, findingHeadline, findingValueText, visibleFindingForField } from "./model";
 import { useReportChecks } from "./provider";
 
 /** Sets a text input / textarea the way typing would, so dirty tracking and the unsaved guard see it. */
@@ -60,8 +60,7 @@ function Panel({ finding, fieldKey, onClose }: { finding: CrosscheckFinding; fie
       aria-label="Fact check"
       className="fixed inset-x-3 bottom-3 z-40 max-h-[75vh] overflow-y-auto rounded-xl border border-border bg-surface p-4 text-sm shadow-lg sm:absolute sm:inset-x-auto sm:bottom-auto sm:left-0 sm:top-full sm:mt-1 sm:w-[24rem] sm:max-w-[calc(100vw-2rem)]"
     >
-      <p className="font-medium text-text">{finding.status === "acknowledged" ? "Marked as fine" : finding.reason}</p>
-      {finding.status === "acknowledged" && <p className="mt-0.5 text-xs text-text-muted">{finding.reason}</p>}
+      <p className="font-medium text-text">{findingHeadline(finding)}</p>
       {finding.decided_by === "model" && finding.status !== "acknowledged" && (
         <p className="mt-0.5 text-xs text-text-muted">The names were compared by AI. It can be wrong: you decide.</p>
       )}
@@ -69,6 +68,7 @@ function Panel({ finding, fieldKey, onClose }: { finding: CrosscheckFinding; fie
         {finding.values.map((v, i) => {
           const sameField = v.source === "report" && v.field_key === fieldKey;
           const lbl = v.field_key !== fieldKey ? checks.labelOfField[v.field_key] : null;
+          const text = findingValueText(finding.kind, v.value);
           return (
             <li key={`${v.source}-${v.field_key}-${i}`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <div className="min-w-0">
@@ -76,7 +76,7 @@ function Panel({ finding, fieldKey, onClose }: { finding: CrosscheckFinding; fie
                   {SOURCE_LABEL[v.source]}
                   {lbl ? ` · ${lbl}` : ""}
                 </div>
-                <div className="break-words text-text">{v.value || <em className="text-text-muted">empty</em>}</div>
+                <div className="break-words text-text">{text || <em className="text-text-muted">empty</em>}</div>
               </div>
               {open && checks.editable && !sameField && v.source !== "report" && v.value && canUseValue(finding.kind) && (
                 <button type="button" className="min-h-11 text-sm font-medium text-primary hover:underline sm:min-h-8" onClick={() => placeValue(fieldKey, v.value)}>
@@ -135,7 +135,7 @@ export function FieldCrosscheckBadge({ fieldKey }: { fieldKey: string }) {
   const checks = useReportChecks();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
-  const finding = checks ? findingForField(checks.findings, fieldKey) : null;
+  const finding = checks ? visibleFindingForField(findingForField(checks.findings, fieldKey), fieldKey) : null;
 
   useEffect(() => {
     if (!open) return;

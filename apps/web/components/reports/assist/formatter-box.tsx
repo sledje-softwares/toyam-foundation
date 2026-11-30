@@ -47,6 +47,22 @@ export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const open = !!ctx?.box.open;
 
+  // Toasts sit above the open box instead of under it (the toast host adds --toast-offset to its bottom).
+  const boxRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!open || !el) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty("--toast-offset", `${el.offsetHeight + 8}px`);
+    set();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(set);
+    ro?.observe(el);
+    return () => {
+      ro?.disconnect();
+      root.style.removeProperty("--toast-offset");
+    };
+  }, [open]);
+
   const toggle = () => ctx?.setBox((b) => ({ ...b, open: !b.open }));
   useShortcut("alt+j", toggle, {
     description: "Open or close the formatter box",
@@ -149,6 +165,7 @@ export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
       )}
       {open && (
         <section
+          ref={boxRef}
           id="formatter-box"
           aria-label="Formatter box"
           onKeyDown={(e) => {

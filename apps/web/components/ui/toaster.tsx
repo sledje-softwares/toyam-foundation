@@ -179,7 +179,7 @@ export function Toaster() {
       aria-live="polite"
       aria-relevant="additions"
       className="pointer-events-none fixed inset-x-3 z-[70] flex flex-col gap-2 sm:left-auto sm:right-4 sm:w-96"
-      style={{ bottom: "calc(1rem + var(--safe-bottom) + var(--sticky-actions-height, 0px))" }}
+      style={{ bottom: "calc(1rem + var(--safe-bottom) + var(--sticky-actions-height, 0px) + var(--toast-offset, 0px))" }}
     >
       {items.map((i) => (
         <ToastItem key={i.id} item={i} onClose={dismiss} />
