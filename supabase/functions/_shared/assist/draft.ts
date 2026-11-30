@@ -29,7 +29,7 @@ export function stubDraft(t: TemplateModel, bundle: Bundle, outcome: Outcome, no
   for (const s of t.sections) {
     for (const f of s.fields) {
       if (!f.draft) continue;
-      if (f.key in outcome.sets) {
+      if (Object.prototype.hasOwnProperty.call(outcome.sets, f.key)) {
         let v = outcome.sets[f.key] ?? '';
         if (notes.includes(STUB_CONTRADICT) && !contradicted) {
           contradicted = true;
@@ -81,11 +81,22 @@ export type DraftRun =
   | { ok: true; output: DraftOutput; hashes: Record<string, string>; evidenceIds: string[]; usages: Usage[]; model: string; latencyMs: number; redactions: number; attempts: number }
   | { ok: false; errorCode: DraftErrorCode; usages: Usage[]; model: string; latencyMs: number; attempts: number };
 
+/** A retry needs at least this much (or a quarter of DRAFT_TIMEOUT_MS, if less) left (SEC-AS-7). */
+export const MIN_RETRY_MS = 20_000;
+
+/**
+ * Both attempts together stay within the request's `timeoutMs` (DRAFT_TIMEOUT_MS): the retry gets what the first
+ * attempt left, and is skipped when that is under MIN_RETRY_MS. Two full-length attempts would outlive the platform's
+ * wall-clock limit (150 s on the free plan), the isolate would be stopped before `report_assist_finish`, and the paid
+ * call would never reach the usage row or the budget (SEC-AS-7).
+ */
 export async function runDraft(adapter: TextAdapter, prepared: PreparedDraft, vin: ValidateInput): Promise<DraftRun> {
   const usages: Usage[] = [];
   let latencyMs = 0;
   let model = adapter.model;
   let req = prepared.request;
+  const budgetMs = prepared.request.timeoutMs;
+  const minRetryMs = Math.min(MIN_RETRY_MS, Math.floor(budgetMs / 4));
   for (let attempt = 1; attempt <= 2; attempt++) {
     const r = await adapter.complete(req);
     usages.push(r.usage);
@@ -97,9 +108,11 @@ export async function runDraft(adapter: TextAdapter, prepared: PreparedDraft, vi
     model = r.model;
     const v = validateDraft(r.text, vin);
     if (v.ok) return { ok: true, output: v.output, hashes: v.hashes, evidenceIds: v.evidenceIds, usages, model, latencyMs, redactions: v.redactions, attempts: attempt };
-    if (attempt === 2) return { ok: false, errorCode: v.code, usages, model, latencyMs, attempts: attempt };
+    const left = budgetMs - latencyMs;
+    if (attempt === 2 || left < minRetryMs) return { ok: false, errorCode: v.code, usages, model, latencyMs, attempts: attempt };
     req = {
       ...prepared.request,
+      timeoutMs: left,
       turns: [...prepared.request.turns, { role: 'assistant', text: clip(r.text, 60_000) }, { role: 'user', text: retryNote(v.errors) }],
     };
   }

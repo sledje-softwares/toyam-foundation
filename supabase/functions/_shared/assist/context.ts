@@ -287,11 +287,25 @@ export function buildFiles(
 ): FileModel[] {
   const cat = new Map(categories.map((c) => [c.id, c]));
   const task = new Map(tasks.map((t) => [t.id, t.title]));
+  // SEC-AS-8: rows grouped by file once (was a filter over every row per file: files × rows).
+  const by = <T extends { evidence_id: string }>(rows: T[]) => {
+    const m = new Map<string, T[]>();
+    for (const r of rows) {
+      const list = m.get(r.evidence_id);
+      if (list) list.push(r);
+      else m.set(r.evidence_id, [r]);
+    }
+    return m;
+  };
+  const labelsBy = by(labels);
+  const commentsBy = by(comments);
+  const ocrBy = by(ocr);
+  const matchesBy = by(matches);
   return usableEvidence(evidence, caseId).map((e) => {
-    const own = labels.filter((l) => l.evidence_id === e.id);
+    const own = labelsBy.get(e.id) ?? [];
     const active = own.filter((l) => l.is_active);
-    const pages = ocr
-      .filter((o) => o.evidence_id === e.id && typeof o.text === 'string' && o.text.trim() && o.is_current !== false)
+    const pages = (ocrBy.get(e.id) ?? [])
+      .filter((o) => typeof o.text === 'string' && o.text.trim() && o.is_current !== false)
       .sort((a, b) => (a.page_no ?? 1) - (b.page_no ?? 1));
     return {
       id: e.id,
@@ -305,12 +319,12 @@ export function buildFiles(
         .map((c) => ({ code: c.code, name: c.name })),
       description: aiText(own, 'description'),
       transcript: aiText(own, 'transcript'),
-      comments: comments
-        .filter((c) => c.evidence_id === e.id && c.body.trim())
+      comments: (commentsBy.get(e.id) ?? [])
+        .filter((c) => c.body.trim())
         .sort((a, b) => a.created_at.localeCompare(b.created_at))
         .map((c) => c.body),
       ocr: pages.length ? pages.map((p) => p.text as string).join('\n') : null,
-      matchedKeys: [...new Set(matches.filter((m) => m.evidence_id === e.id).map((m) => fieldKeyById.get(m.field_id)).filter((k): k is string => !!k))].sort(),
+      matchedKeys: [...new Set((matchesBy.get(e.id) ?? []).map((m) => fieldKeyById.get(m.field_id)).filter((k): k is string => !!k))].sort(),
       taskTitle: e.task_id ? task.get(e.task_id) ?? null : null,
     };
   });

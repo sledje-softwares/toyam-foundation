@@ -4,7 +4,7 @@
 // provider's error text or the API key — only a code, the HTTP status and a retry hint.
 import type { Effort, JsonMode } from './config.ts';
 
-export type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal }) => Promise<{
+export type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal; redirect?: 'error' }) => Promise<{
   status: number;
   headers: { get(name: string): string | null };
   text(): Promise<string>;
@@ -106,7 +106,8 @@ export async function timedFetch(
   });
   try {
     const work = (async () => {
-      const res = await fetchFn(url, { ...init, signal: ctl.signal });
+      // SEC-AS-4: never follow a redirect (the key header would go along; a redirect could point inside the platform)
+      const res = await fetchFn(url, { ...init, signal: ctl.signal, redirect: 'error' });
       const body = await res.text();
       return { status: res.status, headers: res.headers, body };
     })();
