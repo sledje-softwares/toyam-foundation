@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { liveView, pickEmptyInLive } from "./live";
+import { liveView } from "./live";
 import { reviewSuggestions } from "@/lib/report-draft";
 
 const s = { type: "text", value: "Maruti Swift", current: "" };
@@ -36,18 +36,12 @@ describe("Accept asks first when the box has text (rule: AI never replaces text 
   });
 });
 
-describe("Accept all empty", () => {
-  const xs = [
-    { key: "a", type: "text", current: "" },
-    { key: "b", type: "text", current: "" },
-    { key: "c", type: "text", current: "" },
-  ];
-  it("skips boxes the user typed into since the draft arrived", () => {
-    const live: Record<string, string | null> = { a: "", b: "my text", c: null };
-    expect(pickEmptyInLive(xs, (x) => live[x.key]).map((x) => x.key)).toEqual(["a", "c"]);
-  });
-  it("skips a box whose saved text was kept and emptied nowhere", () => {
-    expect(pickEmptyInLive([{ key: "d", type: "text", current: "saved" }], () => null)).toEqual([]);
+describe("Accept all empty is gone (D71: the draft pre-fills empty boxes on the server)", () => {
+  it("no report component offers it or keeps its helpers", () => {
+    for (const f of ["./section-draft.tsx", "./live.ts", "./field-suggestion.tsx", "../section-editor.tsx", "../workspace.tsx"]) {
+      const src = readFileSync(new URL(f, import.meta.url), "utf8");
+      expect(src).not.toMatch(/Accept all empty|pickEmptyInLive|readLiveValueInPage|onAcceptMany/);
+    }
   });
 });
 

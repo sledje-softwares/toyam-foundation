@@ -30,18 +30,3 @@ export function liveView(s: Pick<Suggestion, "type" | "value" | "current">, live
   const unsaved = live !== null && !sameValue(s.type, live, s.current) && live.trim() !== "";
   return { kind, current, unsaved, needsConfirm: kind === "change" };
 }
-
-/** The live value of a field anywhere on the page (the draft bar sits outside the form). null = not in the DOM / unknown. */
-export function readLiveValueInPage(key: string, type: string): string | null {
-  const el = document.querySelector<HTMLElement>(`[name="${CSS.escape(FIELD_PREFIX + key)}"]`);
-  const form = el ? (el as HTMLInputElement).form : null;
-  return readLiveValue(form, key, type);
-}
-
-/**
- * "Accept all empty": only boxes that are empty in the LIVE form. A box the user typed into (even unsaved) is
- * skipped; when the live value cannot be read the saved value decides.
- */
-export function pickEmptyInLive<T extends Pick<Suggestion, "key" | "type" | "current">>(xs: T[], getLive: (x: T) => string | null): T[] {
-  return xs.filter((x) => (getLive(x) ?? x.current).trim() === "");
-}

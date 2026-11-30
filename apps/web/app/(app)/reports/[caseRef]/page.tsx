@@ -20,6 +20,7 @@ import { ApprovalCard } from "@/components/reports/approval-card";
 import { SendCard } from "@/components/reports/send-card";
 import { ReportChecksProvider } from "@/components/reports/crosscheck/provider";
 import { ReportWorkspaceWithChecks } from "@/components/reports/workspace-with-checks";
+import { AiReviewProvider } from "@/components/reports/review/context";
 import { loadAssistState } from "@/lib/report-draft";
 import { readReportEmail, REPORT_FORMATS, reportSenderMode, sendDefaults, sendModel } from "@/lib/report-send";
 import {
@@ -28,6 +29,7 @@ import {
   decideApproval,
   evidenceLink,
   formatText,
+  markFieldsReviewed,
   recordJudgement,
   requestApproval,
   saveSection,
@@ -223,6 +225,7 @@ export default async function ReportWorkspacePage({
           gaps={ws.gaps}
           tasksHref={tasksHref}
         >
+          <AiReviewProvider caseId={c.id} caseRef={c.case_ref} editable={lock.editable} items={ws.aiUnreviewed} markAction={markFieldsReviewed}>
           <ApprovalCard
             caseId={c.id}
             caseRef={c.case_ref}
@@ -273,6 +276,7 @@ export default async function ReportWorkspacePage({
               prominentJudgement={c.status === "office_review"}
             />
           )}
+          </AiReviewProvider>
         </ReportChecksProvider>
       )}
     </>

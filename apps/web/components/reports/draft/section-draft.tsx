@@ -3,14 +3,12 @@
 import { useMemo, useState, useTransition } from "react";
 import type { ActionResult } from "@/lib/reports";
 import type { EvidenceItem } from "@/lib/evidence-item";
-import { choosablePhotoIds, planMatchesChoices, planPayload, sectionPlan, type Suggestion } from "@/lib/report-draft";
+import { choosablePhotoIds, planMatchesChoices, planPayload, sectionPlan } from "@/lib/report-draft";
 import { Button, toast, useConfirm } from "@/components/ui";
 import { EvidenceThumb } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { AiIcon } from "../assist/rich-text";
-import { useAssist } from "../assist/context";
 import { useDraft } from "./context";
-import { pickEmptyInLive, readLiveValueInPage } from "./live";
 
 export type SetPhotosAction = (input: {
   case_id: string;
@@ -21,13 +19,13 @@ export type SetPhotosAction = (input: {
 }) => Promise<ActionResult>;
 
 /**
- * Top of an open section while an AI draft is under review (docs/17 §C5): how many suggestions wait here, with
- * **Accept all empty** (only `fill` suggestions, into the form, unsaved), and the section's photo plan with
- * **Accept photos** / **Keep current**; a section with chosen photos offers **Reset to automatic**.
+ * Top of an open section while an AI draft is under review (docs/17 §C5): how many suggestions wait here (each is
+ * accepted under its own box; the draft already pre-filled the empty boxes, D71, so there is no "accept all"), and the
+ * section's photo plan with **Accept photos** / **Keep current**; a section with chosen photos offers
+ * **Reset to automatic**.
  */
 export function SectionDraftBar({ sectionKey, setPhotos }: { sectionKey: string; setPhotos: SetPhotosAction | null }) {
   const d = useDraft();
-  const bridge = useAssist()?.bridge ?? null;
   const confirm = useConfirm();
   const [kept, setKept] = useState<Set<string>>(() => new Set());
   const [pending, start] = useTransition();
@@ -43,15 +41,10 @@ export function SectionDraftBar({ sectionKey, setPhotos }: { sectionKey: string;
     [photoChoices, sectionKey],
   );
   const planItems = useMemo(() => plan.flatMap((p) => (files?.has(p.evidenceId) ? [files.get(p.evidenceId)!] : [])), [plan, files]);
-  const editing = !!bridge && bridge.sectionKey === sectionKey;
-  const onAcceptMany = (xs: Suggestion[]) => {
-    for (const x of xs) bridge?.apply(x.key, x.value, d?.row?.id ?? null);
-  };
   const viewer = useViewerList<EvidenceItem>(planItems);
   if (!d) return null;
 
   const here = d.current ? d.suggestions.filter((s) => s.sectionKey === sectionKey && s.kind !== "same" && !d.decided.has(s.key)) : [];
-  const fills = here.filter((s) => s.kind === "fill");
   const showPlan = d.current && !!setPhotos && plan.length > 0 && !planMatchesChoices(plan, chosen) && !kept.has(d.row!.id);
   const canReset = d.editable && !!setPhotos && chosen.length > 0;
   if (!here.length && !showPlan && !canReset) return null;
@@ -79,28 +72,6 @@ export function SectionDraftBar({ sectionKey, setPhotos }: { sectionKey: string;
             <AiIcon />
             {here.length} AI {here.length === 1 ? "suggestion" : "suggestions"} in this section
           </span>
-          {editing && fills.length > 1 && (
-            <Button
-              variant="secondary"
-              className="sm:ml-auto"
-              onClick={() => {
-                // Only boxes still empty in the live form; anything typed since the draft arrived stays as it is.
-                const empty = pickEmptyInLive(fills, (x) => readLiveValueInPage(x.key, x.type));
-                if (!empty.length) {
-                  toast({ kind: "info", message: "No empty boxes left: nothing was changed." });
-                  return;
-                }
-                onAcceptMany(empty);
-                for (const s of empty) d.decide(s.key, "accepted");
-                toast({
-                  kind: "success",
-                  message: `Filled ${empty.length} empty ${empty.length === 1 ? "box" : "boxes"} with the AI text. Check them, then save.`,
-                });
-              }}
-            >
-              Accept all empty ({fills.length})
-            </Button>
-          )}
         </div>
       )}
 

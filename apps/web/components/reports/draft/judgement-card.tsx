@@ -8,9 +8,7 @@ import {
   draftErrorText,
   draftStep,
   elapsedText,
-  nextPending,
   outcomeEffects,
-  pendingBySection,
   reviewCounts,
   validateNotes,
   type FieldMeta,
@@ -19,6 +17,8 @@ import { Button, toast, useConfirm, useShortcut } from "@/components/ui";
 import { gotoSection } from "../goto";
 import { AiIcon } from "../assist/rich-text";
 import { useDraft } from "./context";
+import { useAiReview } from "../review/context";
+import { nextStop, reviewCountsBySection, type ReviewStop } from "@/lib/report-review";
 
 export type RecordJudgementAction = (fd: FormData) => Promise<{
   error: string | null;
@@ -212,26 +212,32 @@ function Progress() {
 
 function ReviewSummary({ fieldMeta, sections, again }: { fieldMeta: FieldMeta[]; sections: { key: string; title: string }[]; again: React.ReactNode }) {
   const d = useDraft()!;
+  const review = useAiReview();
   const out = d.row?.output;
   const decidedSet = useMemo(() => new Set(d.decided.keys()), [d.decided]);
   const counts = reviewCounts(d.suggestions, decidedSet);
-  const bySection = pendingBySection(d.suggestions, decidedSet);
   const order = sections.map((s) => s.key);
+  const fieldOrder = useMemo(() => fieldMeta.map((f) => f.key), [fieldMeta]);
   const labels = new Map(fieldMeta.map((f) => [f.key, f.label]));
   const [openExtra, setOpenExtra] = useState(false);
+  // D71: what needs the office now = boxes the draft pre-filled and nobody reviewed + suggestions beside their text.
+  const boxes = review?.items.length ?? 0;
+  const stops: ReviewStop[] = [
+    ...(review?.items ?? []).map((i) => ({ sectionKey: i.sectionKey, fieldKey: i.fieldKey })),
+    ...(d.current ? d.suggestions.filter((x) => x.kind !== "same" && !decidedSet.has(x.key)).map((x) => ({ sectionKey: x.sectionKey, fieldKey: x.key })) : []),
+  ];
+  const total = stops.length;
+  const bySection = reviewCountsBySection(stops.map((x) => ({ ...x, draftId: "", refs: [] })));
   const next = () => {
     const active = new URLSearchParams(window.location.search).get("section");
     const focused = (document.activeElement as HTMLElement | null)?.closest?.("[data-report-field]")?.getAttribute("data-report-field") ?? null;
-    const n = nextPending(d.suggestions, decidedSet, order, {
-      section: active,
-      field: focused,
-    });
-    if (n) gotoSection(n.sectionKey, { field: n.key });
+    const n = nextStop(stops, order, fieldOrder, { section: active, field: focused });
+    if (n) gotoSection(n.sectionKey, { field: n.fieldKey });
   };
   useShortcut("alt+n", next, {
-    description: "Next AI suggestion",
+    description: "Next AI box or suggestion to review",
     scope: "Report",
-    enabled: d.current && counts.pending > 0,
+    enabled: total > 0,
   });
   if (!out || !d.row) return null;
   const extra = out.gaps.length + out.dropped.length;
@@ -242,6 +248,15 @@ function ReviewSummary({ fieldMeta, sections, again }: { fieldMeta: FieldMeta[];
         {d.editable
           ? "Judgement changed since the last draft — draft again to get suggestions for it."
           : "The report is locked, so the AI draft cannot be applied."}
+        {d.editable && boxes > 0 && (
+          <>
+            {" "}
+            <strong className="font-medium text-warning">
+              {boxes} AI {boxes === 1 ? "box" : "boxes"} from the earlier draft not reviewed
+            </strong>
+            : review or edit them, or empty them with “Clear AI text…” in their section so the new draft fills them.
+          </>
+        )}
       </p>
     );
   }
@@ -254,45 +269,56 @@ function ReviewSummary({ fieldMeta, sections, again }: { fieldMeta: FieldMeta[];
         </span>
         <span className="text-text-muted tabular-nums">{d.row.finishedAt ? formatDmyHm(d.row.finishedAt) : ""}</span>
         <span className="tabular-nums">
-          {counts.pending === 0 ? (
-            <span className="text-success">All suggestions reviewed</span>
+          {total === 0 ? (
+            <span className="text-success">All AI text reviewed</span>
           ) : (
-            <>
-              <strong className="font-semibold">{counts.pending}</strong> to review
-              <span className="text-text-muted">
-                {" "}
-                ({counts.fill} to fill · {counts.change} {counts.change === 1 ? "change" : "changes"})
-              </span>
-            </>
+            [
+              boxes > 0 ? (
+                <span key="b">
+                  <strong className="font-semibold">{boxes}</strong> AI {boxes === 1 ? "box" : "boxes"} to review
+                </span>
+              ) : null,
+              counts.pending > 0 ? (
+                <span key="s" className={boxes > 0 ? "text-text-muted" : undefined}>
+                  {boxes > 0 ? " · " : ""}
+                  {counts.pending} AI {counts.pending === 1 ? "suggestion" : "suggestions"}
+                </span>
+              ) : null,
+            ]
           )}
         </span>
         <span className="flex flex-wrap items-center gap-2 sm:ml-auto">
           {again}
-          {counts.pending > 0 && (
+          {total > 0 && (
             <Button variant="secondary" onClick={next} title="Alt+N" aria-keyshortcuts="Alt+N">
-              Next suggestion
+              Next to review
             </Button>
           )}
         </span>
       </div>
-      {counts.pending > 0 && (
+      {total > 0 && (
         <>
           <p className="text-xs text-warning">Check every sentence against the files before you save.</p>
-          <ul className="flex flex-wrap gap-1.5 text-xs" aria-label="Suggestions per section">
+          <ul className="flex flex-wrap gap-1.5 text-xs" aria-label="To review per section">
             {sections
-              .filter((s) => bySection.has(s.key))
+              .filter((s) => (bySection[s.key] ?? 0) > 0)
               .map((s) => (
                 <li key={s.key}>
                   <button
                     type="button"
                     onClick={() => {
-                      const first = d.suggestions.find((x) => x.sectionKey === s.key && x.kind !== "same" && !d.decided.has(x.key));
-                      gotoSection(s.key, { field: first?.key ?? null });
+                      const first = nextStop(
+                        stops.filter((x) => x.sectionKey === s.key),
+                        order,
+                        fieldOrder,
+                        { section: s.key, field: null },
+                      );
+                      gotoSection(s.key, { field: first?.fieldKey ?? null });
                     }}
                     className="inline-flex min-h-11 items-center gap-1.5 rounded-full border border-slate-200 px-2.5 hover:bg-slate-50 sm:min-h-7"
                   >
                     <span className="max-w-48 truncate">{s.title}</span>
-                    <span className="rounded-full bg-primary-soft px-1.5 font-semibold tabular-nums text-blue-900">{bySection.get(s.key)}</span>
+                    <span className="rounded-full bg-warning-soft px-1.5 font-semibold tabular-nums text-warning">{bySection[s.key]}</span>
                   </button>
                 </li>
               ))}
@@ -361,6 +387,7 @@ export function JudgementCard({
   renderPreDraft?: () => React.ReactNode;
 }) {
   const d = useDraft();
+  const review = useAiReview();
   const confirm = useConfirm();
   const [editing, setEditing] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -372,17 +399,27 @@ export function JudgementCard({
   const formOpen = !!record && d.editable && (editing || (!latest && prominent));
 
   const draft = async () => {
-    if (d.phase === "done" && d.current) {
-      const pending = d.suggestions.filter((s) => s.kind !== "same" && !d.decided.has(s.key)).length;
-      if (pending > 0) {
-        const ok = await confirm({
-          title: "Draft again?",
-          body: `The current suggestions (${pending} not reviewed yet) will be replaced.`,
-          confirmLabel: "Draft again",
-          tone: "warning",
-        });
-        if (!ok) return;
-      }
+    const pending = d.phase === "done" && d.current ? d.suggestions.filter((s) => s.kind !== "same" && !d.decided.has(s.key)).length : 0;
+    const boxes = review?.items.length ?? 0;
+    if (pending > 0 || boxes > 0) {
+      const ok = await confirm({
+        title: "Draft again?",
+        body: (
+          <>
+            <p>The new draft fills only the boxes that are empty; boxes with text keep it and get the new AI text beside them.</p>
+            {boxes > 0 && (
+              <p className="mt-2">
+                {boxes} {boxes === 1 ? "box still holds" : "boxes still hold"} unreviewed AI text from the earlier draft. To have them rewritten, empty them
+                first with “Clear AI text…” in their section.
+              </p>
+            )}
+            {pending > 0 && <p className="mt-2">The current suggestions ({pending}) are replaced.</p>}
+          </>
+        ),
+        confirmLabel: "Draft again",
+        tone: "warning",
+      });
+      if (!ok) return;
     }
     await d.start();
   };
@@ -499,7 +536,7 @@ export function JudgementCard({
               )}
               {!failure && !draftDisabledReason && d.phase !== "done" && (
                 <p className="min-w-0 flex-1 text-sm text-text-muted">
-                  The AI fills every section from the files and your judgement. You review each value before it is saved.
+                  The AI fills the empty boxes from the files and your judgement; you then review each one.
                 </p>
               )}
               {d.phase === "done" && <div className="min-w-0 flex-1" />}

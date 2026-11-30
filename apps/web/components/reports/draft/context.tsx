@@ -75,6 +75,7 @@ export function DraftProvider({
   values,
   files,
   startAction,
+  onDone,
   children,
 }: {
   caseId: string;
@@ -89,6 +90,11 @@ export function DraftProvider({
   values: Record<string, string>;
   files: PanelFile[];
   startAction: StartDraftAction | null;
+  /**
+   * The polled draft finished (D71: the server has pre-filled the empty boxes). The workspace reloads the values and
+   * says what happened; without it a plain "Draft ready" toast is shown.
+   */
+  onDone?: (row: DraftRow) => void;
   children: React.ReactNode;
 }) {
   const [row, setRow] = useState<DraftRow | null>(initialDraft);
@@ -113,6 +119,11 @@ export function DraftProvider({
 
   const latest = judgements[0] ?? null;
   const running = !!row && (row.status === "queued" || row.status === "running");
+
+  const doneCb = useRef(onDone);
+  useEffect(() => {
+    doneCb.current = onDone;
+  });
 
   // Polling.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,11 +157,8 @@ export function DraftProvider({
           const next = toDraftRow(data);
           setRow(next);
           if (next.status === "done") {
-            const n = next.output?.fields.filter((f) => f.kind !== "same").length ?? 0;
-            toast({
-              kind: "success",
-              message: `Draft ready: ${n} ${n === 1 ? "suggestion" : "suggestions"} to review.`,
-            });
+            if (doneCb.current) doneCb.current(next);
+            else toast({ kind: "success", message: "Draft ready." });
             return;
           }
           if (next.status === "failed") {

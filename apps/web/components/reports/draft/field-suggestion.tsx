@@ -24,7 +24,7 @@ export function RefChips({ refs, files }: { refs: DraftRef[]; files: ReadonlyMap
       <ul className="flex flex-wrap gap-1.5" aria-label="Sources">
         {refs.map((r) => {
           const f = files.get(r.evidenceId);
-          const text = `${r.handle}${r.label ? ` · ${r.label}` : ""}`;
+          const text = [r.handle, r.label].filter(Boolean).join(" · ") || f?.name || "File";
           return (
             <li key={r.evidenceId}>
               {f ? (
@@ -115,6 +115,9 @@ export function FieldSuggestion({ fieldKey, onAccept, markup = false }: { fieldK
   const view = saved ? liveView(saved, live) : null;
   const s: Suggestion | undefined = saved && view ? { ...saved, kind: view.kind, current: view.current } : undefined;
   if (!d || !s || !view) return <div ref={anchor} hidden />;
+  // The box already holds the AI text as saved (pre-filled, D71, or accepted earlier): editing it is the office's
+  // own change, not a reason to offer the AI text back.
+  if (saved?.kind === "same") return <div ref={anchor} hidden />;
   if (s.kind === "same" || d.decided.has(fieldKey)) return <div ref={anchor} hidden />;
   const fill = s.kind === "fill";
   const shown = displayValue(s.type, s.value);

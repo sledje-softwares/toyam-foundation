@@ -485,8 +485,11 @@ export type GapData = {
   thread: { since: string } | null;
   /** The template has a judgement form and none was recorded for this case. */
   judgementMissing: boolean;
-  /** A finished draft whose suggestions are still unreviewed (counted against the current values); null = none. */
-  draftReview: { count: number } | null;
+  /**
+   * Boxes still holding "AI draft · not reviewed" text (case_unreviewed_ai_fields, D71), in template order. The page
+   * replaces this with its own list once the office marks boxes reviewed (optimistic).
+   */
+  aiUnreviewed: { sectionKey: string; fieldKey: string }[];
   /** Saved values that still contain "[to be confirmed". */
   placeholders: { sectionKey: string; fieldKey: string; label: string }[];
 };
@@ -532,14 +535,15 @@ export function gapItems(input: {
   if (data.judgementMissing) {
     out.push({ id: "judgement", label: "No judgement recorded yet", action: "Record it", sectionKey: null, fieldKey: null, href: GAP_JUDGEMENT_ANCHOR });
   }
-  if (data.draftReview && data.draftReview.count > 0) {
+  if (data.aiUnreviewed.length > 0) {
+    const first = data.aiUnreviewed[0];
     out.push({
       id: "draft_review",
-      label: `Draft not reviewed: ${plural(data.draftReview.count, "suggestion waits", "suggestions wait")}`,
-      action: "Review the draft",
-      sectionKey: null,
-      fieldKey: null,
-      href: GAP_DRAFT_ANCHOR,
+      label: `${plural(data.aiUnreviewed.length, "AI box", "AI boxes")} not reviewed`,
+      action: data.aiUnreviewed.length === 1 ? "Open it" : "Open the first",
+      sectionKey: first.sectionKey,
+      fieldKey: first.fieldKey,
+      href: null,
     });
   }
   for (const e of data.evidence) {
@@ -597,23 +601,4 @@ export function threadAwaitingReply(messages: ThreadMessageLite[]): { since: str
   if (!lastOffice) return null;
   const replied = byTime.some((m) => m.senderRole === "field" && new Date(m.created_at).getTime() > new Date(lastOffice.created_at).getTime());
   return replied ? null : { since: lastOffice.created_at };
-}
-
-/**
- * Suggestions of the latest finished draft that still differ from the saved values (docs/17 E `draft_review`):
- * `fill` / `change` entries whose text is not what the field holds now.
- */
-export function unreviewedDraftCount(
-  fields: { key: string; value: string; kind: string }[] | null | undefined,
-  current: Record<string, string>,
-): number {
-  if (!fields) return 0;
-  const norm = (v: string) => v.replace(/\r\n/g, "\n").trim();
-  let n = 0;
-  for (const f of fields) {
-    if (f.kind !== "fill" && f.kind !== "change") continue;
-    if (norm(f.value ?? "") === "") continue;
-    if (norm(f.value) !== norm(current[f.key] ?? "")) n++;
-  }
-  return n;
 }

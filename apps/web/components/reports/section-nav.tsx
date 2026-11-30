@@ -3,6 +3,7 @@
 import type { WorkspaceSection } from "@/lib/reports";
 import { overallProgress, sectionNavMeta, sectionStatus } from "@/lib/report-workspace";
 import { Kbd, useRovingFocus } from "@/components/ui";
+import { useAiReview } from "./review/context";
 
 /** Progress bar with its text (required fields, else all fields). */
 export function ProgressBar({ percent, text, compact = false }: { percent: number; text: string; compact?: boolean }) {
@@ -62,6 +63,7 @@ export function SectionNav({
 }) {
   const { ref: listRef, onKeyDown } = useRovingFocus<HTMLOListElement>({ targetSelector: "button[data-section]" });
   const total = overallProgress(sections);
+  const aiBySection = useAiReview()?.bySection ?? {};
 
   return (
     <nav aria-label="Report sections" className="dash-card overflow-hidden">
@@ -97,6 +99,15 @@ export function SectionNav({
                     </span>
                   )}
                 </span>
+                {(aiBySection[s.key] ?? 0) > 0 && (
+                  <span
+                    title={`${aiBySection[s.key]} AI ${aiBySection[s.key] === 1 ? "box" : "boxes"} not reviewed`}
+                    className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-warning-soft px-1.5 text-xs font-semibold text-warning tabular-nums"
+                  >
+                    {aiBySection[s.key]}
+                    <span className="sr-only"> AI {aiBySection[s.key] === 1 ? "box" : "boxes"} not reviewed</span>
+                  </span>
+                )}
                 {dirtyKey === s.key && (
                   <span title="Unsaved changes" className="size-2 shrink-0 rounded-full bg-warning">
                     <span className="sr-only">Unsaved changes</span>

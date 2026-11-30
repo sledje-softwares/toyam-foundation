@@ -1,11 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { ActionResult, LinkResult, PanelFile, SectionState, WorkspaceSection } from "@/lib/reports";
 import { adjacentSectionKey, nextMissingRequired, overallProgress, sectionSearch, sectionStatus, type SectionPanel } from "@/lib/report-workspace";
 import { formatDmyHm } from "@/lib/format";
-import { ModalDialog, useConfirm, useShortcut } from "@/components/ui";
+import { ModalDialog, toast, useConfirm, useShortcut } from "@/components/ui";
+import { revalidateWorkspace } from "@/app/(app)/reports/[caseRef]/actions";
+import { draftReadyCounts, draftReadyMessage } from "@/lib/report-review";
+import type { DraftRow } from "@/lib/report-draft";
 import { EvidencePanel } from "./evidence-panel";
 import { PlannedNote } from "./planned";
 import { focusField, SectionEditor, SourceMark, ValueText } from "./section-editor";
@@ -19,6 +22,8 @@ import { BoxToggleButton, FormatterBox } from "./assist/formatter-box";
 import { DraftProvider, type StartDraftAction } from "./draft/context";
 import { JudgementCard, type RecordJudgementAction } from "./draft/judgement-card";
 import { SectionDraftBar, type SetPhotosAction } from "./draft/section-draft";
+import { useAiReview } from "./review/context";
+import { AiReviewBadge } from "./review/marker";
 
 type Actions = {
   saveSection: (prev: SectionState, fd: FormData) => Promise<SectionState>;
@@ -102,6 +107,8 @@ export function ReportWorkspace({
   const currentKey = section?.key ?? null;
 
   const confirm = useConfirm();
+  const router = useRouter();
+  const review = useAiReview();
   const finePointer = useMediaQuery("(pointer: fine)", true);
   // Files beside the form from 1280 px (with the section list: three columns); below that, a drawer.
   const wide = useMediaQuery("(min-width: 1280px)", true);
@@ -217,6 +224,41 @@ export function ReportWorkspace({
   const savedValues = useMemo(() => Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.value] as const))), [sections]);
   const sectionRefs = useMemo(() => sections.map((s) => ({ key: s.key, title: s.title })), [sections]);
 
+  // D71: a finished draft has pre-filled the empty boxes on the server. Show them by reloading the values, unless the
+  // open section has unsaved typing (a reload would remount its form): then its Save brings them in. Expected, so no
+  // conflict message; the toast says what happened.
+  const dirtyRef = useRef(false);
+  useEffect(() => {
+    dirtyRef.current = !!dirtyId;
+  });
+  const refreshValues = useCallback(async () => {
+    try {
+      await revalidateWorkspace(caseRef);
+    } catch {
+      // the refresh below still runs
+    }
+    startTransition(() => router.refresh());
+  }, [caseRef, router]);
+  const refreshWhenClean = useRef(false);
+  const onDraftDone = useCallback(
+    (row: DraftRow) => {
+      const unsaved = dirtyRef.current;
+      const counts = draftReadyCounts(row.output, fieldMeta, savedValues);
+      toast({ kind: "success", message: draftReadyMessage(counts, unsaved) });
+      if (counts.filled === 0) return;
+      if (unsaved) refreshWhenClean.current = true;
+      else void refreshValues();
+    },
+    [fieldMeta, savedValues, refreshValues],
+  );
+  // Saved or discarded after the draft finished: now show the pre-filled boxes.
+  useEffect(() => {
+    if (!dirtyId && refreshWhenClean.current) {
+      refreshWhenClean.current = false;
+      void refreshValues();
+    }
+  }, [dirtyId, refreshValues]);
+
   if (!section) return null;
   const total = overallProgress(sections);
   const assistOn = !!assist && editable;
@@ -255,6 +297,7 @@ export function ReportWorkspace({
         values={savedValues}
         files={files}
         startAction={actions.startDraft ?? null}
+        onDone={onDraftDone}
       >
         {assist && (
           <JudgementCard
@@ -289,9 +332,10 @@ export function ReportWorkspace({
               {sections.map((s, i) => {
                 const st = sectionStatus(s);
                 const mark = st.state === "complete" ? "✓" : st.state === "missing" ? "!" : "○";
+                const ai = review?.bySection[s.key] ?? 0;
                 return (
                   <option key={s.id} value={s.key}>
-                    {`${mark} ${i + 1}. ${s.title}${st.missing ? ` (${st.missing} required)` : ""}`}
+                    {`${mark} ${i + 1}. ${s.title}${st.missing ? ` (${st.missing} required)` : ""}${ai ? ` · ${ai} AI to review` : ""}`}
                   </option>
                 );
               })}
@@ -369,6 +413,9 @@ export function ReportWorkspace({
                         <ValueText f={f} />
                       </span>
                       <SourceMark f={f} className="mt-0.5" />
+                    </dd>
+                    <dd className="mt-1 empty:hidden">
+                      <AiReviewBadge fieldKey={f.key} />
                     </dd>
                     {renderFieldBadge && <dd className="mt-1 empty:hidden">{renderFieldBadge(f.key)}</dd>}
                   </div>

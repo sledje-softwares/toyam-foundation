@@ -5,12 +5,15 @@ import { gapItems, type GapItem } from "@/lib/report-workspace";
 import { gotoSection } from "./goto";
 import { checkedLabel } from "./crosscheck/model";
 import { useReportChecks } from "./crosscheck/provider";
+import { useAiReview } from "./review/context";
 
 function useItems(): GapItem[] {
   const c = useReportChecks();
+  const review = useAiReview();
   if (!c) return [];
   return gapItems({
-    data: c.gaps,
+    // Boxes marked reviewed on this page drop out at once (optimistic), not only after the next refresh.
+    data: review ? { ...c.gaps, aiUnreviewed: review.items.map((i) => ({ sectionKey: i.sectionKey, fieldKey: i.fieldKey })) } : c.gaps,
     crosscheck: c.state.status === "idle" ? null : { counts: c.counts, first: c.firstMismatch },
     casePath: `/cases/${encodeURIComponent(c.caseRef)}`,
     tasksHref: c.tasksHref,

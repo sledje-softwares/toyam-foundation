@@ -20,7 +20,7 @@ import {
 } from "@/lib/reports";
 import { formatDateTime } from "@/lib/format";
 import { isoLocalToDmyHm, isoToDmy } from "@/lib/date-input";
-import { Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
+import { Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput, useConfirm } from "@/components/ui";
 import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
 import { ASSIST_PREFIX, saveNotice } from "@/lib/report-assist";
@@ -31,6 +31,10 @@ import { DictateButton } from "./voice";
 import { AiUnsavedBadge } from "./assist/rich-text";
 import { useDraft } from "./draft/context";
 import { FieldSuggestion } from "./draft/field-suggestion";
+import { readLiveValue } from "./draft/live";
+import { useAiReview } from "./review/context";
+import { AiReviewMarker, SectionReviewLine } from "./review/marker";
+import { clearableKeys } from "@/lib/report-review";
 
 type SaveAction = (prev: SectionState, fd: FormData) => Promise<SectionState>;
 
@@ -156,6 +160,10 @@ function checkField(f: WorkspaceField, submitted: string[], original: string): s
   return normaliseValue(f.type, submitted, asOptions(options), false).error;
 }
 
+/** Border of a box holding unreviewed AI text (set by AiReviewMarker through data-ai-review). */
+const AI_TINT =
+  "data-[ai-review=unreviewed]:[&_textarea]:border-amber-300 data-[ai-review=unreviewed]:[&_select]:border-amber-300 data-[ai-review=unreviewed]:[&_input[type=text]]:border-amber-300";
+
 const FOCUSABLE = 'input:not([type="hidden"]):not([disabled]), select:not([disabled]), textarea:not([disabled])';
 
 /** Focuses a field of the open section by key (the wrapper carries data-report-field). */
@@ -221,6 +229,8 @@ export function SectionEditor({
   const [resets, setResets] = useState(0);
   const assistCtx = useAssist();
   const draft = useDraft();
+  const review = useAiReview();
+  const confirm = useConfirm();
   // Values put in by Accept / Format / fill (unsaved): non-text controls are remounted with the value as default;
   // assist ids (D62) go out as hidden a:<key> inputs. All of it resets when the stored values change (a save).
   const [overrides, setOverrides] = useState<Record<string, string>>({});
@@ -372,6 +382,71 @@ export function SectionEditor({
     });
   };
 
+  /** D71: the section's boxes still holding the AI text as saved (typed-in boxes are left alone). */
+  const unchangedAiKeys = () => (review ? clearableKeys(fields, review.keys, (k, t) => readLiveValue(formRef.current, k, t)) : []);
+
+  const markAllReviewed = async () => {
+    if (!review) return;
+    const keys = unchangedAiKeys();
+    if (!keys.length) return;
+    if (await review.markReviewed(keys)) notify(`Marked ${keys.length} ${keys.length === 1 ? "box" : "boxes"} reviewed.`, "success");
+  };
+
+  /**
+   * "Clear AI text…": empties the boxes that still hold unreviewed AI text, through the normal save (compare-and-set),
+   * so a new Draft (e.g. after the judgement changed) can fill them. Only with no other unsaved change in the section:
+   * the save reloads the section's form.
+   */
+  const clearUnreviewed = async () => {
+    const form = formRef.current;
+    if (!form || pending || !review) return;
+    if (dirty) {
+      notify("Save or discard your changes in this section first.", "info");
+      return;
+    }
+    const keys = unchangedAiKeys();
+    if (!keys.length) {
+      notify("No unreviewed AI text left to clear in this section.", "info");
+      return;
+    }
+    const ok = await confirm({
+      title: `Clear the AI text in ${keys.length === 1 ? "this box" : `${keys.length} boxes`}?`,
+      body: (
+        <>
+          <p>The boxes in this section that still hold AI draft text you have not reviewed are emptied and saved.</p>
+          <p className="mt-2">Boxes you typed in or marked reviewed keep their text. Draft again to fill the empty boxes.</p>
+        </>
+      ),
+      confirmLabel: keys.length === 1 ? "Clear 1 box" : `Clear ${keys.length} boxes`,
+      cancelLabel: "Keep the text",
+      tone: "warning",
+    });
+    if (!ok) return;
+    const fd = new FormData();
+    fd.set("case_id", caseId);
+    fd.set("section_id", sectionId);
+    for (const k of keys) {
+      const f = fields.find((x) => x.key === k)!;
+      fd.set(`${PRESENT_PREFIX}${k}`, "");
+      fd.set(`${ORIGINAL_PREFIX}${k}`, f.value);
+      if (f.type !== "multi_choice") fd.set(`${FIELD_PREFIX}${k}`, "");
+    }
+    start(async () => {
+      let r: SectionState;
+      try {
+        r = await action(INITIAL_SECTION_STATE, fd);
+      } catch {
+        r = { ...INITIAL_SECTION_STATE, error: "The boxes could not be cleared. Check your connection and try again." };
+      }
+      if (r.error === null) {
+        notify(r.saved ? `Cleared ${r.saved} ${r.saved === 1 ? "box" : "boxes"}. Draft again to fill them.` : "Nothing was cleared.", r.saved ? "success" : "info");
+        return;
+      }
+      setResult(r);
+      notify(Object.keys(r.conflicts).length ? "Someone else changed this section meanwhile. Check the highlighted fields." : (r.error ?? "Not cleared."), "warning");
+    });
+  };
+
   const buttons = (
     <>
       <Button variant="ghost" disabled={(!dirty && !failed) || pending} onClick={discard}>
@@ -416,6 +491,7 @@ export function SectionEditor({
       {Object.entries(assistIds).map(([k, id]) => (
         <input key={k} type="hidden" name={`${ASSIST_PREFIX}${k}`} value={id} />
       ))}
+      <SectionReviewLine sectionKey={sectionKey ?? sectionId} onMarkAll={markAllReviewed} onClear={clearUnreviewed} busy={pending} />
       {topSlot}
 
       {summary && errorKeys.length > 0 && (
@@ -464,7 +540,7 @@ export function SectionEditor({
               key={f.key}
               data-report-field={f.key}
               // The provenance mark sits at the end of the label line; the label keeps room for it.
-              className={`relative scroll-mt-32 ${wide ? "md:col-span-2" : ""} ${valueOrigin(f.source) ? "[&>div>label]:pr-6 [&>fieldset>legend]:pr-6" : ""}`}
+              className={`relative scroll-mt-32 ${wide ? "md:col-span-2" : ""} ${valueOrigin(f.source) ? "[&>div>label]:pr-6 [&>fieldset>legend]:pr-6" : ""} ${AI_TINT}`}
             >
               <input type="hidden" name={`${PRESENT_PREFIX}${f.key}`} value="" />
               <input type="hidden" name={`${ORIGINAL_PREFIX}${f.key}`} value={originalOf(f)} />
@@ -502,6 +578,7 @@ export function SectionEditor({
                   );
                 return <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">{badges}</div>;
               })()}
+              <AiReviewMarker fieldKey={f.key} type={f.type} saved={f.value} label={f.label} />
               <FieldSuggestion fieldKey={f.key} onAccept={acceptSuggestion} markup={!!assistCtx?.markupKeys.has(f.key)} />
             </div>
           );
