@@ -30,6 +30,10 @@ Shared Gmail ──filter: insurer senders──► forward ──► Email Rout
 npm test -w services/intake                       # parser, push and relay tests (Node >= 22.18, no build step)
 npm run templates:json -w services/intake         # validate config/templates (dry run)
 SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run templates:load -w services/intake
+npm run assist-limits:load -w services/intake -- --dry-run   # validate config/assist-limits.yaml (text-assist limits, D65)
+SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run assist-limits:load -w services/intake   # load them (load_assist_limits)
+npm run seed:templates -w services/intake          # regenerate seed.sql blocks (categories, templates, assist limits) and
+                                                   # supabase/functions/_shared/assist/limits-config.ts; seed:check verifies
 npx -y supabase@3.1.0 functions serve intake --env-file supabase/functions/.env   # local function
 ```
 
@@ -105,6 +109,8 @@ Worker cron */10 ─► POST intake?op=claim-retries&limit=RETRY_BATCH   claim_i
 
 1. **Database:** apply migrations; set `app_settings.internal_email_domains / internal_email_addresses` if they differ.
 2. **Templates:** `npm run templates:load` against the project (service-role key from the dashboard; never commit it).
+   **Text-assist limits:** `npm run assist-limits:load` against the same project after every change to
+   `config/assist-limits.yaml` (details: `supabase/functions/report-assist/README.md` "Limits").
 3. **Function:** `npx -y supabase@3.1.0 secrets set INTAKE_SECRET=<long random>` then `npx -y supabase@3.1.0 functions deploy intake` (`verify_jwt = false` in `config.toml`; the secret header protects it).
 4. **Gmail (safety net):** enable IMAP, turn on 2-step verification and create an **app password** for the shared account.
 5. **Worker:** `npx wrangler kv namespace create STATE` → put the id and the function URL in `worker/wrangler.jsonc`; set `ONLY_FROM` to the insurer domains; `npx wrangler secret put GMAIL_USER`, `GMAIL_APP_PASSWORD`, `INTAKE_SECRET`; `npm run worker:deploy -w services/intake`. The first poll only records the current position; set `BACKFILL_SINCE` (e.g. `01-Nov-2026`) for a one-off import of recent mail.

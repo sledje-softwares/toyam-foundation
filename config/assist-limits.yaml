@@ -1,0 +1,43 @@
+# Text-assist limits (docs/17 "Limits", D65): how often each person may use each AI action, and the monthly budget.
+#
+# After a change:
+#   1. npm run assist-limits:load -w services/intake -- --dry-run     check the file (nothing is sent)
+#   2. SUPABASE_URL=… SUPABASE_SERVICE_ROLE_KEY=… npm run assist-limits:load -w services/intake
+#                                                                     load it into that project (hosted or local)
+#   3. npm run seed:templates -w services/intake                      keep supabase/seed.sql and the edge function's
+#                                                                     input caps (_shared/assist/limits-config.ts) in step;
+#                                                                     redeploy report-assist if a max_input_chars changed
+#
+# "per day" is a rolling 24 hours; "per minute" a rolling 60 seconds. A person over a limit gets "Too many requests"
+# with the time they can try again. Limits count every request that reached the model step, successful or not.
+
+version: 1                      # file format; leave at 1
+
+monthly_budget_usd: 20          # all text-assist calls together, in US dollars per calendar month (India time)
+alert_at_percent: 80            # admins get one in-app notice per month when spending reaches this share
+hard_stop: true                 # true: at 100 % of the budget Format and Draft are refused until next month
+                                # (the fact check keeps working without the name check); false: notice only
+
+actions:
+  format:                       # Format button on a long-text field and the formatter box (Alt+J)
+    per_user_per_minute: 20     # bursts: one person, one rolling minute
+    per_user_per_day: 400       # one person, rolling 24 hours (~15 formats per report × a busy day)
+    max_input_chars: 8000       # longest text one Format may send (8000 is the most the contract allows)
+    role_overrides:             # optional: a different daily limit for a role (office, orchestrator, admin)
+      orchestrator:
+        per_user_per_day: 600   # orchestrators edit across many cases
+
+  draft:                        # "Draft report": the whole report from the judgement (largest call)
+    per_user_per_minute: 2      # one person, rolling minute
+    per_user_per_day: 30        # one person, rolling 24 hours
+    per_case_per_day: 10        # one case, all people together, rolling 24 hours (one draft runs at a time anyway)
+    max_input_chars: 360000     # largest case bundle sent (≈ 90k tokens; 360000 is the contract maximum)
+
+  name_match:                   # the name check inside "Check facts" (names the rules cannot settle, ≤ 20 per call)
+    per_user_per_minute: 10     # one person, rolling minute
+    per_user_per_day: 200       # one person, rolling 24 hours
+    max_input_chars: 8000       # all names of one call together
+
+  crosscheck:                   # "Check facts" (runs on opening the report and after each save; rules cost nothing)
+    per_user_per_minute: 10     # one person, rolling minute
+    per_user_per_day: 1000      # one person, rolling 24 hours
