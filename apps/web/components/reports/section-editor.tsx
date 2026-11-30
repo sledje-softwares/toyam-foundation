@@ -27,6 +27,7 @@ import { ASSIST_PREFIX, saveNotice } from "@/lib/report-assist";
 import type { Suggestion } from "@/lib/report-draft";
 import { useAssist, useRegisterBridge } from "./assist/context";
 import { FieldFormat, type FormatAction } from "./assist/field-format";
+import { DictateButton } from "./voice";
 import { AiUnsavedBadge } from "./assist/rich-text";
 import { useDraft } from "./draft/context";
 import { FieldSuggestion } from "./draft/field-suggestion";
@@ -482,6 +483,7 @@ export function SectionEditor({
               {(() => {
                 const badges = (
                   <>
+                    {(f.type === "text" || f.type === "long_text" || f.asText) && <DictateButton label={f.label} />}
                     {assistIds[f.key] && <AiUnsavedBadge />}
                     {renderFieldBadge?.(f.key)}
                   </>
