@@ -489,3 +489,15 @@ verify_jwt = true
 [functions.report-send]
 enabled = true
 verify_jwt = false
+
+# Text assistant (docs/17 Phase 2, D58-D69): Format, formatter box, cross-check with the name check, and the
+# asynchronous judgement-driven report draft. Called with the signed-in staff user's access token; every read and
+# report_assist_begin run with that JWT (RLS); the service-role key stays inside the function for
+# report_draft_mark_running / report_assist_finish only. Contract: functions/report-assist/README.md.
+# Secrets / vars: ANTHROPIC_API_KEY, TEXT_ASSIST_PROVIDER, TEXT_MODEL_FORMAT, TEXT_MODEL_NAME_MATCH, TEXT_BASE_URL,
+# TEXT_API_KEY, DRAFT_PROVIDER, DRAFT_MODEL, DRAFT_BASE_URL, DRAFT_API_KEY, DRAFT_EFFORT, DRAFT_THINKING_BUDGET,
+# DRAFT_MAX_OUTPUT, DRAFT_TIMEOUT_MS, ASSIST_ALLOWED_ORIGINS (optional TEXT_JSON_MODE, DRAFT_JSON_MODE). Local dev
+# without a key uses the deterministic stub provider; hosted use with real case data waits for Q22.
+[functions.report-assist]
+enabled = true
+verify_jwt = true

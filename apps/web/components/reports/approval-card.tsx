@@ -6,11 +6,13 @@ import { formatDateTime } from "@/lib/format";
 import { APPROVAL_DECISIONS, type ApprovalModel, type MessageResult, type VersionRow } from "@/lib/reports";
 import { generatedToast, type PrimaryAction, type ReadinessItem, type SlimItem } from "@/lib/report-workspace";
 import { FORMAT_LABEL, isReportFormat, reportFileHref } from "@/lib/report-generate-core";
-import { Badge, buttonClass, InlineAlert } from "@/components/ui";
+import { Badge, buttonClass, InlineAlert, useConfirm } from "@/components/ui";
+import { useAiReview } from "./review/context";
 import { ApproveReportButton, DecideApproval, RequestApprovalButton } from "./approval-actions";
 import { BuildProgressView, BuildWarnings } from "./build-progress";
 import { useGenerate } from "./generate-report";
 import { gotoSection } from "./goto";
+import { GapItems } from "./gap-items";
 import { notify } from "./ux-local";
 
 type MessageAction = (fd: FormData) => Promise<MessageResult>;
@@ -150,6 +152,33 @@ export function ApprovalCard({
     setJustGenerated(version);
     setShowVersions(true);
   });
+  // D71: AI text nobody reviewed yet only warns (Generate asks once, the approval prompts say it); it never blocks.
+  const review = useAiReview();
+  const aiOpen = review?.items.length ?? 0;
+  const firstAi = review?.items[0] ?? null;
+  const confirm = useConfirm();
+  const openFirstAi = () => firstAi && gotoSection(firstAi.sectionKey, { field: firstAi.fieldKey });
+  const generate = async () => {
+    if (aiOpen > 0 && !gen.busy) {
+      const ok = await confirm({
+        title: "Generate with unreviewed AI text?",
+        body: (
+          <>
+            {aiOpen} AI {aiOpen === 1 ? "box is" : "boxes are"} not reviewed yet. The report prints {aiOpen === 1 ? "it" : "them"} as{" "}
+            {aiOpen === 1 ? "it is" : "they are"}.
+          </>
+        ),
+        confirmLabel: "Generate anyway",
+        cancelLabel: "Review first",
+        tone: "warning",
+      });
+      if (!ok) {
+        openFirstAi();
+        return;
+      }
+    }
+    void gen.generate();
+  };
 
   // When the refreshed page shows the new version, say so and offer the next step (toast + focus).
   const arrived = justGenerated !== null && latest?.version === justGenerated;
@@ -170,7 +199,7 @@ export function ApprovalCard({
     <button
       type="button"
       id={variant === "primary" ? PRIMARY_ID : undefined}
-      onClick={() => void gen.generate()}
+      onClick={() => void generate()}
       disabled={gen.button.disabled}
       aria-busy={gen.busy}
       className={buttonClass(variant)}
@@ -185,10 +214,14 @@ export function ApprovalCard({
       main = genButton("primary", primary.label);
       break;
     case "request":
-      main = latest && <RequestApprovalButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.requestApproval} />;
+      main = latest && (
+        <RequestApprovalButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.requestApproval} aiUnreviewed={aiOpen} />
+      );
       break;
     case "approve_own":
-      main = latest && <ApproveReportButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.approveOwnReport} />;
+      main = latest && (
+        <ApproveReportButton id={PRIMARY_ID} caseId={caseId} reportId={latest.id} caseRef={caseRef} version={latest.version} action={actions.approveOwnReport} aiUnreviewed={aiOpen} />
+      );
       break;
     case "decide":
       main = latest?.approval && <DecideApproval id={PRIMARY_ID} approvalId={latest.approval.id} caseRef={caseRef} version={latest.version} action={actions.decideApproval} />;
@@ -255,6 +288,16 @@ export function ApprovalCard({
               {primary.hint}
             </p>
           )}
+          {aiOpen > 0 && editable && (
+            <p className="flex flex-wrap items-center gap-x-2 text-xs sm:justify-end">
+              <span className="font-medium text-warning">
+                {aiOpen} AI {aiOpen === 1 ? "box" : "boxes"} not reviewed
+              </span>
+              <button type="button" onClick={openFirstAi} className="inline-flex min-h-11 items-center font-medium text-primary hover:underline sm:min-h-7">
+                Review
+              </button>
+            </p>
+          )}
         </div>
       </div>
 
@@ -286,6 +329,7 @@ export function ApprovalCard({
         <div className="border-t border-border px-4 py-3">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">Ready for approval?</h3>
           <Readiness items={readiness} />
+          <GapItems />
         </div>
       )}
 

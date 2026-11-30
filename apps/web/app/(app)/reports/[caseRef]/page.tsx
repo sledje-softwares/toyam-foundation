@@ -18,9 +18,25 @@ import {
 import { buttonClass, ErrorState, InlineAlert, PageHeader } from "@/components/ui";
 import { ApprovalCard } from "@/components/reports/approval-card";
 import { SendCard } from "@/components/reports/send-card";
-import { ReportWorkspace } from "@/components/reports/workspace";
+import { ReportChecksProvider } from "@/components/reports/crosscheck/provider";
+import { ReportWorkspaceWithChecks } from "@/components/reports/workspace-with-checks";
+import { AiReviewProvider } from "@/components/reports/review/context";
+import { loadAssistState } from "@/lib/report-draft";
 import { readReportEmail, REPORT_FORMATS, reportSenderMode, sendDefaults, sendModel } from "@/lib/report-send";
-import { approveOwnReport, correctLabels, decideApproval, evidenceLink, requestApproval, saveSection, setRelevance } from "./actions";
+import {
+  approveOwnReport,
+  correctLabels,
+  decideApproval,
+  evidenceLink,
+  formatText,
+  markFieldsReviewed,
+  recordJudgement,
+  requestApproval,
+  saveSection,
+  setPhotoChoices,
+  setRelevance,
+  startDraft,
+} from "./actions";
 import { loadWorkspace } from "./load";
 import { requestSend, retrySend, sendNow, settleSend } from "./send-actions";
 
@@ -55,6 +71,8 @@ export default async function ReportWorkspacePage({
   if (!ws) notFound();
 
   const c = ws.case;
+  // Phase 2 (judgement, AI draft, Format): staff-only reads under RLS.
+  const assist = ws.template ? await loadAssistState(supabase, c.id, ws.template.id) : undefined;
   const href = `/reports/${encodeURIComponent(c.case_ref)}`;
   const ownsCase = c.office_owner_id === me.id;
   const lock = editLock(me.role, c.status, ownsCase);
@@ -98,6 +116,8 @@ export default async function ReportWorkspacePage({
     latestVersion: latestRow?.version ?? null,
     owner: c.owner,
   });
+  // Changes whenever a saved value does: the cross-check runs again.
+  const valuesKey = ws.sections.map((s) => s.version).join("|");
   const due = dueLabel(c.due_at);
   const sent = c.status === "submitted" || c.status === "closed";
 
@@ -195,7 +215,17 @@ export default async function ReportWorkspacePage({
           Ask an admin to check the insurer&apos;s templates.
         </InlineAlert>
       ) : (
-        <>
+        <ReportChecksProvider
+          caseId={c.id}
+          caseRef={c.case_ref}
+          editable={lock.editable}
+          valuesKey={valuesKey}
+          sectionOfField={ws.sectionOfField}
+          labelOfField={ws.labelOfField}
+          gaps={ws.gaps}
+          tasksHref={tasksHref}
+        >
+          <AiReviewProvider caseId={c.id} caseRef={c.case_ref} editable={lock.editable} items={ws.aiUnreviewed} markAction={markFieldsReviewed}>
           <ApprovalCard
             caseId={c.id}
             caseRef={c.case_ref}
@@ -231,7 +261,7 @@ export default async function ReportWorkspacePage({
               This template version has no report sections.
             </InlineAlert>
           ) : (
-            <ReportWorkspace
+            <ReportWorkspaceWithChecks
               caseId={c.id}
               caseRef={c.case_ref}
               sections={ws.sections}
@@ -241,10 +271,13 @@ export default async function ReportWorkspacePage({
               files={ws.files}
               sectionPanels={ws.sectionPanels}
               labelOptions={ws.labelOptions}
-              actions={{ saveSection, setRelevance, correctLabels, evidenceLink }}
+              actions={{ saveSection, setRelevance, correctLabels, evidenceLink, formatText, recordJudgement, startDraft, setPhotoChoices }}
+              assist={assist}
+              prominentJudgement={c.status === "office_review"}
             />
           )}
-        </>
+          </AiReviewProvider>
+        </ReportChecksProvider>
       )}
     </>
   );

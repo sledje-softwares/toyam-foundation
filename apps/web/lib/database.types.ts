@@ -83,6 +83,46 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"assist_limit_config": {
+                  Row: {
+                    "alert_at_percent": number,"config_sha256": string,"hard_stop": boolean,"id": boolean,"loaded_at": string,"loaded_by": string | null,"monthly_budget_usd": number,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "alert_at_percent": number,"config_sha256": string,"hard_stop"?: boolean,"id"?: boolean,"loaded_at"?: string,"loaded_by"?: string | null,"monthly_budget_usd": number,"version": number
+                  }
+                  Update: {
+                    "alert_at_percent"?: number,"config_sha256"?: string,"hard_stop"?: boolean,"id"?: boolean,"loaded_at"?: string,"loaded_by"?: string | null,"monthly_budget_usd"?: number,"version"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assist_limit_config_loaded_by_fkey"
+      columns: ["loaded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"assist_limits": {
+                  Row: {
+                    "action": string,"max_input_chars": number | null,"per_case_per_day": number | null,"per_user_per_day": number,"per_user_per_minute": number | null,"role": Database["public"]['Enums']["user_role"] | null,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"max_input_chars"?: number | null,"per_case_per_day"?: number | null,"per_user_per_day": number,"per_user_per_minute"?: number | null,"role"?: Database["public"]['Enums']["user_role"] | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"max_input_chars"?: number | null,"per_case_per_day"?: number | null,"per_user_per_day"?: number,"per_user_per_minute"?: number | null,"role"?: Database["public"]['Enums']["user_role"] | null,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "assist_limits_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"audit_log": {
                   Row: {
                     "action": string,"actor_id": string | null,"at": string,"id": number,"new_data": Json | null,"old_data": Json | null,"record_id": string | null,"table_name": string
@@ -241,6 +281,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"case_judgements": {
+                  Row: {
+                    "case_id": string,"created_at": string,"created_by": string,"id": string,"notes": string,"outcome_key": string,"template_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "case_id": string,"created_at"?: string,"created_by": string,"id"?: string,"notes": string,"outcome_key": string,"template_id": string
+                  }
+                  Update: {
+                    "case_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"notes"?: string,"outcome_key"?: string,"template_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "case_judgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_judgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_judgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_judgements_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_judgements_template_id_fkey"
+      columns: ["template_id"]
+isOneToOne: false
+      referencedRelation: "case_templates"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"case_messages": {
                   Row: {
                     "body": string | null,"case_id": string,"client_message_id": string | null,"created_at": string,"id": string,"kind": Database["public"]['Enums']["message_kind"],"reply_to_id": string | null,"sender_id": string | null,"task_id": string | null,"visibility": string,"withdrawn_at": string | null,"withdrawn_by": string | null
@@ -395,14 +479,14 @@ isOneToOne: false
                   ]
                 },"case_template_fields": {
                   Row: {
-                    "extract": NonNullable<Json>,"field_type": Database["public"]['Enums']["template_field_type"],"help_text": string | null,"id": string,"is_required": boolean,"key": string,"label": string,"options": NonNullable<Json>,"position": number,"section_id": string,"source": Database["public"]['Enums']["template_field_source"],"template_id": string
+                    "assist_mode": string,"check_group": string | null,"check_kind": string | null,"draft_enabled": boolean,"extract": NonNullable<Json>,"field_type": Database["public"]['Enums']["template_field_type"],"help_text": string | null,"id": string,"is_required": boolean,"key": string,"label": string,"options": NonNullable<Json>,"position": number,"section_id": string,"source": Database["public"]['Enums']["template_field_source"],"template_id": string,"text_markup": boolean,"text_shape": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "extract"?: NonNullable<Json>,"field_type"?: Database["public"]['Enums']["template_field_type"],"help_text"?: string | null,"id"?: string,"is_required"?: boolean,"key": string,"label": string,"options"?: NonNullable<Json>,"position": number,"section_id": string,"source"?: Database["public"]['Enums']["template_field_source"],"template_id": string
+                    "assist_mode"?: string,"check_group"?: string | null,"check_kind"?: string | null,"draft_enabled"?: boolean,"extract"?: NonNullable<Json>,"field_type"?: Database["public"]['Enums']["template_field_type"],"help_text"?: string | null,"id"?: string,"is_required"?: boolean,"key": string,"label": string,"options"?: NonNullable<Json>,"position": number,"section_id": string,"source"?: Database["public"]['Enums']["template_field_source"],"template_id": string,"text_markup"?: boolean,"text_shape"?: string | null
                   }
                   Update: {
-                    "extract"?: NonNullable<Json>,"field_type"?: Database["public"]['Enums']["template_field_type"],"help_text"?: string | null,"id"?: string,"is_required"?: boolean,"key"?: string,"label"?: string,"options"?: NonNullable<Json>,"position"?: number,"section_id"?: string,"source"?: Database["public"]['Enums']["template_field_source"],"template_id"?: string
+                    "assist_mode"?: string,"check_group"?: string | null,"check_kind"?: string | null,"draft_enabled"?: boolean,"extract"?: NonNullable<Json>,"field_type"?: Database["public"]['Enums']["template_field_type"],"help_text"?: string | null,"id"?: string,"is_required"?: boolean,"key"?: string,"label"?: string,"options"?: NonNullable<Json>,"position"?: number,"section_id"?: string,"source"?: Database["public"]['Enums']["template_field_source"],"template_id"?: string,"text_markup"?: boolean,"text_shape"?: string | null
                   }
                   Relationships: [
                     {
@@ -467,14 +551,14 @@ isOneToOne: false
                   ]
                 },"case_templates": {
                   Row: {
-                    "claim_type": Database["public"]['Enums']["claim_type"],"config_sha256": string | null,"created_at": string,"created_by": string | null,"default_output_format": string,"docx_template_path": string | null,"id": string,"insurer_id": string,"intake_rules": NonNullable<Json>,"is_active": boolean,"name": string,"output_formats": (string)[],"report_email": NonNullable<Json>,"report_layout": Json | null,"requires_approval": boolean,"source_file": string | null,"updated_at": string,"variant": string,"version": number
+                    "claim_type": Database["public"]['Enums']["claim_type"],"config_sha256": string | null,"created_at": string,"created_by": string | null,"default_output_format": string,"docx_template_path": string | null,"draft_prompt": string | null,"id": string,"insurer_id": string,"intake_rules": NonNullable<Json>,"is_active": boolean,"judgement": Json | null,"name": string,"output_formats": (string)[],"report_email": NonNullable<Json>,"report_layout": Json | null,"requires_approval": boolean,"source_file": string | null,"updated_at": string,"variant": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "claim_type": Database["public"]['Enums']["claim_type"],"config_sha256"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_output_format"?: string,"docx_template_path"?: string | null,"id"?: string,"insurer_id": string,"intake_rules"?: NonNullable<Json>,"is_active"?: boolean,"name": string,"output_formats"?: (string)[],"report_email"?: NonNullable<Json>,"report_layout"?: Json | null,"requires_approval"?: boolean,"source_file"?: string | null,"updated_at"?: string,"variant"?: string,"version"?: number
+                    "claim_type": Database["public"]['Enums']["claim_type"],"config_sha256"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_output_format"?: string,"docx_template_path"?: string | null,"draft_prompt"?: string | null,"id"?: string,"insurer_id": string,"intake_rules"?: NonNullable<Json>,"is_active"?: boolean,"judgement"?: Json | null,"name": string,"output_formats"?: (string)[],"report_email"?: NonNullable<Json>,"report_layout"?: Json | null,"requires_approval"?: boolean,"source_file"?: string | null,"updated_at"?: string,"variant"?: string,"version"?: number
                   }
                   Update: {
-                    "claim_type"?: Database["public"]['Enums']["claim_type"],"config_sha256"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_output_format"?: string,"docx_template_path"?: string | null,"id"?: string,"insurer_id"?: string,"intake_rules"?: NonNullable<Json>,"is_active"?: boolean,"name"?: string,"output_formats"?: (string)[],"report_email"?: NonNullable<Json>,"report_layout"?: Json | null,"requires_approval"?: boolean,"source_file"?: string | null,"updated_at"?: string,"variant"?: string,"version"?: number
+                    "claim_type"?: Database["public"]['Enums']["claim_type"],"config_sha256"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_output_format"?: string,"docx_template_path"?: string | null,"draft_prompt"?: string | null,"id"?: string,"insurer_id"?: string,"intake_rules"?: NonNullable<Json>,"is_active"?: boolean,"judgement"?: Json | null,"name"?: string,"output_formats"?: (string)[],"report_email"?: NonNullable<Json>,"report_layout"?: Json | null,"requires_approval"?: boolean,"source_file"?: string | null,"updated_at"?: string,"variant"?: string,"version"?: number
                   }
                   Relationships: [
                     {
@@ -616,6 +700,44 @@ isOneToOne: false
       columns: ["insurer_id"]
 isOneToOne: false
       referencedRelation: "insurers"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"crosscheck_acknowledgements": {
+                  Row: {
+                    "case_id": string,"created_at": string,"created_by": string,"fingerprint": string,"id": string,"note": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "case_id": string,"created_at"?: string,"created_by": string,"fingerprint": string,"id"?: string,"note": string
+                  }
+                  Update: {
+                    "case_id"?: string,"created_at"?: string,"created_by"?: string,"fingerprint"?: string,"id"?: string,"note"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "crosscheck_acknowledgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "crosscheck_acknowledgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "crosscheck_acknowledgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "crosscheck_acknowledgements_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -1191,6 +1313,76 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"model_calls": {
+                  Row: {
+                    "cache_write_tokens": number | null,"cached_tokens": number | null,"case_id": string | null,"cost_usd": number | null,"created_at": string,"error_code": string | null,"evidence_refs": NonNullable<Json>,"feature": string,"field_key": string | null,"finished_at": string | null,"id": string,"input_tokens": number | null,"latency_ms": number | null,"model": string | null,"ok": boolean | null,"output_sha256": string | null,"output_tokens": number | null,"prompt_version": string | null,"provider": string | null,"redactions": number | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cache_write_tokens"?: number | null,"cached_tokens"?: number | null,"case_id"?: string | null,"cost_usd"?: number | null,"created_at"?: string,"error_code"?: string | null,"evidence_refs"?: NonNullable<Json>,"feature": string,"field_key"?: string | null,"finished_at"?: string | null,"id"?: string,"input_tokens"?: number | null,"latency_ms"?: number | null,"model"?: string | null,"ok"?: boolean | null,"output_sha256"?: string | null,"output_tokens"?: number | null,"prompt_version"?: string | null,"provider"?: string | null,"redactions"?: number | null,"user_id"?: string | null
+                  }
+                  Update: {
+                    "cache_write_tokens"?: number | null,"cached_tokens"?: number | null,"case_id"?: string | null,"cost_usd"?: number | null,"created_at"?: string,"error_code"?: string | null,"evidence_refs"?: NonNullable<Json>,"feature"?: string,"field_key"?: string | null,"finished_at"?: string | null,"id"?: string,"input_tokens"?: number | null,"latency_ms"?: number | null,"model"?: string | null,"ok"?: boolean | null,"output_sha256"?: string | null,"output_tokens"?: number | null,"prompt_version"?: string | null,"provider"?: string | null,"redactions"?: number | null,"user_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "model_calls_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "model_calls_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "model_calls_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "model_calls_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"name_match_verdicts": {
+                  Row: {
+                    "case_id": string,"created_at": string,"id": string,"model": string | null,"pair_hash": string,"reason": string | null,"verdict": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "case_id": string,"created_at"?: string,"id"?: string,"model"?: string | null,"pair_hash": string,"reason"?: string | null,"verdict": string
+                  }
+                  Update: {
+                    "case_id"?: string,"created_at"?: string,"id"?: string,"model"?: string | null,"pair_hash"?: string,"reason"?: string | null,"verdict"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "name_match_verdicts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "name_match_verdicts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "name_match_verdicts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    }
+                  ]
                 },"notifications": {
                   Row: {
                     "body": string | null,"case_id": string | null,"created_at": string,"dedupe_key": string | null,"id": number,"kind": string,"read_at": string | null,"title": string,"user_id": string
@@ -1395,6 +1587,62 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"report_drafts": {
+                  Row: {
+                    "base_values_token": string | null,"bundle_sha256": string | null,"case_id": string,"context": Json | null,"created_at": string,"error_code": string | null,"finished_at": string | null,"id": string,"judgement_id": string,"model": string | null,"model_call_id": string,"output": Json | null,"output_hashes": Json | null,"output_purged_at": string | null,"prompt_version": string | null,"provider": string | null,"requested_by": string,"started_at": string | null,"status": string,"template_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "base_values_token"?: string | null,"bundle_sha256"?: string | null,"case_id": string,"context"?: Json | null,"created_at"?: string,"error_code"?: string | null,"finished_at"?: string | null,"id"?: string,"judgement_id": string,"model"?: string | null,"model_call_id": string,"output"?: Json | null,"output_hashes"?: Json | null,"output_purged_at"?: string | null,"prompt_version"?: string | null,"provider"?: string | null,"requested_by": string,"started_at"?: string | null,"status"?: string,"template_id": string
+                  }
+                  Update: {
+                    "base_values_token"?: string | null,"bundle_sha256"?: string | null,"case_id"?: string,"context"?: Json | null,"created_at"?: string,"error_code"?: string | null,"finished_at"?: string | null,"id"?: string,"judgement_id"?: string,"model"?: string | null,"model_call_id"?: string,"output"?: Json | null,"output_hashes"?: Json | null,"output_purged_at"?: string | null,"prompt_version"?: string | null,"provider"?: string | null,"requested_by"?: string,"started_at"?: string | null,"status"?: string,"template_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "report_drafts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_drafts_judgement_id_fkey"
+      columns: ["judgement_id"]
+isOneToOne: false
+      referencedRelation: "case_judgements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_model_call_id_fkey"
+      columns: ["model_call_id"]
+isOneToOne: true
+      referencedRelation: "model_calls"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_template_id_fkey"
+      columns: ["template_id"]
+isOneToOne: false
+      referencedRelation: "case_templates"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"report_files": {
                   Row: {
                     "created_at": string,"format": string,"report_id": string,"sha256": string | null,"size_bytes": number | null,"storage_path": string
@@ -1413,6 +1661,68 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "reports"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"report_photo_choices": {
+                  Row: {
+                    "caption": string | null,"case_id": string,"chosen_at": string,"chosen_by": string,"draft_id": string | null,"evidence_id": string,"id": string,"position": number,"section_key": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "caption"?: string | null,"case_id": string,"chosen_at"?: string,"chosen_by": string,"draft_id"?: string | null,"evidence_id": string,"id"?: string,"position": number,"section_key": string
+                  }
+                  Update: {
+                    "caption"?: string | null,"case_id"?: string,"chosen_at"?: string,"chosen_by"?: string,"draft_id"?: string | null,"evidence_id"?: string,"id"?: string,"position"?: number,"section_key"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "report_photo_choices_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_photo_choices_chosen_by_fkey"
+      columns: ["chosen_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_draft_id_fkey"
+      columns: ["draft_id"]
+isOneToOne: false
+      referencedRelation: "report_drafts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "evidence"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "report_photo_choices_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
     }
                   ]
                 },"report_sends": {
@@ -1803,7 +2113,10 @@ isOneToOne: false
                 }
           }
           Functions: {
-            "activate_checklist_template":
+            "acknowledge_crosscheck":
+{ Args: { "p_case_id": string,"p_fingerprint": string,"p_note": string }; Returns: string
+                           },
+"activate_checklist_template":
 { Args: { "p_id": string }; Returns: undefined
                            },
 "add_evidence_comment":
@@ -1857,6 +2170,11 @@ isOneToOne: false
 "case_thread_state":
 { Args: { "p_case_id": string }; Returns: {
               "field_last_read_at": string,"staff_last_read_at": string
+            }[]
+                           },
+"case_unreviewed_ai_fields":
+{ Args: { "p_case_id": string }; Returns: {
+              "draft_id": string,"field_key": string,"section_key": string
             }[]
                            },
 "claim_intake_retries":
@@ -1999,6 +2317,9 @@ isOneToOne: false
 "is_staff":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"load_assist_limits":
+{ Args: { "p_config": Json }; Returns: Json
+                           },
 "load_case_template":
 { Args: { "p_activate"?: boolean,"p_config": Json,"p_source_file"?: string }; Returns: {
               "created": boolean,"template_id": string,"version": number
@@ -2006,6 +2327,9 @@ isOneToOne: false
                            },
 "load_evidence_categories":
 { Args: { "p_categories": Json }; Returns: number
+                           },
+"mark_fields_reviewed":
+{ Args: { "p_case_id": string,"p_field_keys": (string)[] }; Returns: number
                            },
 "mark_thread_read":
 { Args: { "p_case_id": string }; Returns: undefined
@@ -2030,6 +2354,9 @@ isOneToOne: false
                            },
 "reassign_field_task":
 { Args: { "p_assignee_id": string,"p_reason": string,"p_task_id": string }; Returns: undefined
+                           },
+"record_case_judgement":
+{ Args: { "p_case_id": string,"p_notes": string,"p_outcome_key": string }; Returns: string
                            },
 "record_device_derivative":
 { Args: { "p_case_id": string,"p_original_sha256": string,"p_pixel_height": number,"p_pixel_width": number,"p_sha256": string,"p_size_bytes": number,"p_storage_path": string,"p_width": number }; Returns: Json
@@ -2064,6 +2391,15 @@ isOneToOne: false
 "reopen_case":
 { Args: { "p_case_id": string,"p_reason": string }; Returns: undefined
                            },
+"report_assist_begin":
+{ Args: { "p_action": string,"p_case_id": string,"p_field_key"?: string,"p_judgement_id"?: string }; Returns: Json
+                           },
+"report_assist_finish":
+{ Args: { "p_assist_id": string,"p_result": Json }; Returns: undefined
+                           },
+"report_draft_mark_running":
+{ Args: { "p_draft_id": string }; Returns: undefined
+                           },
 "report_outbox_status":
 { Args: { "p_device_id": string,"p_oldest_pending_at"?: string,"p_pending_bytes": number,"p_pending_count": number }; Returns: undefined
                            },
@@ -2092,6 +2428,8 @@ isOneToOne: false
                            },
 "save_case_field_values":
 { Args: { "p_case_id": string,"p_expected": Json,"p_values": Json }; Returns: Json
+                           } |
+{ Args: { "p_assist": Json,"p_case_id": string,"p_expected": Json,"p_values": Json }; Returns: Json
                            },
 "save_checklist_template":
 { Args: { "p_claim_type": Database["public"]['Enums']["claim_type"],"p_expected_version": number,"p_insurer_id": string,"p_items": Json,"p_name": string,"p_template_id": string }; Returns: {
@@ -2103,6 +2441,9 @@ isOneToOne: false
                            },
 "set_evidence_labels":
 { Args: { "p_category_ids": (string)[],"p_evidence_id": string }; Returns: undefined
+                           },
+"set_report_photo_choices":
+{ Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
                            },
 "staff_workload":
 { Args: Record<PropertyKey, never>; Returns: {

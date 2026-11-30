@@ -21,6 +21,7 @@ export function RequestApprovalButton({
   version,
   action,
   id,
+  aiUnreviewed = 0,
 }: {
   caseId: string;
   reportId: string;
@@ -28,6 +29,8 @@ export function RequestApprovalButton({
   version: number;
   action: MessageAction;
   id?: string;
+  /** D71: AI boxes not reviewed yet (a warning in the prompt, never a block). */
+  aiUnreviewed?: number;
 }) {
   const confirm = useConfirm();
   const [pending, start] = useTransition();
@@ -40,6 +43,7 @@ export function RequestApprovalButton({
           <p>The orchestrators are notified and review this version.</p>
           <p className="mt-2 font-medium text-text">While they review it, the report&apos;s values are locked: nobody can edit them.</p>
           <p className="mt-2">They unlock if the orchestrator requests changes. Once approved, the report can be sent to the insurer.</p>
+          {aiUnreviewed > 0 && <UnreviewedNote n={aiUnreviewed} />}
         </>
       ),
       confirmLabel: "Request approval",
@@ -68,6 +72,14 @@ export function RequestApprovalButton({
   );
 }
 
+function UnreviewedNote({ n }: { n: number }) {
+  return (
+    <p className="mt-2 rounded bg-warning-soft px-2 py-1.5 text-warning">
+      {n} AI {n === 1 ? "box is" : "boxes are"} not reviewed yet in this version&apos;s values.
+    </p>
+  );
+}
+
 /** D47: an orchestrator / admin approves the latest version in one step (approve_own_report). */
 export function ApproveReportButton({
   caseId,
@@ -76,6 +88,7 @@ export function ApproveReportButton({
   version,
   action,
   id,
+  aiUnreviewed = 0,
 }: {
   caseId: string;
   reportId: string;
@@ -83,6 +96,7 @@ export function ApproveReportButton({
   version: number;
   action: MessageAction;
   id?: string;
+  aiUnreviewed?: number;
 }) {
   return (
     <FormDialog
@@ -98,6 +112,7 @@ export function ApproveReportButton({
         You approve this version yourself; no one else needs to. The approval is final for this version, the values are locked
         and the report can be sent to the insurer.
       </p>
+      {aiUnreviewed > 0 && <UnreviewedNote n={aiUnreviewed} />}
       {hidden({ case_id: caseId, report_id: reportId, case_ref: caseRef })}
       <div className="mt-4 text-text">
         <FormField label="Comment (optional)">{(p) => <Textarea {...p} name="comments" maxLength={2000} rows={3} />}</FormField>
