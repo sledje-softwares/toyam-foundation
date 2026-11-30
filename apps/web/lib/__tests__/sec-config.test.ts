@@ -44,6 +44,16 @@ describe("SEC-WEB-1 security headers (hosted sends none of these)", () => {
   });
 });
 
+describe("D72 Permissions-Policy", () => {
+  it("allows the microphone for this site only (voice entry); camera and geolocation stay off", async () => {
+    const v = (await headerFor("Permissions-Policy")) ?? "";
+    expect(v).toContain("microphone=(self)");
+    expect(v).toContain("camera=()");
+    expect(v).toContain("geolocation=()");
+    expect(v).not.toMatch(/microphone=\*/);
+  });
+});
+
 describe("SEC-WEB-3 server action body limit", () => {
   it("the 11 MB limit applies to every action (template upload needs it)", () => {
     expect(nextConfig.experimental?.serverActions?.bodySizeLimit).toBe("11mb");

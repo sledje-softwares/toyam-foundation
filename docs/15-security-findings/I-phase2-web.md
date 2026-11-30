@@ -39,3 +39,8 @@ grep of the `next build --webpack` output. No database or hosted changes were ma
 `apps/web/lib/crosscheck-reply.ts` (new), `apps/web/components/reports/crosscheck/actions.ts` (WP8 directory, minimal),
 `apps/web/app/(app)/reports/[caseRef]/actions.ts`; tests `apps/web/lib/report-draft.test.ts`, `apps/web/lib/crosscheck-reply.test.ts`,
 `apps/web/components/reports/assist/rich-text.test.tsx`, `apps/web/app/__tests__/sec-p2-actions.test.ts`.
+
+## D72 voice entry (WP11)
+
+- **Permissions-Policy** changed from `microphone=()` to `microphone=(self)`: the report workspace needs the browser's speech recognition. Camera and geolocation stay `()`. Pinned by a test in `apps/web/lib/__tests__/sec-config.test.ts`.
+- Audio goes to the **browser vendor's speech service** (Google for Chrome, Microsoft for Edge), outside the platform; it can include insured names and claim details. Recorded for Q22. The browser asks the user for the microphone permission per site. The page stores only the language choice (`toyam.dictation.lang`) in localStorage, never audio or text. Text is inserted raw; no AI is called (D70/D72).
