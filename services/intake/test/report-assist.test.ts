@@ -14,7 +14,7 @@ import {
 const KEY = 'sk-ant-test-SECRET-KEY';
 const ORIGIN = 'https://toyam-web.example.dev';
 const cfgAnthropic = readAssistConfig((k) => ({ ANTHROPIC_API_KEY: KEY, ASSIST_ALLOWED_ORIGINS: ORIGIN } as Record<string, string>)[k]);
-const cfgStub = readAssistConfig((k) => ({ TEXT_ASSIST_PROVIDER: 'stub', ASSIST_ALLOWED_ORIGINS: ORIGIN } as Record<string, string>)[k]);
+const cfgStub = readAssistConfig((k) => ({ TEXT_ASSIST_PROVIDER: 'stub', ASSIST_ALLOWED_ORIGINS: ORIGIN, SUPABASE_URL: 'http://kong:8000' } as Record<string, string>)[k]);
 
 async function call(body: unknown, opts: { cfg?: typeof cfgAnthropic; gw?: FakeOptions; respond?: Responder; method?: string; origin?: string | null; hasAuth?: boolean } = {}) {
   const g = fakeGateway(opts.gw);

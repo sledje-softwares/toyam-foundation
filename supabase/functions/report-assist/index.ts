@@ -13,7 +13,7 @@
 // (ANTHROPIC_API_KEY, TEXT_API_KEY, DRAFT_API_KEY) are never logged or returned. Logs: codes, ids, counts, latency.
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { readAssistConfig, describeConfig } from '../_shared/assist/config.ts';
-import { type Gateway, handleReportAssist, type Reply } from '../_shared/assist/handler.ts';
+import { type Gateway, handleReportAssist, MAX_BODY_BYTES, readBodyCapped, type Reply } from '../_shared/assist/handler.ts';
 import type { Fetch } from '../_shared/assist/adapter.ts';
 import { userBearer } from '../_shared/evidence-upload/logic.ts';
 
@@ -165,7 +165,8 @@ Deno.serve(async (req) => {
   const hasAuth = userBearer(auth, [ANON_KEY, Deno.env.get('SUPABASE_PUBLISHABLE_KEY')]) !== null;
   let reply: Reply;
   try {
-    const body = req.method === 'POST' ? await req.text() : '';
+    // SEC-AS-3: read lazily (after the origin / method / bearer checks) and never more than MAX_BODY_BYTES.
+    const body = req.method === 'POST' ? () => readBodyCapped(req.headers.get('content-length'), req.body, MAX_BODY_BYTES) : '';
     reply = await handleReportAssist(
       { method: req.method, origin: req.headers.get('Origin'), hasAuth, body },
       config,

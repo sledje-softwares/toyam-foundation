@@ -79,6 +79,9 @@ export function parseJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 const HANDLE = /^E([1-9]\d{0,4})$/;
+/** A template field key; anything else the model put in `key` is not stored (SEC-AS-2). */
+const KEY = /^[a-z][a-z0-9_]{0,79}$/;
+const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
 /** Text value cleaned for its field (prose rules); '' when nothing is left. */
 function cleanText(f: FieldModel, raw: string): string {
@@ -109,8 +112,10 @@ export function validateDraft(raw: string, input: ValidateInput): ValidateResult
       dropped.push({ key: '', reason: 'not a {key, value} entry' });
       continue;
     }
-    const key = item.key.slice(0, 80);
-    const f = fields.get(key);
+    // SEC-AS-2: the key is echoed into the stored output (`dropped`) only when it has the shape of a field key, so
+    // the model cannot smuggle free text (or an ID number) past validation through it.
+    const key = KEY.test(item.key) ? item.key : '';
+    const f = key ? fields.get(key) : undefined;
     if (!f) { dropped.push({ key, reason: 'unknown field' }); continue; }
     if (!f.draft) { dropped.push({ key, reason: 'field is not drafted' }); continue; }
     if (seen.has(key)) { dropped.push({ key, reason: 'duplicate' }); continue; }
@@ -124,7 +129,7 @@ export function validateDraft(raw: string, input: ValidateInput): ValidateResult
       ? { value: null, error: `longer than ${limit} characters` }
       : normaliseFieldValue(f.type, rawValue, f.options);
 
-    if (key in sets) {
+    if (own(sets, key)) {
       const fixed = sets[key];
       const want = comparableValue(f.type, fixed);
       const got = norm.error ? String(rawValue ?? '').trim() : comparableValue(f.type, norm.value);
@@ -135,6 +140,8 @@ export function validateDraft(raw: string, input: ValidateInput): ValidateResult
     }
     if (norm.error) { dropped.push({ key, reason: norm.error }); continue; }
     if (norm.value === null) continue; // left empty: no suggestion (the model never clears a value)
+    // SEC-AS-2: a number / currency value is digits only, so redaction cannot rewrite it: drop one that reads as an ID.
+    if ((f.type === 'number' || f.type === 'currency') && red(norm.value) !== norm.value) { dropped.push({ key, reason: 'reads as an ID number' }); continue; }
 
     if (f.checkKind && ID_CHECK_KINDS.has(f.checkKind)) {
       const mine = normaliseCheck(f.checkKind, norm.value);
@@ -173,7 +180,7 @@ export function validateDraft(raw: string, input: ValidateInput): ValidateResult
     const current = comparableValue(f.type, f.value);
     const mine = comparableValue(f.type, k.value);
     const kind = current === '' ? (mine === '' ? 'same' : 'fill') : mine === current ? 'same' : 'change';
-    const fixed = f.key in sets;
+    const fixed = own(sets, f.key);
     out.push({
       key: f.key,
       value: k.value,

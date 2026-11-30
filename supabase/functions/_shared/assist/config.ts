@@ -64,11 +64,51 @@ function intIn(v: string | null, min: number, max: number, dflt: number): number
   return Math.min(max, Math.max(min, Number(v)));
 }
 
+// Host names of the local stack (`supabase start` / `supabase functions serve`: SUPABASE_URL is http://kong:8000 inside
+// the edge runtime, http://127.0.0.1:54321 outside).
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', 'kong', 'host.docker.internal']);
+
 /**
- * The base URL of an OpenAI-compatible host: https only (the bearer key must not travel in clear text), except
- * http://localhost / 127.0.0.1 for local tests. No credentials, query or fragment. Trailing slash removed.
+ * SEC-AS-5: true only on the local stack: SUPABASE_URL over plain http on a loopback / docker-internal host. A hosted
+ * project's SUPABASE_URL is always https://<ref>.supabase.co, and a missing value is not local (fail closed).
  */
-export function cleanBaseUrl(v: string | null): string | null {
+export function isLocalStack(supabaseUrl: string | null | undefined): boolean {
+  if (!supabaseUrl) return false;
+  try {
+    const u = new URL(supabaseUrl);
+    return u.protocol === 'http:' && LOCAL_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** IPv4 literal in a range that is not the public internet (loopback, private, link-local / metadata, CGNAT, 0/8). */
+function privateIpv4(host: string): boolean {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (!m) return false;
+  const [a, b] = [Number(m[1]), Number(m[2])];
+  return a === 0 || a === 10 || a === 127 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127) || a >= 224;
+}
+
+/** A host name that must never receive a provider key (SEC-AS-4): internal names and non-public IP literals. */
+export function internalHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().replace(/\.$/, '');
+  if (h.startsWith('[')) return true; // IPv6 literal: providers are reached by name
+  if (privateIpv4(h)) return true;
+  if (!h.includes('.')) return true; // single-label names (kong, db, metadata) resolve inside the platform
+  return h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.lan') ||
+    h.endsWith('.home.arpa') || h.endsWith('.supabase.internal');
+}
+
+/**
+ * The base URL of an OpenAI-compatible host: https only (the bearer key must not travel in clear text) to a public
+ * host name (SEC-AS-4: no IP literals of private / loopback / link-local ranges, no single-label or internal names).
+ * On the local stack only, http://localhost / 127.0.0.1 is accepted for tests. No credentials, query or fragment.
+ * Trailing slash removed. (A public name that resolves to a private address is not caught here; the provider fetch
+ * never follows redirects.)
+ */
+export function cleanBaseUrl(v: string | null, local = false): string | null {
   if (!v) return null;
   let u: URL;
   try {
@@ -76,32 +116,38 @@ export function cleanBaseUrl(v: string | null): string | null {
   } catch {
     return null;
   }
-  const local = u.protocol === 'http:' && (u.hostname === 'localhost' || u.hostname === '127.0.0.1');
-  if (u.protocol !== 'https:' && !local) return null;
+  const loopback = u.hostname === 'localhost' || u.hostname === '127.0.0.1';
+  if (local && loopback && (u.protocol === 'http:' || u.protocol === 'https:')) {
+    // local tests only
+  } else if (u.protocol !== 'https:' || internalHost(u.hostname)) {
+    return null;
+  }
   if (u.username || u.password || u.search || u.hash) return null;
   return u.toString().replace(/\/+$/, '');
 }
 
-function settings(kind: ProviderKind, model: string, apiKey: string | null, baseUrl: string | null, invalidKind: boolean): ProviderSettings {
+function settings(kind: ProviderKind, model: string, apiKey: string | null, baseUrl: string | null, invalidKind: boolean, local: boolean): ProviderSettings {
   if (invalidKind) return { kind: 'off', model: 'off', apiKey: null, baseUrl: null, disabled: 'unknown provider' };
   if (kind === 'off') return { kind, model: 'off', apiKey: null, baseUrl: null, disabled: 'off' };
-  if (kind === 'stub') return { kind, model: 'stub', apiKey: null, baseUrl: null, disabled: null };
+  // SEC-AS-5: the stub echoes input as "AI text" (D62 provenance `llm`) and honours test markers; local stack only.
+  if (kind === 'stub') return local ? { kind, model: 'stub', apiKey: null, baseUrl: null, disabled: null } : { kind: 'off', model: 'off', apiKey: null, baseUrl: null, disabled: 'stub is for the local stack only' };
   if (!apiKey) return { kind, model, apiKey: null, baseUrl, disabled: 'no API key' };
   if (kind === 'openai_compatible' && !baseUrl) return { kind, model, apiKey, baseUrl: null, disabled: 'no valid base URL' };
   return { kind, model, apiKey, baseUrl: kind === 'openai_compatible' ? baseUrl : null, disabled: null };
 }
 
 export function readAssistConfig(get: Get): AssistConfig {
+  const local = isLocalStack(val(get, 'SUPABASE_URL'));
   const anthropicKey = val(get, 'ANTHROPIC_API_KEY');
   const textKey = val(get, 'TEXT_API_KEY');
 
   // TEXT group: default anthropic when a key is set, else off. The stub is used only when asked for
-  // explicitly (TEXT_ASSIST_PROVIDER=stub), so a hosted project without a key never returns stub text.
+  // explicitly (TEXT_ASSIST_PROVIDER=stub) and only on the local stack (SEC-AS-5): hosted, it reads as `off`.
   const tk = kindOf(val(get, 'TEXT_ASSIST_PROVIDER'));
   const textKind: ProviderKind = tk === null ? (textKey || anthropicKey ? 'anthropic' : 'off') : tk === 'invalid' ? 'off' : tk;
   // An Anthropic key is never sent to another host: the fallback applies to the anthropic provider only.
   const textApiKey = textKind === 'anthropic' ? textKey ?? anthropicKey : textKey;
-  const textBase = cleanBaseUrl(val(get, 'TEXT_BASE_URL'));
+  const textBase = cleanBaseUrl(val(get, 'TEXT_BASE_URL'), local);
   const formatModel = val(get, 'TEXT_MODEL_FORMAT') ?? DEFAULT_TEXT_MODEL;
   const nameModel = val(get, 'TEXT_MODEL_NAME_MATCH') ?? DEFAULT_TEXT_MODEL;
 
@@ -121,10 +167,10 @@ export function readAssistConfig(get: Get): AssistConfig {
     .filter((o) => /^https?:\/\/[^/\s]+$/.test(o));
 
   return {
-    format: settings(textKind, formatModel, textApiKey, textBase, tk === 'invalid'),
-    names: settings(textKind, nameModel, textApiKey, textBase, tk === 'invalid'),
+    format: settings(textKind, formatModel, textApiKey, textBase, tk === 'invalid', local),
+    names: settings(textKind, nameModel, textApiKey, textBase, tk === 'invalid', local),
     draft: {
-      ...settings(draftKind, val(get, 'DRAFT_MODEL') ?? DEFAULT_DRAFT_MODEL, draftApiKey, cleanBaseUrl(val(get, 'DRAFT_BASE_URL')), dk === 'invalid'),
+      ...settings(draftKind, val(get, 'DRAFT_MODEL') ?? DEFAULT_DRAFT_MODEL, draftApiKey, cleanBaseUrl(val(get, 'DRAFT_BASE_URL'), local), dk === 'invalid', local),
       effort,
       thinkingBudget: budgetRaw !== null && /^\d+$/.test(budgetRaw) ? Math.min(64_000, Math.max(1_024, Number(budgetRaw))) : null,
       maxOutput: intIn(val(get, 'DRAFT_MAX_OUTPUT'), 2_000, 64_000, DEFAULT_DRAFT_MAX_OUTPUT),

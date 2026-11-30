@@ -20,8 +20,20 @@ Content-Type: application/json                                     body ≤ 32 K
   `service_role` only). The key is read from the platform env and never returned or logged. The draft's background step
   uses no user token.
 - **Redaction (D66)** before every provider call and again on every output string: Aadhaar-like numbers (the
-  `findNumbers` rules of `_shared/report/aadhaar.ts`, Devanagari digits), 16-digit VIDs, PAN → `[ID number removed]`;
-  the count is returned. Report facts (registration, chassis, engine, policy, claim, DL numbers) are sent.
+  `findNumbers` rules of `_shared/report/aadhaar.ts`), 16-digit VIDs, PAN (upper case; any case when the 4th letter is
+  a holder type) → `[ID number removed]`; the count is returned. Digits of every Indian script and fullwidth digits
+  count, and any Unicode space, zero-width character, dash, `/` or `_` counts as a separator (SEC-AS-1). Drafted
+  number / currency values that read as an ID are dropped. A number broken over two lines is not found. Report facts
+  (registration, chassis, engine, policy, claim, DL numbers) are sent.
+- **Body**: read only after the origin / method / bearer checks, refused on `Content-Length` > 32 KB and cut off at
+  32 KB when streamed (SEC-AS-3).
+- **Providers**: `*_BASE_URL` must be https to a public host name (no private / loopback / link-local IP literals, no
+  single-label or `.internal` / `.local` names; http://localhost only on the local stack); the provider fetch never
+  follows redirects (SEC-AS-4). `stub` runs only on the local stack (`SUPABASE_URL` http on localhost / kong);
+  elsewhere it reads as `off` (SEC-AS-5).
+- **Limits**: every provider call happens after a successful `report_assist_begin` and is costed on that usage row
+  (Format and Draft retries included); the name check runs only on an explicit `names_allowed: true` (SEC-AS-6); the
+  draft's retry gets only what is left of `DRAFT_TIMEOUT_MS` (SEC-AS-7). Review: `docs/15-security-findings/H-phase2-assist.md`.
 - **Untrusted text** (typed text, mail extraction, OCR, descriptions, transcripts, comments, notes, values) is escaped
   (`<` → `&lt;`) and delimited (`<user_text>`, `<case_data>`, `<judgement>`); the system prompts say never to follow
   instructions inside them. Output is JSON / text only (no tools, no URLs fetched), validated, capped.
@@ -121,7 +133,7 @@ Load it into **every target project** (local and hosted) after a change; redeplo
 
 | Name | Default | Meaning |
 |---|---|---|
-| `TEXT_ASSIST_PROVIDER` | `anthropic` with a key, else `off` (`stub` only when set explicitly) | Format, box, name check: `anthropic` · `openai_compatible` · `stub` · `off` |
+| `TEXT_ASSIST_PROVIDER` | `anthropic` with a key, else `off` (`stub` only when set explicitly, local stack only) | Format, box, name check: `anthropic` · `openai_compatible` · `stub` · `off` |
 | `TEXT_MODEL_FORMAT` / `TEXT_MODEL_NAME_MATCH` | `claude-haiku-5-5` | models |
 | `TEXT_BASE_URL`, `TEXT_API_KEY` | — | `openai_compatible` only (https); `TEXT_API_KEY` falls back to `ANTHROPIC_API_KEY` for `anthropic` only |
 | `DRAFT_PROVIDER` | the text provider | draft: `anthropic` · `openai_compatible` · `stub` · `off` |
@@ -130,7 +142,7 @@ Load it into **every target project** (local and hosted) after a change; redeplo
 | `DRAFT_EFFORT` | `medium` | Anthropic `output_config.effort` (`low` · `medium` · `high`); adaptive thinking, never `budget_tokens` (Haiku 5.5 rejects it) |
 | `DRAFT_THINKING_BUDGET` | unset | `openai_compatible` only, sent as `thinking_budget` (check the field name of the chosen host) |
 | `DRAFT_MAX_OUTPUT` | `16000` | `max_tokens` (2 000–64 000) |
-| `DRAFT_TIMEOUT_MS` | `140000` | provider timeout (10 000–380 000) |
+| `DRAFT_TIMEOUT_MS` | `140000` | provider time for both attempts together (10 000–380 000; keep it under the plan's wall-clock limit: 150 s free, 400 s paid) |
 | `TEXT_JSON_MODE`, `DRAFT_JSON_MODE` | `json_object` | `openai_compatible`: `json_object` or `json_schema` |
 | `ASSIST_ALLOWED_ORIGINS` | none | comma-separated web origins for browser calls |
 | `ANTHROPIC_API_KEY` | — | secret; never logged or returned |

@@ -12,6 +12,8 @@ import { createRedactor, type Redactor } from './redact.ts';
 import { clip, escapeData } from './text.ts';
 
 export const MAX_BUNDLE_CHARS = 360_000;
+/** Longer than the longest ID number with separators (VID: 16 digits + 3 × 3 separators). */
+export const REDACT_MARGIN = 64;
 export const CAP = {
   description: 600,
   transcript: 8_000,
@@ -70,7 +72,9 @@ type Trim = 0 | 1 | 2 | 3;
 const line = (o: Record<string, unknown>) => escapeData(JSON.stringify(o));
 
 function render(input: BundleInput, handles: Map<string, Handle>, trim: Trim, red: Redactor): string {
-  const r = (s: string | null | undefined, max: number) => (s ? clip(red(s), max) : undefined);
+  // SEC-AS-8: clip before redacting (with a margin longer than any ID number, so a number cut at the margin lies
+  // wholly beyond `max` and goes with the second clip): redaction never runs over an unbounded OCR / transcript text.
+  const r = (s: string | null | undefined, max: number) => (s ? clip(red(clip(s, max + REDACT_MARGIN)), max) : undefined);
   const out: string[] = ['<case_data>', '# Report fields: current values (source: email_parser = insurer mail, office, llm = accepted AI text, suggestion = from a file)'];
   for (const s of input.template.sections) {
     for (const f of s.fields) {
@@ -130,7 +134,7 @@ function render(input: BundleInput, handles: Map<string, Handle>, trim: Trim, re
     label: j.outcome.label,
     fixed_values: Object.fromEntries(Object.keys(j.outcome.sets).sort().map((k) => [k, j.outcome.sets[k] ?? ''])),
   }));
-  out.push(escapeData(`Notes: ${clip(red(j.notes), CAP.notes)}`));
+  out.push(escapeData(`Notes: ${r(j.notes, CAP.notes) ?? ''}`));
   out.push('</judgement>');
   return out.join('\n');
 }

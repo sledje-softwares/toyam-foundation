@@ -16,7 +16,14 @@ export function checkGroups(t: TemplateModel): Map<string, FieldModel[]> {
   return g;
 }
 
-/** Suggestions that still count (pending or accepted), by field id. */
+/**
+ * OCR values per check group at most (SEC-AS-8). The rules compare every pair of a group's values (O(n²), each
+ * unsettled name pair hashed), and suggestions come from files anyone on the case can upload (up to 2 000 rows), so
+ * a group is capped; the same text read from several files counts once.
+ */
+export const MAX_OCR_VALUES_PER_GROUP = 24;
+
+/** Suggestions that still count (pending or accepted), by field id; one per distinct value (first file kept). */
 function liveSuggestions(rows: SuggestionRow[]): Map<string, SuggestionRow[]> {
   const m = new Map<string, SuggestionRow[]>();
   for (const s of rows) {
@@ -25,7 +32,16 @@ function liveSuggestions(rows: SuggestionRow[]): Map<string, SuggestionRow[]> {
     list.push(s);
     m.set(s.field_id, list);
   }
-  for (const list of m.values()) list.sort((a, b) => (a.evidence_id + a.value).localeCompare(b.evidence_id + b.value));
+  for (const [k, list] of m) {
+    list.sort((a, b) => (a.evidence_id + a.value).localeCompare(b.evidence_id + b.value));
+    const seen = new Set<string>();
+    m.set(k, list.filter((x) => {
+      const v = x.value.trim();
+      if (seen.has(v)) return false;
+      seen.add(v);
+      return true;
+    }));
+  }
   return m;
 }
 
@@ -34,11 +50,16 @@ export function buildCheckInputs(t: TemplateModel, extraction: Record<string, st
   const out: CheckGroupInput[] = [];
   for (const [group, fields] of [...checkGroups(t).entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const values: CheckValue[] = [];
+    let ocrCount = 0;
     for (const f of fields) {
       if (f.value && f.value.trim()) values.push({ source: 'report', field_key: f.key, value: f.value });
       const x = extraction[f.key];
       if (typeof x === 'string' && x.trim()) values.push({ source: 'intake', field_key: f.key, value: x });
-      for (const s of sug.get(f.id) ?? []) values.push({ source: 'ocr', field_key: f.key, value: s.value, evidence_id: s.evidence_id });
+      for (const s of sug.get(f.id) ?? []) {
+        if (ocrCount >= MAX_OCR_VALUES_PER_GROUP) break;
+        ocrCount++;
+        values.push({ source: 'ocr', field_key: f.key, value: s.value, evidence_id: s.evidence_id });
+      }
     }
     out.push({ group, kind: fields[0].checkKind!, field_keys: fields.map((f) => f.key), values });
   }

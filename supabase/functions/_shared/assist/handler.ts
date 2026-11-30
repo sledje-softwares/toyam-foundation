@@ -26,6 +26,39 @@ import { isRecord, isUuid } from './text.ts';
 
 export const MAX_BODY_BYTES = 32 * 1024;
 
+/**
+ * SEC-AS-3: the request body, read only up to `max` bytes. null when it is longer: a Content-Length above the cap is
+ * refused before anything is read, and a stream (chunked, or a lying Content-Length) is cancelled at the cap, so a
+ * caller cannot make the isolate buffer a large body.
+ */
+export async function readBodyCapped(contentLength: string | null, stream: ReadableStream<Uint8Array> | null, max = MAX_BODY_BYTES): Promise<string | null> {
+  if (contentLength !== null && /^\s*\d+\s*$/.test(contentLength) && Number(contentLength) > max) {
+    await stream?.cancel().catch(() => undefined);
+    return null;
+  }
+  if (!stream) return '';
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
 export interface DbErrorLike {
   code?: string;
   message?: string;
@@ -99,7 +132,8 @@ export interface AssistRequest {
   origin: string | null;
   /** A user's bearer token is present (not the anon / publishable key). */
   hasAuth: boolean;
-  body: string;
+  /** The body, or a reader called only after the cheap checks (null = over MAX_BODY_BYTES; SEC-AS-3). */
+  body: string | (() => Promise<string | null>);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -439,8 +473,9 @@ async function doCrosscheck(p: Extract<Parsed, { action: 'crosscheck' }>, uid: s
   const begun = readBegin(b.data, false);
   if (isReply(begun)) return begun;
   const { assistId } = begun;
-  // false when the monthly budget is used up: the rules still run, the name check does not
-  const namesAllowed = !(isRecord(b.data) && b.data.names_allowed === false);
+  // false when name_match is over a limit or the monthly budget is used up: the rules still run, the name check does
+  // not. SEC-AS-6: only an explicit `true` from report_assist_begin allows the model call (fail closed).
+  const namesAllowed = isRecord(b.data) && b.data.names_allowed === true;
   const adapter = createAdapter(cfg.names, deps.fetch);
 
   const t = await loadTemplate(gw, p.caseId);
@@ -621,8 +656,9 @@ export async function handleReportAssist(req: AssistRequest, cfg: AssistConfig, 
   if (req.method === 'OPTIONS') return { status: 204, body: {}, headers: cors };
   if (req.method !== 'POST') return withCors(fail('method_not_allowed'));
   if (!req.hasAuth) return withCors(fail('unauthorized'));
-  if (utf8Length(req.body) > MAX_BODY_BYTES) return withCors(fail('too_large'));
-  const parsed = parseBody(req.body, cfg.caps);
+  const body = typeof req.body === 'string' ? req.body : await req.body();
+  if (body === null || utf8Length(body) > MAX_BODY_BYTES) return withCors(fail('too_large'));
+  const parsed = parseBody(body, cfg.caps);
   if (isReply(parsed)) return withCors(parsed);
   const uid = await deps.gw.verifyCaller();
   if (!uid) return withCors(fail('unauthorized'));

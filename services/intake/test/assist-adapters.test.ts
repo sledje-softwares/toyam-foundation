@@ -39,7 +39,7 @@ describe('readAssistConfig', () => {
     assert.equal(none.format.kind, 'off');
     assert.equal(none.draft.kind, 'off');
     assert.ok(none.format.disabled);
-    const stub = readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub' }));
+    const stub = readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub', SUPABASE_URL: 'http://kong:8000' }));
     assert.equal(stub.format.kind, 'stub');
     assert.equal(stub.draft.kind, 'stub');
     assert.equal(stub.format.disabled, null);
@@ -63,11 +63,12 @@ describe('readAssistConfig', () => {
     assert.equal(d.draft.baseUrl, 'https://llm.example.in/v1');
     assert.equal(d.draft.model, 'deepseek-x');
   });
-  it('base URL must be https (localhost http allowed), without credentials or query', () => {
+  it('base URL must be https (localhost http allowed on the local stack only), without credentials or query', () => {
     assert.equal(cleanBaseUrl('http://llm.example.in/v1'), null);
     assert.equal(cleanBaseUrl('https://user:pw@llm.example.in/v1'), null);
     assert.equal(cleanBaseUrl('https://llm.example.in/v1?x=1'), null);
-    assert.equal(cleanBaseUrl('http://localhost:8080/v1'), 'http://localhost:8080/v1');
+    assert.equal(cleanBaseUrl('http://localhost:8080/v1', true), 'http://localhost:8080/v1');
+    assert.equal(cleanBaseUrl('http://localhost:8080/v1'), null);
     assert.equal(readAssistConfig(env({ DRAFT_PROVIDER: 'openai_compatible', DRAFT_API_KEY: 'k', DRAFT_BASE_URL: 'http://evil.example/v1' })).draft.disabled, 'no valid base URL');
   });
   it('clamps numbers and effort, reads origins; the summary never holds a key', () => {
@@ -193,7 +194,7 @@ describe('openai_compatible adapter', () => {
 describe('stub and off', () => {
   it('stub answers deterministically from the caller, without fetch', async () => {
     const f = fakeFetch(() => 'throw');
-    const a = createAdapter(readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub' })).draft, f.fetch);
+    const a = createAdapter(readAssistConfig(env({ TEXT_ASSIST_PROVIDER: 'stub', SUPABASE_URL: 'http://127.0.0.1:54321' })).draft, f.fetch);
     const r = await a.complete(req({ stub: () => '{"fields":[]}' }));
     assert.ok(r.ok && r.text === '{"fields":[]}' && r.model === 'stub');
     assert.equal(f.sent.length, 0);

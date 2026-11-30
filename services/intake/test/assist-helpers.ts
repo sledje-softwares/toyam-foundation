@@ -141,7 +141,7 @@ export function fakeGateway(o: FakeOptions = {}) {
     verifyCaller: () => Promise.resolve(o.uid === undefined ? USER : o.uid),
     begin: (p) => {
       calls.push({ fn: 'begin', args: [p] });
-      const b = o.begin ?? { data: p.action === 'draft' ? { assist_id: ASSIST, draft_id: DRAFT } : { assist_id: ASSIST } };
+      const b = o.begin ?? { data: p.action === 'draft' ? { assist_id: ASSIST, draft_id: DRAFT } : p.action === 'crosscheck' ? { assist_id: ASSIST, names_allowed: true } : { assist_id: ASSIST } };
       return Promise.resolve({ data: b.data ?? null, error: b.error ?? null });
     },
     caseRow: (id) => ok('caseRow', o.caseRow === undefined ? { id, template_id: TPL, status: 'office_review' } : o.caseRow, id),
