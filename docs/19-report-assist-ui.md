@@ -26,8 +26,8 @@ fields across 10 sections.
 
 - **One place per decision.** The AI value is shown once, under its field, beside the value it would replace (diff for
   a change). The card only counts and navigates; it does not repeat the values.
-- **"Accept all empty" is per section** (in the section's draft line): accepted values go into the open form unsaved,
-  and only the open section has a form; review section by section with Save & next.
+- **No "Accept all empty"** (removed by D71, WP10): the finished draft pre-fills the empty boxes on the server, so the
+  office reviews boxes instead of accepting them. Suggestions beside boxes with text are still accepted one by one.
 - The outcome is never pre-selected from AI (rule 5). "Change" prefills the user's own previous choice.
 - Hidden: everything for templates without `judgement`; Format and the box for read-only viewers and locked statuses;
   suggestions once the case is locked. "Same" suggestions are not shown (they change nothing).
@@ -101,3 +101,59 @@ section, Next suggestion walks them).
 - Fill a field from outside (e.g. "Use this value"): `fillReportField(key, value)` from `components/reports/assist`
   (window event `report:fill-field`), handled by the open section's editor (unsaved, dirty).
 - Function props cannot cross the server → client boundary: pass them from a client wrapper around `ReportWorkspace`.
+
+## D71 review of pre-filled boxes (WP10)
+
+**Moment.** The office employee clicked Draft report and kept working; a minute later most empty boxes hold AI text.
+They open the report (now or the next morning) and need to see at a glance **which boxes are AI text they have not
+checked**, check them quickly against the files, and add their own words (typed, dictated with the mic, or formatted
+with the box's AI button).
+
+| Area | Question | One action |
+|---|---|---|
+| Toast when the draft finishes | "What did it do?" | — ("Draft ready — 12 boxes filled, 3 suggestions beside your text.") |
+| Box with AI text | "Is this sentence right?" | **Reviewed ✓** (or edit it: it becomes the office's text on save) |
+| Section line (top of the open section) | "How much AI text is left here?" | **Mark all reviewed (n)**; quiet **Clear AI text…** |
+| Section list / select | "Where is unreviewed AI text?" | open the section (amber count beside it) |
+| Judgement card summary | "How much is left in the whole report?" | **Next to review** (Alt+N: boxes and suggestions together) |
+| Readiness card | "Can I generate / send for approval?" | gap line "N AI boxes not reviewed · Open the first" |
+| Generate / Request approval | "Am I sending unchecked AI text?" | warning prompt (Generate anyway / Review first); never a block |
+
+Choices:
+
+- **Marker under the box**, one amber strip: "✦ AI draft · not reviewed", the cited files as chips, **Reviewed** at
+  the end. The box's border turns amber too, so a scroll down the section shows which boxes are unchecked. Amber =
+  needs you (the colour rule of this brief); nothing else in the box changes colour.
+- **Editing is reviewing.** As soon as the text in the box differs from the saved AI text, the strip turns into a
+  quiet grey line "AI draft · edited — saved as your text when you save" and the Reviewed button goes; after Save the
+  box is the office's text (D62) and the line goes. Typed and dictated text is never formatted (D70).
+- **Suggestion hidden on a pre-filled box**: the box already holds that AI text, so editing it never shows the AI text
+  back as a "change". Boxes with office text keep the suggestion with Replace / Keep mine.
+- **Reviewed is optimistic** (`mark_fields_reviewed`); it does not change the values or their author, so the form
+  is not reloaded. On error the marker comes back with a toast.
+- **Refresh when the draft finishes**: the values reload in place (no conflict message). If the open section has
+  unsaved typing the reload waits until it is saved or discarded (a reload would remount the form); the toast says so.
+- **Stale pre-fills** (the judgement changed after the draft): unreviewed AI text stays. "Clear AI text…" in the
+  section line empties the section's boxes that still hold unreviewed, unedited AI text through the normal save
+  (compare-and-set) after a confirm, so Draft again can fill them; refused while the section has unsaved changes. The
+  judgement card says how many boxes of the earlier draft are left and points to it.
+- **Locked report**: read view shows the "AI draft · not reviewed" pill only (no actions).
+
+```
+Brief remarks of the accident *                                               ✦
+┌──────────────────────────────────────────────────────────────────────────┐  ← amber border
+│ The insured stated that the vehicle was parked …                          │
+└──────────────────────────────────────────────────────────────────────────┘
+🎤 EN                                                            312 · ✦ Format
+┌ ✦ AI draft · not reviewed  [▣ E3 · RC photo] [▣ E17 · Spot]     [✓ Reviewed] ┐
+└──────────────────────────────────────────────────────────────────────────────┘
+
+Section top:
+┌ ✦ 3 AI boxes not reviewed   Read each against the files…   Clear AI text…  [✓ Mark all reviewed (3)] ┐
+```
+
+
+Screens (local stack, stub provider, case INV-2026-000008, 2026-11-30): `screenshots/phase2-review/` (git-excluded) —
+03 overview with gap line, 04 section markers, 05 after Reviewed, 06 editing (edited line), 07 after save, 09 Generate
+warning, 10 Clear confirm, 11 Draft again confirm, 13 draft-ready toast, 14 refilled section, 15 mic button, 20–23 at
+390 px.

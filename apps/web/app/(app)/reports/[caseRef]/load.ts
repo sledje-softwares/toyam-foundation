@@ -17,10 +17,10 @@ import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, isMissingColumn } from "@/lib/evidence-item";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
+import { assistRefIds, type UnreviewedItem } from "@/lib/report-review";
 import {
   groupMandatoryPending,
   threadAwaitingReply,
-  unreviewedDraftCount,
   type GapData,
   type SectionPanel,
   type ThreadMessageLite,
@@ -78,22 +78,33 @@ export type Workspace = {
   labelOfField: Record<string, string>;
   /** The advisory gap checklist, rules only (docs/17 E); the browser adds the cross-check counts. */
   gaps: GapData;
+  /** D71: boxes still holding "AI draft · not reviewed" text, in template order. */
+  aiUnreviewed: UnreviewedItem[];
 };
 
-/** The `fields` list of a draft's stored output (Json column), or null when it has none. */
-export function draftFields(output: Json): { key: string; value: string; kind: string }[] | null {
-  const f = output && typeof output === "object" && !Array.isArray(output) ? output.fields : null;
-  return Array.isArray(f) ? (f as { key: string; value: string; kind: string }[]) : null;
+/**
+ * case_unreviewed_ai_fields rows (template order) with the evidence the AI cited for each box (source_ref of the
+ * stored value). Rows of fields the page does not show are dropped.
+ */
+export function unreviewedItems(
+  rows: { field_key: string; section_key: string; draft_id: string }[] | null | undefined,
+  sourceRefByKey: Record<string, Json | null | undefined>,
+  shownKeys: ReadonlySet<string>,
+): UnreviewedItem[] {
+  return (rows ?? [])
+    .filter((r) => shownKeys.has(r.field_key))
+    .map((r) => ({ fieldKey: r.field_key, sectionKey: r.section_key, draftId: r.draft_id, refs: assistRefIds(sourceRefByKey[r.field_key] ?? null) }));
 }
 
 const PLACEHOLDER = /\[to be confirmed/i;
 
 /** The gap checklist inputs that need their own reads (judgement, draft, mandatory checklist items, thread). */
 async function loadGapExtras(supabase: Supabase, caseId: string, templateId: string | null) {
-  const [tplRes, judgementRes, draftRes, checklistRes, tasksRes, msgRes] = await Promise.all([
+  const [tplRes, judgementRes, unreviewedRes, checklistRes, tasksRes, msgRes] = await Promise.all([
     templateId ? supabase.from("case_templates").select("judgement").eq("id", templateId).maybeSingle() : null,
     supabase.from("case_judgements").select("id").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
-    supabase.from("report_drafts").select("id, judgement_id, status, output").eq("case_id", caseId).order("created_at", { ascending: false }).limit(1),
+    // D71: boxes still holding unreviewed AI draft text (RLS: staff in scope; nothing for others).
+    supabase.rpc("case_unreviewed_ai_fields", { p_case_id: caseId }),
     supabase.from("v_case_checklist").select("task_id, is_mandatory, status").eq("case_id", caseId).eq("is_mandatory", true).eq("status", "pending").limit(500),
     supabase.from("tasks").select("id, title, status").eq("case_id", caseId).neq("status", "cancelled").limit(200),
     supabase
@@ -106,7 +117,7 @@ async function loadGapExtras(supabase: Supabase, caseId: string, templateId: str
   return {
     hasJudgement: !!tplRes?.data?.judgement,
     judgementId: judgementRes.data?.[0]?.id ?? null,
-    draft: draftRes.data?.[0] ?? null,
+    unreviewed: unreviewedRes.error ? [] : (unreviewedRes.data ?? []),
     checklist: checklistRes.data ?? [],
     tasks: tasksRes.data ?? [],
     messages: (msgRes.data ?? []).map(
@@ -174,7 +185,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     tpl
       ? supabase.from("case_template_fields").select("id, section_id, key, label, field_type, source, is_required, options, help_text, position").eq("template_id", tpl.id)
       : null,
-    supabase.from("case_field_values").select("field_id, value, source, updated_at").eq("case_id", c.id),
+    supabase.from("case_field_values").select("field_id, value, source, updated_at, source_ref").eq("case_id", c.id),
     tpl
       ? supabase
           .from("case_template_section_categories")
@@ -339,6 +350,9 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
   const labelOfField = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.label] as const)));
 
   const extras = await loadGapExtras(supabase, c.id, tpl?.id ?? null);
+  const keyOfField = new Map(sections.flatMap((s) => s.fields.map((f) => [f.id, f.key] as const)));
+  const sourceRefByKey = Object.fromEntries((valuesRes.data ?? []).flatMap((v) => (keyOfField.has(v.field_id) ? [[keyOfField.get(v.field_id)!, v.source_ref] as const] : [])));
+  const aiUnreviewed = unreviewedItems(extras.unreviewed, sourceRefByKey, new Set(keyOfField.values()));
   const taskTitles = Object.fromEntries(extras.tasks.map((t) => [t.id, t.title]));
   const liveTaskIds = new Set(extras.tasks.map((t) => t.id));
   const gaps: GapData = {
@@ -348,10 +362,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     checklist: groupMandatoryPending(extras.checklist.filter((r) => liveTaskIds.has(r.task_id)), taskTitles),
     thread: threadAwaitingReply(extras.messages),
     judgementMissing: extras.hasJudgement && !extras.judgementId,
-    draftReview:
-      extras.draft && extras.draft.status === "done" && extras.draft.judgement_id === extras.judgementId
-        ? { count: unreviewedDraftCount(draftFields(extras.draft.output), valuesByKey) }
-        : null,
+    aiUnreviewed: aiUnreviewed.map((i) => ({ sectionKey: i.sectionKey, fieldKey: i.fieldKey })),
     placeholders: sections.flatMap((s) => s.fields.filter((f) => PLACEHOLDER.test(f.value)).map((f) => ({ sectionKey: s.key, fieldKey: f.key, label: f.label }))),
   };
 
@@ -372,5 +383,6 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     sectionOfField,
     labelOfField,
     gaps,
+    aiUnreviewed,
   };
 }

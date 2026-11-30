@@ -467,3 +467,33 @@ export async function setPhotoChoices(input: PhotosRequest): Promise<ActionResul
   revalidateReports(parsed.data.case_ref);
   return { error: null };
 }
+
+// ---------------------------------------------------------------------
+// D71 Reviewed marks on AI pre-filled boxes
+// ---------------------------------------------------------------------
+const ReviewedInput = z.object({
+  case_id: Id,
+  case_ref: CaseRef,
+  field_keys: z
+    .array(z.string().regex(/^[a-z][a-z0-9_]{0,60}$/))
+    .min(1)
+    .max(300),
+});
+
+/**
+ * mark_fields_reviewed: the office has read these AI pre-filled boxes (a review action, not an AI write). Boxes that
+ * are no longer unreviewed AI text are left alone by the database; `count` says how many were marked.
+ */
+export async function markFieldsReviewed(input: { case_id: string; case_ref: string; field_keys: string[] }): Promise<{ error: string | null; count: number }> {
+  await requireRole(EDITOR_ROLES);
+  const parsed = ReviewedInput.safeParse(input);
+  if (!parsed.success) return { error: RELOAD, count: 0 };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("mark_fields_reviewed", {
+    p_case_id: parsed.data.case_id,
+    p_field_keys: [...new Set(parsed.data.field_keys)],
+  });
+  if (error) return { error: mapDbError(error).message, count: 0 };
+  revalidateReports(parsed.data.case_ref);
+  return { error: null, count: typeof data === "number" ? data : 0 };
+}

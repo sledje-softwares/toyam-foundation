@@ -7,7 +7,6 @@ import {
   groupMandatoryPending,
   mismatchBySection,
   threadAwaitingReply,
-  unreviewedDraftCount,
   type CrosscheckFinding,
   type GapData,
 } from "./report-workspace";
@@ -24,7 +23,7 @@ const f = (over: Partial<CrosscheckFinding>): CrosscheckFinding => ({
   ...over,
 });
 
-const noGaps: GapData = { evidence: [], checklist: [], thread: null, judgementMissing: false, draftReview: null, placeholders: [] };
+const noGaps: GapData = { evidence: [], checklist: [], thread: null, judgementMissing: false, aiUnreviewed: [], placeholders: [] };
 
 describe("cross-check helpers", () => {
   it("counts by status and ignores matches", () => {
@@ -57,7 +56,11 @@ describe("gapItems", () => {
       checklist: [{ taskId: "t1", taskTitle: "Visit", count: 2 }],
       thread: { since: "2026-11-30T10:00:00Z" },
       judgementMissing: true,
-      draftReview: { count: 3 },
+      aiUnreviewed: [
+        { sectionKey: "claim", fieldKey: "brief" },
+        { sectionKey: "concl", fieldKey: "remarks" },
+        { sectionKey: "concl", fieldKey: "final" },
+      ],
       placeholders: [{ sectionKey: "concl", fieldKey: "remarks", label: "Remarks" }],
     };
     const items = gapItems({ ...base, data, crosscheck: { counts: { mismatch: 1, unconfirmed: 0, acknowledged: 0 }, first: { section: "ins", field: "insured_name" } } });
@@ -67,6 +70,19 @@ describe("gapItems", () => {
     expect(items.find((i) => i.id === "checklist")).toMatchObject({ href: "/tasks/t1", label: "2 mandatory checklist items not done" });
     expect(items.find((i) => i.id === "thread")?.href).toBe("/cases/INV-1/thread");
     expect(items.find((i) => i.id === "judgement")?.href).toBe("#judgement");
+    // D71: one line for the unreviewed AI boxes, jumping to the first of them
+    expect(items.find((i) => i.id === "draft_review")).toMatchObject({
+      label: "3 AI boxes not reviewed",
+      action: "Open the first",
+      sectionKey: "claim",
+      fieldKey: "brief",
+      href: null,
+    });
+  });
+  it("names a single unreviewed AI box and drops the line once all are reviewed", () => {
+    const one = gapItems({ ...base, data: { ...noGaps, aiUnreviewed: [{ sectionKey: "s", fieldKey: "f" }] }, crosscheck: null });
+    expect(one).toEqual([{ id: "draft_review", label: "1 AI box not reviewed", action: "Open it", sectionKey: "s", fieldKey: "f", href: null }]);
+    expect(gapItems({ ...base, data: noGaps, crosscheck: null })).toEqual([]);
   });
   it("sends several tasks to the case's task list and skips the check line until it ran", () => {
     const data = { ...noGaps, checklist: [{ taskId: "a", taskTitle: "A", count: 1 }, { taskId: "b", taskTitle: "B", count: 1 }] };
@@ -97,16 +113,5 @@ describe("gap data rules", () => {
     expect(threadAwaitingReply([m("2026-11-30T10:00:00Z", null, { kind: "system" })])).toBeNull();
     expect(threadAwaitingReply([m("2026-11-30T10:00:00Z", "office", { withdrawn: true })])).toBeNull();
     expect(threadAwaitingReply([])).toBeNull();
-  });
-  it("counts draft suggestions that differ from the saved values", () => {
-    const fields = [
-      { key: "a", value: "New", kind: "fill" },
-      { key: "b", value: "Same text\r\n", kind: "change" },
-      { key: "c", value: "x", kind: "same" },
-      { key: "d", value: "", kind: "fill" },
-      { key: "e", value: "Changed", kind: "change" },
-    ];
-    expect(unreviewedDraftCount(fields, { a: "", b: "Same text", c: "y", e: "Old" })).toBe(2);
-    expect(unreviewedDraftCount(null, {})).toBe(0);
   });
 });
