@@ -404,3 +404,216 @@ export function warningSection(warning: string, sections: SectionRef[]): string 
   }
   return null;
 }
+
+// ---------------------------------------------------------------------
+// Cross-check findings (docs/17 D, D63): what the page shows per field
+// ---------------------------------------------------------------------
+export type CrosscheckStatus = "match" | "mismatch" | "unconfirmed" | "acknowledged";
+
+/** A finding as `report-assist` `crosscheck` returns it (`_shared/crosscheck/types.ts`). */
+export type CrosscheckFinding = {
+  /** Fingerprint of the compared normalised values: the key of an acknowledgement. */
+  id: string;
+  group: string;
+  kind: string;
+  field_keys: string[];
+  status: CrosscheckStatus;
+  values: { source: "report" | "intake" | "ocr"; field_key: string; value: string; normalised: string; evidence_id?: string }[];
+  reason: string;
+  decided_by: "rule" | "model";
+};
+
+export type CrosscheckCounts = { mismatch: number; unconfirmed: number; acknowledged: number };
+
+export function crosscheckCounts(findings: CrosscheckFinding[]): CrosscheckCounts {
+  const c: CrosscheckCounts = { mismatch: 0, unconfirmed: 0, acknowledged: 0 };
+  for (const f of findings) if (f.status !== "match") c[f.status]++;
+  return c;
+}
+
+const STATUS_RANK: Record<CrosscheckStatus, number> = { mismatch: 3, unconfirmed: 2, acknowledged: 1, match: 0 };
+
+/** The finding to show beside a field: the worst one of those that name it (mismatch > not confirmed > acknowledged). */
+export function findingForField(findings: CrosscheckFinding[], fieldKey: string): CrosscheckFinding | null {
+  let best: CrosscheckFinding | null = null;
+  for (const f of findings) {
+    if (f.status === "match" || !f.field_keys.includes(fieldKey)) continue;
+    if (!best || STATUS_RANK[f.status] > STATUS_RANK[best.status]) best = f;
+  }
+  return best;
+}
+
+/** Open (not acknowledged) mismatches per section, for a count dot. */
+export function mismatchBySection(findings: CrosscheckFinding[], sectionOfField: Record<string, string>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const f of findings) {
+    if (f.status !== "mismatch") continue;
+    const keys = new Set(f.field_keys.map((k) => sectionOfField[k]).filter(Boolean));
+    for (const s of keys) out[s] = (out[s] ?? 0) + 1;
+  }
+  return out;
+}
+
+/** The first field of a finding that the report has (where "Check" jumps to). */
+export function firstFieldOf(f: CrosscheckFinding, sectionOfField: Record<string, string>): { section: string; field: string } | null {
+  for (const k of f.field_keys) if (sectionOfField[k]) return { section: sectionOfField[k], field: k };
+  return null;
+}
+
+export const SOURCE_LABEL: Record<CrosscheckFinding["values"][number]["source"], string> = {
+  report: "Report",
+  intake: "Insurer's mail",
+  ocr: "File",
+};
+
+// ---------------------------------------------------------------------
+// Gap checklist (docs/17 E, D64): advisory, rules only, never blocking
+// ---------------------------------------------------------------------
+export type GapId = "evidence" | "checklist" | "thread" | "crosscheck" | "judgement" | "draft_review" | "placeholders";
+
+/** Where the page opens the judgement form / the draft review panel (WP5 gives these elements the ids). */
+export const GAP_JUDGEMENT_ANCHOR = "#judgement";
+export const GAP_DRAFT_ANCHOR = "#draft-review";
+
+/** Plain data computed on the server (serialisable); the browser adds the cross-check counts. */
+export type GapData = {
+  /** Sections with categories and no relevant file beside them. */
+  evidence: { sectionKey: string; title: string; categories: string[] }[];
+  /** Mandatory checklist items still pending, grouped by field task. */
+  checklist: { taskId: string; taskTitle: string; count: number }[];
+  /** Latest office message to the field that has no later reply; null when nothing waits. */
+  thread: { since: string } | null;
+  /** The template has a judgement form and none was recorded for this case. */
+  judgementMissing: boolean;
+  /** A finished draft whose suggestions are still unreviewed (counted against the current values); null = none. */
+  draftReview: { count: number } | null;
+  /** Saved values that still contain "[to be confirmed". */
+  placeholders: { sectionKey: string; fieldKey: string; label: string }[];
+};
+
+export type GapItem = {
+  id: GapId;
+  /** One line that says what is missing. */
+  label: string;
+  /** The words of the link ("Open section"), never "Click here". */
+  action: string;
+  /** Section (and field) to open in the workspace. */
+  sectionKey: string | null;
+  fieldKey: string | null;
+  /** Page or anchor to open. */
+  href: string | null;
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The advisory lines, most useful first. `crosscheck` is null until the check has run (no line then).
+ * Nothing here blocks approval; the three blockers stay in `readinessChecklist`.
+ */
+export function gapItems(input: {
+  data: GapData;
+  crosscheck: { counts: CrosscheckCounts; first: { section: string; field: string } | null } | null;
+  casePath: string;
+  tasksHref: string;
+}): GapItem[] {
+  const { data, crosscheck } = input;
+  const out: GapItem[] = [];
+  if (crosscheck && crosscheck.counts.mismatch > 0) {
+    const n = crosscheck.counts.mismatch;
+    out.push({
+      id: "crosscheck",
+      label: `${plural(n, "fact differs", "facts differ")} between the report, the mail and the files`,
+      action: "Open the first",
+      sectionKey: crosscheck.first?.section ?? null,
+      fieldKey: crosscheck.first?.field ?? null,
+      href: null,
+    });
+  }
+  if (data.judgementMissing) {
+    out.push({ id: "judgement", label: "No judgement recorded yet", action: "Record it", sectionKey: null, fieldKey: null, href: GAP_JUDGEMENT_ANCHOR });
+  }
+  if (data.draftReview && data.draftReview.count > 0) {
+    out.push({
+      id: "draft_review",
+      label: `Draft not reviewed: ${plural(data.draftReview.count, "suggestion waits", "suggestions wait")}`,
+      action: "Review the draft",
+      sectionKey: null,
+      fieldKey: null,
+      href: GAP_DRAFT_ANCHOR,
+    });
+  }
+  for (const e of data.evidence) {
+    const cats = e.categories.slice(0, 2).join(", ") + (e.categories.length > 2 ? "…" : "");
+    out.push({ id: "evidence", label: `${e.title}: no file yet (${cats})`, action: "Open section", sectionKey: e.sectionKey, fieldKey: null, href: null });
+  }
+  const mandatory = data.checklist.reduce((a, c) => a + c.count, 0);
+  if (mandatory > 0) {
+    out.push({
+      id: "checklist",
+      label: `${plural(mandatory, "mandatory checklist item", "mandatory checklist items")} not done`,
+      action: data.checklist.length === 1 ? "Open the task" : "See tasks",
+      sectionKey: null,
+      fieldKey: null,
+      href: data.checklist.length === 1 ? `/tasks/${data.checklist[0].taskId}` : input.tasksHref,
+    });
+  }
+  if (data.thread) {
+    out.push({ id: "thread", label: "The operator has not answered the last request", action: "Open the thread", sectionKey: null, fieldKey: null, href: `${input.casePath}/thread` });
+  }
+  if (data.placeholders.length > 0) {
+    const p = data.placeholders[0];
+    out.push({
+      id: "placeholders",
+      label: `${plural(data.placeholders.length, "field still says", "fields still say")} "[to be confirmed…]"`,
+      action: "Open the first",
+      sectionKey: p.sectionKey,
+      fieldKey: p.fieldKey,
+      href: null,
+    });
+  }
+  return out;
+}
+
+/** The mandatory pending checklist rows (v_case_checklist) grouped by task, in task order. */
+export function groupMandatoryPending(
+  rows: { task_id: string; is_mandatory: boolean; status: string }[],
+  taskTitles: Record<string, string>,
+): GapData["checklist"] {
+  const by = new Map<string, number>();
+  for (const r of rows) if (r.is_mandatory && r.status === "pending") by.set(r.task_id, (by.get(r.task_id) ?? 0) + 1);
+  return [...by].map(([taskId, count]) => ({ taskId, taskTitle: taskTitles[taskId] ?? "Field task", count }));
+}
+
+export type ThreadMessageLite = { created_at: string; kind: string; visibility: string; withdrawn: boolean; senderRole: string | null };
+
+/**
+ * True when the newest message the field can see from the office (not staff-only, not withdrawn, not a system line) has
+ * no later message from a field operator. `messages` in any order.
+ */
+export function threadAwaitingReply(messages: ThreadMessageLite[]): { since: string } | null {
+  const live = messages.filter((m) => !m.withdrawn && m.visibility !== "staff" && m.kind !== "system" && m.senderRole);
+  const byTime = [...live].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const lastOffice = byTime.find((m) => m.senderRole !== "field");
+  if (!lastOffice) return null;
+  const replied = byTime.some((m) => m.senderRole === "field" && new Date(m.created_at).getTime() > new Date(lastOffice.created_at).getTime());
+  return replied ? null : { since: lastOffice.created_at };
+}
+
+/**
+ * Suggestions of the latest finished draft that still differ from the saved values (docs/17 E `draft_review`):
+ * `fill` / `change` entries whose text is not what the field holds now.
+ */
+export function unreviewedDraftCount(
+  fields: { key: string; value: string; kind: string }[] | null | undefined,
+  current: Record<string, string>,
+): number {
+  if (!fields) return 0;
+  const norm = (v: string) => v.replace(/\r\n/g, "\n").trim();
+  let n = 0;
+  for (const f of fields) {
+    if (f.kind !== "fill" && f.kind !== "change") continue;
+    if (norm(f.value ?? "") === "") continue;
+    if (norm(f.value) !== norm(current[f.key] ?? "")) n++;
+  }
+  return n;
+}

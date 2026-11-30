@@ -11,6 +11,7 @@ import { ApproveReportButton, DecideApproval, RequestApprovalButton } from "./ap
 import { BuildProgressView, BuildWarnings } from "./build-progress";
 import { useGenerate } from "./generate-report";
 import { gotoSection } from "./goto";
+import { GapItems } from "./gap-items";
 import { notify } from "./ux-local";
 
 type MessageAction = (fd: FormData) => Promise<MessageResult>;
@@ -286,6 +287,7 @@ export function ApprovalCard({
         <div className="border-t border-border px-4 py-3">
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-muted">Ready for approval?</h3>
           <Readiness items={readiness} />
+          <GapItems />
         </div>
       )}
 

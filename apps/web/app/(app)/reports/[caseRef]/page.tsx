@@ -18,6 +18,7 @@ import {
 import { buttonClass, ErrorState, InlineAlert, PageHeader } from "@/components/ui";
 import { ApprovalCard } from "@/components/reports/approval-card";
 import { SendCard } from "@/components/reports/send-card";
+import { ReportChecksProvider } from "@/components/reports/crosscheck/provider";
 import { ReportWorkspace } from "@/components/reports/workspace";
 import { readReportEmail, REPORT_FORMATS, reportSenderMode, sendDefaults, sendModel } from "@/lib/report-send";
 import { approveOwnReport, correctLabels, decideApproval, evidenceLink, requestApproval, saveSection, setRelevance } from "./actions";
@@ -98,6 +99,8 @@ export default async function ReportWorkspacePage({
     latestVersion: latestRow?.version ?? null,
     owner: c.owner,
   });
+  // Changes whenever a saved value does: the cross-check runs again.
+  const valuesKey = ws.sections.map((s) => s.version).join("|");
   const due = dueLabel(c.due_at);
   const sent = c.status === "submitted" || c.status === "closed";
 
@@ -195,7 +198,16 @@ export default async function ReportWorkspacePage({
           Ask an admin to check the insurer&apos;s templates.
         </InlineAlert>
       ) : (
-        <>
+        <ReportChecksProvider
+          caseId={c.id}
+          caseRef={c.case_ref}
+          editable={lock.editable}
+          valuesKey={valuesKey}
+          sectionOfField={ws.sectionOfField}
+          labelOfField={ws.labelOfField}
+          gaps={ws.gaps}
+          tasksHref={tasksHref}
+        >
           <ApprovalCard
             caseId={c.id}
             caseRef={c.case_ref}
@@ -244,7 +256,7 @@ export default async function ReportWorkspacePage({
               actions={{ saveSection, setRelevance, correctLabels, evidenceLink }}
             />
           )}
-        </>
+        </ReportChecksProvider>
       )}
     </>
   );
