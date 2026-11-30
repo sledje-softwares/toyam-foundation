@@ -25,7 +25,7 @@ import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
 import { ASSIST_PREFIX, saveNotice } from "@/lib/report-assist";
 import type { Suggestion } from "@/lib/report-draft";
-import { FILL_EVENT, useAssist, useRegisterBridge, type FillDetail } from "./assist/context";
+import { useAssist, useRegisterBridge } from "./assist/context";
 import { FieldFormat, type FormatAction } from "./assist/field-format";
 import { AiUnsavedBadge } from "./assist/rich-text";
 import { useDraft } from "./draft/context";
@@ -305,16 +305,6 @@ export function SectionEditor({
     getValue: (k) => formRef.current?.querySelector<HTMLTextAreaElement>(`[data-report-field="${CSS.escape(k)}"] textarea`)?.value ?? null,
     apply,
   });
-
-  // Fill from outside (fillReportField): unsaved, typed by the person (no assist id).
-  useEffect(() => {
-    const onFill = (e: Event) => {
-      const d = (e as CustomEvent<FillDetail>).detail;
-      if (d && typeof d.key === "string" && typeof d.value === "string") apply(d.key, d.value, null, { focus: true });
-    };
-    window.addEventListener(FILL_EVENT, onFill);
-    return () => window.removeEventListener(FILL_EVENT, onFill);
-  }, [apply]);
 
   const acceptSuggestion = useCallback((x: Suggestion) => apply(x.key, x.value, draft?.row?.id ?? null, { focus: true }), [apply, draft?.row?.id]);
   const textareaGetters = useMemo(

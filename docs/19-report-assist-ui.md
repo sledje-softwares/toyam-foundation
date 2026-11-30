@@ -20,7 +20,7 @@ fields across 10 sections.
 | Suggestion under a field | "Is this sentence right compared with what is there?" | Accept / Reject |
 | Photo plan (top of a photo section) | "Are these the photos for this section?" | Accept photos |
 | Format (under a long text) | "Can this be report prose?" | Format → Replace |
-| Formatter box (Alt+J) | "Turn this idea into prose before I know where it goes" | Format → Insert |
+| Formatter box (Alt+J) | "Turn this idea into prose before I know where it goes" | Format → Copy (the box never writes into a field, D70) |
 
 ## Cuts and choices
 

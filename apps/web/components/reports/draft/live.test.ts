@@ -67,7 +67,8 @@ describe("draft ready changes no field", () => {
   });
   it("no effect in the report components fills a field on its own", () => {
     const src = readFileSync(new URL("../section-editor.tsx", import.meta.url), "utf8");
-    // the only listener that writes is the explicit fillReportField event; nothing subscribes to the draft
+    // no outside fill event remains (D70); nothing subscribes to the draft
+    expect(src).not.toMatch(/FILL_EVENT|fillReportField|addEventListener\(\s*"report:/);
     expect(src).not.toMatch(/useEffect\([^)]*draft\??\.row/s);
   });
 });

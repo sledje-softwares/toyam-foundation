@@ -135,16 +135,3 @@ export function useRegisterBridge(b: EditorBridge) {
   }, [register, sectionKey, fieldSig]);
 }
 
-// ---------------------------------------------------------------------
-// Fill a field from outside the editor (WP6 "Use this value", tap-to-fill)
-// ---------------------------------------------------------------------
-export const FILL_EVENT = "report:fill-field";
-export type FillDetail = { key: string; value: string };
-
-/**
- * Puts `value` into field `key` of the open section, unsaved (the form becomes dirty; Save writes it as typed by
- * the person). Ignored when the field is not in the open section.
- */
-export function fillReportField(key: string, value: string) {
-  window.dispatchEvent(new CustomEvent<FillDetail>(FILL_EVENT, { detail: { key, value } }));
-}

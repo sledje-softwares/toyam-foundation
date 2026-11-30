@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { applyFormatted, FORMAT_MAX_INPUT, formatNotes, type FormatOutcome } from "@/lib/report-assist";
+import { FORMAT_MAX_INPUT, formatNotes, type FormatOutcome } from "@/lib/report-assist";
 import { Button, Kbd, toast, useShortcut } from "@/components/ui";
 import { useAssist } from "./context";
 import { QUIET_BTN, reportAssistFailure, type FormatAction } from "./field-format";
@@ -37,8 +37,9 @@ export function BoxToggleButton({ className = "" }: { className?: string }) {
 /**
  * Sticky formatter box (docs/17 §B, Web UI 3): a scratch box for an idea typed before the field is chosen. Non-modal
  * panel docked bottom-right (desktop) / bottom sheet (phones). Alt+J toggles, Esc collapses and keeps the text.
- * The target is the long-text field that last had focus in the open section (select to change; "No field" =
- * plain paragraphs). Insert / Replace carry the Format id only when the target was the same when formatting (D62).
+ * "For" picks the field whose shape the text is formatted to (default: the long-text field that last had focus;
+ * "No field" = plain paragraphs). The box only formats and copies: it never writes into a field (D70, user decision
+ * 2026-11-30); text goes into a field by pasting, or through that field's own Format button.
  */
 export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
   const ctx = useAssist();
@@ -121,24 +122,6 @@ export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
     }));
   };
 
-  const put = (mode: "replace" | "insert") => {
-    const r = box.result;
-    if (!r || !bridge || !target) return;
-    const before = bridge.getValue(target);
-    if (before === null) return;
-    const { value } = applyFormatted(before, r.text, mode, {
-      text: before,
-      selection: null,
-    });
-    const ok = bridge.apply(target, value, r.targetKey === target ? r.assistId : null, { focus: true });
-    if (!ok) return;
-    toast({
-      kind: "success",
-      message: `${mode === "replace" ? "Replaced" : "Inserted into"} “${targetField?.label ?? "the field"}”. Not saved yet.`,
-      undo: { onUndo: () => bridge.apply(target, before, null) },
-    });
-  };
-
   const copy = async () => {
     if (!box.result) return;
     try {
@@ -152,7 +135,6 @@ export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
     }
   };
 
-  const noTarget = !target;
   const notes = box.result ? formatNotes(box.result, false) : [];
 
   return (
@@ -265,21 +247,11 @@ export function FormatterBox({ formatAction }: { formatAction: FormatAction }) {
                   <RichText text={box.result.text} markup={box.result.markup} />
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={noTarget} onClick={() => put("insert")} aria-describedby={noTarget ? "box-no-target" : undefined}>
-                    Insert into field
-                  </Button>
-                  <Button variant="secondary" disabled={noTarget} onClick={() => put("replace")} aria-describedby={noTarget ? "box-no-target" : undefined}>
-                    Replace field
-                  </Button>
-                  <Button variant="ghost" onClick={() => void copy()}>
+                  <Button variant="secondary" onClick={() => void copy()}>
                     Copy
                   </Button>
                 </div>
-                {noTarget && (
-                  <p id="box-no-target" className="text-xs text-text-muted">
-                    Click into a text field first, or choose one above.
-                  </p>
-                )}
+                <p className="text-xs text-text-muted">Paste it into the field, or use the field’s own Format button.</p>
               </div>
             )}
           </div>

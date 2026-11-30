@@ -10,7 +10,7 @@ import { useReportChecks } from "./provider";
 
 /** Sets a text input / textarea the way typing would, so dirty tracking and the unsaved guard see it. */
 function setFieldValue(key: string, value: string): boolean {
-  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${FIELD_PREFIX}${key}"]`);
+  const el = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${CSS.escape(FIELD_PREFIX + key)}"]`);
   if (!el || el.disabled || el.readOnly || (el instanceof HTMLInputElement && el.type !== "text")) return false;
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
