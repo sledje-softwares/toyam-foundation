@@ -12,6 +12,13 @@ import { focusField, SectionEditor, SourceMark, ValueText } from "./section-edit
 import { ProgressBar, SectionNav, StatusMark } from "./section-nav";
 import { GOTO_EVENT, type GotoDetail } from "./goto";
 import { useMediaQuery } from "./ux-local";
+import type { AssistState, FieldMeta } from "@/lib/report-draft";
+import { AssistProvider } from "./assist/context";
+import type { FormatAction } from "./assist/field-format";
+import { BoxToggleButton, FormatterBox } from "./assist/formatter-box";
+import { DraftProvider, type StartDraftAction } from "./draft/context";
+import { JudgementCard, type RecordJudgementAction } from "./draft/judgement-card";
+import { SectionDraftBar, type SetPhotosAction } from "./draft/section-draft";
 
 type Actions = {
   saveSection: (prev: SectionState, fd: FormData) => Promise<SectionState>;
@@ -19,6 +26,11 @@ type Actions = {
   correctLabels: (fd: FormData) => Promise<ActionResult>;
   /** Kept for callers; files open through the same-origin /files/... redirect now. */
   evidenceLink?: (id: string) => Promise<LinkResult>;
+  /** Phase 2 (docs/17 §A–C); each is optional, the part is hidden without it. */
+  formatText?: FormatAction;
+  recordJudgement?: RecordJudgementAction;
+  startDraft?: StartDraftAction;
+  setPhotoChoices?: SetPhotosAction;
 };
 
 const btn =
@@ -41,6 +53,10 @@ export function ReportWorkspace({
   sectionPanels,
   labelOptions,
   actions,
+  assist,
+  prominentJudgement = false,
+  renderFieldBadge,
+  renderPreDraft,
 }: {
   caseId: string;
   caseRef: string;
@@ -52,6 +68,17 @@ export function ReportWorkspace({
   sectionPanels: Record<string, SectionPanel>;
   labelOptions: { id: string; name: string }[];
   actions: Actions;
+  /** Phase 2 state read by the page (lib/report-draft loadAssistState); without it there is no assist UI. */
+  assist?: AssistState;
+  /** Field work is done (office review): the judgement form opens by itself while none is recorded. */
+  prominentJudgement?: boolean;
+  /**
+   * WP6 slots (pass them from a client component; functions cannot cross the server boundary):
+   * - renderFieldBadge(fieldKey): a badge per field, in the field's footer line under the control (edit and read views).
+   * - renderPreDraft(): above the Draft report button in the judgement card (gap items).
+   */
+  renderFieldBadge?: (fieldKey: string) => React.ReactNode;
+  renderPreDraft?: () => React.ReactNode;
 }) {
   const params = useSearchParams();
   const urlKey = params.get("section");
@@ -183,8 +210,16 @@ export function ReportWorkspace({
   }, [byId, panelData]);
   const fileCount = panel.matched.length + panel.unlabelled.length;
 
+  const fieldMeta = useMemo<FieldMeta[]>(
+    () => sections.flatMap((s) => s.fields.map((f) => ({ key: f.key, label: f.label, type: f.type, sectionKey: s.key, sectionTitle: s.title }))),
+    [sections],
+  );
+  const savedValues = useMemo(() => Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.value] as const))), [sections]);
+  const sectionRefs = useMemo(() => sections.map((s) => ({ key: s.key, title: s.title })), [sections]);
+
   if (!section) return null;
   const total = overallProgress(sections);
+  const assistOn = !!assist && editable;
   const status = sectionStatus(section);
 
   const filesPanel = (
@@ -200,6 +235,36 @@ export function ReportWorkspace({
   );
 
   return (
+    <AssistProvider
+      caseId={caseId}
+      caseRef={caseRef}
+      editable={assistOn && !!actions.formatText}
+      formatKeys={assist?.formatKeys ?? []}
+      markupKeys={assist?.markupKeys ?? []}
+      sectionKey={section.key}
+    >
+      <DraftProvider
+        caseId={caseId}
+        caseRef={caseRef}
+        editable={assistOn}
+        outcomes={assist?.outcomes ?? null}
+        judgements={assist?.judgements ?? []}
+        initialDraft={assist?.draft ?? null}
+        photoChoices={assist?.photoChoices ?? []}
+        fields={fieldMeta}
+        values={savedValues}
+        files={files}
+        startAction={actions.startDraft ?? null}
+      >
+        {assist && (
+          <JudgementCard
+            record={actions.recordJudgement ?? null}
+            fieldMeta={fieldMeta}
+            sections={sectionRefs}
+            prominent={prominentJudgement}
+            renderPreDraft={renderPreDraft}
+          />
+        )}
     <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-4 xl:grid-cols-[15rem_minmax(0,1fr)_24rem] xl:gap-6">
       <aside className="hidden xl:sticky xl:top-4 xl:block xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
         <SectionNav sections={sections} active={section.key} dirtyKey={dirtyKey} onSelect={(k) => void go(k)} />
@@ -260,11 +325,14 @@ export function ReportWorkspace({
               </p>
             )}
           </div>
-          {total.requiredFilled < total.requiredTotal && (
-            <button type="button" className={btn} onClick={jumpMissing} title="Alt+M" aria-keyshortcuts="Alt+M">
-              Next empty required
-            </button>
-          )}
+          <div className="flex items-center gap-2">
+            {assistOn && actions.formatText && <BoxToggleButton className="sm:hidden" />}
+            {total.requiredFilled < total.requiredTotal && (
+              <button type="button" className={btn} onClick={jumpMissing} title="Alt+M" aria-keyshortcuts="Alt+M">
+                Next empty required
+              </button>
+            )}
+          </div>
         </div>
 
         <div ref={contentRef} key={section.key} className="animate-fade-in space-y-4 px-4 pt-4 pb-0">
@@ -274,6 +342,7 @@ export function ReportWorkspace({
               key={section.id}
               caseId={caseId}
               sectionId={section.id}
+              sectionKey={section.key}
               version={section.version}
               fields={section.fields}
               action={actions.saveSection}
@@ -282,6 +351,9 @@ export function ReportWorkspace({
               onSaved={(intent) => {
                 if (intent === "next" && nextKey) void go(nextKey, { focusFirst: true, skipGuard: true });
               }}
+              formatAction={assistOn ? (actions.formatText ?? null) : null}
+              renderFieldBadge={renderFieldBadge}
+              topSlot={assistOn ? <SectionDraftBar sectionKey={section.key} setPhotos={actions.setPhotoChoices ?? null} /> : undefined}
             />
           ) : (
             <>
@@ -298,6 +370,7 @@ export function ReportWorkspace({
                       </span>
                       <SourceMark f={f} className="mt-0.5" />
                     </dd>
+                    {renderFieldBadge && <dd className="mt-1 empty:hidden">{renderFieldBadge(f.key)}</dd>}
                   </div>
                 ))}
               </dl>
@@ -345,5 +418,8 @@ export function ReportWorkspace({
         </ModalDialog>
       )}
     </div>
+        {assistOn && actions.formatText && <FormatterBox formatAction={actions.formatText} />}
+      </DraftProvider>
+    </AssistProvider>
   );
 }

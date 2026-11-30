@@ -19,9 +19,22 @@ import { buttonClass, ErrorState, InlineAlert, PageHeader } from "@/components/u
 import { ApprovalCard } from "@/components/reports/approval-card";
 import { SendCard } from "@/components/reports/send-card";
 import { ReportChecksProvider } from "@/components/reports/crosscheck/provider";
-import { ReportWorkspace } from "@/components/reports/workspace";
+import { ReportWorkspaceWithChecks } from "@/components/reports/workspace-with-checks";
+import { loadAssistState } from "@/lib/report-draft";
 import { readReportEmail, REPORT_FORMATS, reportSenderMode, sendDefaults, sendModel } from "@/lib/report-send";
-import { approveOwnReport, correctLabels, decideApproval, evidenceLink, requestApproval, saveSection, setRelevance } from "./actions";
+import {
+  approveOwnReport,
+  correctLabels,
+  decideApproval,
+  evidenceLink,
+  formatText,
+  recordJudgement,
+  requestApproval,
+  saveSection,
+  setPhotoChoices,
+  setRelevance,
+  startDraft,
+} from "./actions";
 import { loadWorkspace } from "./load";
 import { requestSend, retrySend, sendNow, settleSend } from "./send-actions";
 
@@ -56,6 +69,8 @@ export default async function ReportWorkspacePage({
   if (!ws) notFound();
 
   const c = ws.case;
+  // Phase 2 (judgement, AI draft, Format): staff-only reads under RLS.
+  const assist = ws.template ? await loadAssistState(supabase, c.id, ws.template.id) : undefined;
   const href = `/reports/${encodeURIComponent(c.case_ref)}`;
   const ownsCase = c.office_owner_id === me.id;
   const lock = editLock(me.role, c.status, ownsCase);
@@ -243,7 +258,7 @@ export default async function ReportWorkspacePage({
               This template version has no report sections.
             </InlineAlert>
           ) : (
-            <ReportWorkspace
+            <ReportWorkspaceWithChecks
               caseId={c.id}
               caseRef={c.case_ref}
               sections={ws.sections}
@@ -253,7 +268,9 @@ export default async function ReportWorkspacePage({
               files={ws.files}
               sectionPanels={ws.sectionPanels}
               labelOptions={ws.labelOptions}
-              actions={{ saveSection, setRelevance, correctLabels, evidenceLink }}
+              actions={{ saveSection, setRelevance, correctLabels, evidenceLink, formatText, recordJudgement, startDraft, setPhotoChoices }}
+              assist={assist}
+              prominentJudgement={c.status === "office_review"}
             />
           )}
         </ReportChecksProvider>
