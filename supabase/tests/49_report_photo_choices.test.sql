@@ -327,7 +327,11 @@ insert into public.report_drafts (id, case_id, judgement_id, template_id, model_
 select '49700000-0000-4000-8000-000000000001', id, '49500000-0000-4000-8000-000000000001', template_id,
        '49600000-0000-4000-8000-000000000001', '49000000-0000-4000-8000-0000000000b1'
   from public.cases where id = '49300000-0000-4000-8000-000000000001';
-update public.report_drafts set status = 'done', output = '{"fields":[],"photos":[]}', output_hashes = '{}', finished_at = now()
+-- the draft's photo plan names E1, E2 for vehicle (SEC-P2DB-2: a draft id is accepted only for photos of its plan)
+update public.report_drafts set status = 'done', output = '{"fields":[],"photos":[
+    {"handle":"E1","evidence_id":"49800000-0000-4000-8000-000000000001","section_key":"vehicle","position":1,"caption":""},
+    {"handle":"E2","evidence_id":"49800000-0000-4000-8000-000000000002","section_key":"vehicle","position":2,"caption":""}]}',
+       output_hashes = '{}', finished_at = now()
  where id = '49700000-0000-4000-8000-000000000001';
 select pg_temp.as_user('49000000-0000-4000-8000-0000000000b1');
 select is(public.set_report_photo_choices('49300000-0000-4000-8000-000000000001', 'vehicle', pg_temp.ph(array[1, 2]),
