@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   asOptions,
@@ -23,6 +23,13 @@ import { isoLocalToDmyHm, isoToDmy } from "@/lib/date-input";
 import { Button, Checkbox, DateField, DateTimeField, FormField, InlineAlert, Select, StickyActions, Textarea, TextInput } from "@/components/ui";
 import { notify } from "./ux-local";
 import { useUnsavedChangesGuard } from "./unsaved-guard";
+import { ASSIST_PREFIX, saveNotice } from "@/lib/report-assist";
+import type { Suggestion } from "@/lib/report-draft";
+import { FILL_EVENT, useAssist, useRegisterBridge, type FillDetail } from "./assist/context";
+import { FieldFormat, type FormatAction } from "./assist/field-format";
+import { AiUnsavedBadge } from "./assist/rich-text";
+import { useDraft } from "./draft/context";
+import { FieldSuggestion } from "./draft/field-suggestion";
 
 type SaveAction = (prev: SectionState, fd: FormData) => Promise<SectionState>;
 
@@ -168,15 +175,21 @@ export function focusField(root: ParentNode, key: string): boolean {
 export function SectionEditor({
   caseId,
   sectionId,
+  sectionKey,
   version,
   fields,
   action,
   nextTitle,
   onSaved,
   onDirtyChange,
+  formatAction = null,
+  renderFieldBadge,
+  topSlot,
 }: {
   caseId: string;
   sectionId: string;
+  /** Template key of the section (assist bridge, draft review). */
+  sectionKey?: string;
   version: string;
   fields: WorkspaceField[];
   action: SaveAction;
@@ -184,6 +197,15 @@ export function SectionEditor({
   nextTitle: string | null;
   onSaved?: (intent: "stay" | "next") => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** Server action behind Format (null = no Format buttons). */
+  formatAction?: FormatAction | null;
+  /**
+   * WP6 slot: a badge for one field (cross-check), rendered in the field's footer line under the control, left.
+   * Return null for nothing. Pass it from a client component (functions cannot cross the server boundary).
+   */
+  renderFieldBadge?: (fieldKey: string) => React.ReactNode;
+  /** Rendered at the top of the form, above the fields (the section's AI draft line). */
+  topSlot?: React.ReactNode;
 }) {
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
@@ -196,6 +218,20 @@ export function SectionEditor({
   const [summary, setSummary] = useState(false);
   const [dirty, setDirtyState] = useState(false);
   const [resets, setResets] = useState(0);
+  const assistCtx = useAssist();
+  const draft = useDraft();
+  // Values put in by Accept / Format / fill (unsaved): non-text controls are remounted with the value as default;
+  // assist ids (D62) go out as hidden a:<key> inputs. All of it resets when the stored values change (a save).
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const [bumps, setBumps] = useState<Record<string, number>>({});
+  const [assistIds, setAssistIds] = useState<Record<string, string>>({});
+  const [seenVersion, setSeenVersion] = useState(version);
+  if (seenVersion !== version) {
+    setSeenVersion(version);
+    setOverrides({});
+    setBumps({});
+    setAssistIds({});
+  }
 
   const dirtyCb = useRef(onDirtyChange);
   useEffect(() => {
@@ -221,12 +257,70 @@ export function SectionEditor({
   const originalOf = (f: WorkspaceField) => (f.key in conflicts ? conflicts[f.key] : f.value);
 
   const discard = () => {
+    setOverrides({});
+    setBumps({});
+    setAssistIds({});
+    draft?.undecide(fields.map((f) => f.key));
     setResult(null);
     setClientErrors({});
     setSummary(false);
     setResets((n) => n + 1);
     setDirty(false);
   };
+
+  /** Puts a value into a field of this section, unsaved (see ApplyFn in assist/context). */
+  const applyValue = (key: string, value: string, assistId: string | null, opts: { focus?: boolean } = {}): boolean => {
+    const f = fields.find((x) => x.key === key);
+    const wrap = formRef.current?.querySelector<HTMLElement>(`[data-report-field="${CSS.escape(key)}"]`);
+    if (!f || !wrap) return false;
+    const text = wrap.querySelector<HTMLTextAreaElement | HTMLInputElement>(`textarea[name="${FIELD_PREFIX}${key}"], input[type="text"][name="${FIELD_PREFIX}${key}"], input:not([type])[name="${FIELD_PREFIX}${key}"]`);
+    if (text && (f.type === "long_text" || f.type === "text" || f.asText)) {
+      // Native setter + input event: React and the dirty tracking see a typed change.
+      const proto = text instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(text, value);
+      text.dispatchEvent(new Event("input", { bubbles: true }));
+    } else {
+      setOverrides((o) => ({ ...o, [key]: value }));
+      setBumps((b) => ({ ...b, [key]: (b[key] ?? 0) + 1 }));
+    }
+    setAssistIds((a) => {
+      const n = { ...a };
+      if (assistId) n[key] = assistId;
+      else delete n[key];
+      return n;
+    });
+    setDirty(true);
+    if (opts.focus) requestAnimationFrame(() => formRef.current && focusField(formRef.current, key));
+    return true;
+  };
+  const applyRef = useRef(applyValue);
+  useEffect(() => {
+    applyRef.current = applyValue;
+  });
+  const apply = useCallback((k: string, v: string, id: string | null, o?: { focus?: boolean }) => applyRef.current(k, v, id, o), []);
+
+  useRegisterBridge({
+    sectionKey: sectionKey ?? sectionId,
+    longTextFields: fields.filter((f) => f.type === "long_text" && !f.asText).map((f) => ({ key: f.key, label: f.label, format: !!assistCtx?.formatKeys.has(f.key) })),
+    getValue: (k) => formRef.current?.querySelector<HTMLTextAreaElement>(`[data-report-field="${CSS.escape(k)}"] textarea`)?.value ?? null,
+    apply,
+  });
+
+  // Fill from outside (fillReportField): unsaved, typed by the person (no assist id).
+  useEffect(() => {
+    const onFill = (e: Event) => {
+      const d = (e as CustomEvent<FillDetail>).detail;
+      if (d && typeof d.key === "string" && typeof d.value === "string") apply(d.key, d.value, null, { focus: true });
+    };
+    window.addEventListener(FILL_EVENT, onFill);
+    return () => window.removeEventListener(FILL_EVENT, onFill);
+  }, [apply]);
+
+  const acceptSuggestion = useCallback((x: Suggestion) => apply(x.key, x.value, draft?.row?.id ?? null, { focus: true }), [apply, draft?.row?.id]);
+  const textareaGetters = useMemo(
+    () => Object.fromEntries(fields.map((f) => [f.key, () => formRef.current?.querySelector<HTMLTextAreaElement>(`[data-report-field="${CSS.escape(f.key)}"] textarea`) ?? null])),
+    [fields],
+  );
 
   const validateOne = (key: string) => {
     const form = formRef.current;
@@ -273,6 +367,8 @@ export function SectionEditor({
         setResult(null);
         setDirty(false);
         notify(r.saved ? `Saved ${r.saved} ${r.saved === 1 ? "field" : "fields"}.` : "No changes to save.", r.saved ? "success" : "info");
+        const notice = saveNotice(r);
+        if (notice) notify(notice, "warning");
         onSaved?.(intent);
         return;
       }
@@ -314,6 +410,10 @@ export function SectionEditor({
       }}
       onChange={() => !dirty && setDirty(true)}
       onInput={() => !dirty && setDirty(true)}
+      onFocus={(e) => {
+        const key = (e.target as HTMLElement).closest?.("[data-report-field]")?.getAttribute("data-report-field");
+        if (key && e.target instanceof HTMLTextAreaElement && assistCtx) assistCtx.setLastField(key);
+      }}
       onBlur={(e) => {
         const n = (e.target as unknown as HTMLInputElement).name;
         if (n?.startsWith(FIELD_PREFIX)) validateOne(n.slice(FIELD_PREFIX.length));
@@ -322,6 +422,10 @@ export function SectionEditor({
     >
       <input type="hidden" name="case_id" value={caseId} />
       <input type="hidden" name="section_id" value={sectionId} />
+      {Object.entries(assistIds).map(([k, id]) => (
+        <input key={k} type="hidden" name={`${ASSIST_PREFIX}${k}`} value={id} />
+      ))}
+      {topSlot}
 
       {summary && errorKeys.length > 0 && (
         <div ref={summaryRef} tabIndex={-1} className="outline-none">
@@ -374,13 +478,39 @@ export function SectionEditor({
               <input type="hidden" name={`${PRESENT_PREFIX}${f.key}`} value="" />
               <input type="hidden" name={`${ORIGINAL_PREFIX}${f.key}`} value={originalOf(f)} />
               <Control
+                key={bumps[f.key] ?? 0}
                 f={f}
-                values={f.type === "multi_choice" ? parseMulti(f.value) : [f.value]}
+                values={(() => {
+                  const v = overrides[f.key] ?? f.value;
+                  return f.type === "multi_choice" ? parseMulti(v) : [v];
+                })()}
                 error={errors[f.key]}
                 conflict={conflicts[f.key]}
                 meta={failed ? result.conflictInfo[f.key] : undefined}
               />
               <SourceMark f={f} className="absolute top-0.5 right-0" />
+              {(() => {
+                const badges = (
+                  <>
+                    {assistIds[f.key] && <AiUnsavedBadge />}
+                    {renderFieldBadge?.(f.key)}
+                  </>
+                );
+                if (f.type === "long_text" && !f.asText)
+                  return (
+                    <FieldFormat
+                      fieldKey={f.key}
+                      label={f.label}
+                      canFormat={!!assistCtx?.formatKeys.has(f.key)}
+                      formatAction={formatAction}
+                      getTextarea={textareaGetters[f.key]}
+                      apply={(k, v, id) => apply(k, v, id)}
+                      left={badges}
+                    />
+                  );
+                return <div className="mt-1 flex flex-wrap items-center gap-2 empty:hidden">{badges}</div>;
+              })()}
+              <FieldSuggestion fieldKey={f.key} onAccept={acceptSuggestion} markup={!!assistCtx?.markupKeys.has(f.key)} />
             </div>
           );
         })}

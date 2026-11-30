@@ -22,6 +22,17 @@ import {
   type SectionState,
 } from "@/lib/reports";
 import { mapDbError } from "@/lib/validation/db-errors";
+import {
+  assistRefsFor,
+  FORMAT_MAX_INPUT,
+  isStaleAssistError,
+  parseDraftReply,
+  parseFailure,
+  parseFormatReply,
+  type DraftStartOutcome,
+  type FormatOutcome,
+} from "@/lib/report-assist";
+import { validateNotes } from "@/lib/report-draft";
 
 const Id = z.guid();
 const CaseRef = z.string().regex(/^[A-Za-z0-9_\-/]{3,40}$/);
@@ -66,7 +77,7 @@ function submittedValues(fd: FormData): Record<string, string[]> {
  * owner / orchestrator / admin only (D44, D45), editable statuses only, atomic compare-and-set per field. Fields
  * changed underneath come back as conflicts (not written); the others are saved.
  */
-export async function saveSection(_prev: SectionState, fd: FormData): Promise<SectionState> {
+export async function saveSection(_prev: SectionState, fd: FormData): Promise<SectionState & { notice?: string }> {
   const me = await requireRole(EDITOR_ROLES);
   const caseId = String(fd.get("case_id") ?? "");
   const sectionId = String(fd.get("section_id") ?? "");
@@ -106,11 +117,26 @@ export async function saveSection(_prev: SectionState, fd: FormData): Promise<Se
   if (Object.keys(plan.errors).length) return fail("Check the highlighted fields.", { fieldErrors: plan.errors });
   if (!plan.writes.length) return { ...INITIAL_SECTION_STATE, savedAt: Date.now() };
 
-  const { data, error } = await supabase.rpc("save_case_field_values", {
-    p_case_id: c.id,
-    p_values: Object.fromEntries(plan.writes.map((w) => [w.key, w.value])),
-    p_expected: Object.fromEntries(plan.writes.map((w) => [w.key, w.expected])),
-  });
+  // D62: assist ids (Format / AI draft) of the fields being written; the database decides llm vs office.
+  const assist = assistRefsFor(
+    plan.writes.map((w) => w.key),
+    fd.entries(),
+  );
+  const write = (withAssist: boolean) =>
+    supabase.rpc("save_case_field_values", {
+      p_case_id: c.id,
+      p_values: Object.fromEntries(plan.writes.map((w) => [w.key, w.value])),
+      p_expected: Object.fromEntries(plan.writes.map((w) => [w.key, w.expected])),
+      ...(withAssist && Object.keys(assist).length ? { p_assist: assist } : {}),
+    });
+  let { data, error } = await write(true);
+  // A draft made out of date (new judgement) or an expired Format id: the person still chose these words, so
+  // they are saved as theirs (no AI provenance), and told.
+  let staleAssist = false;
+  if (error && Object.keys(assist).length && isStaleAssistError(error)) {
+    staleAssist = true;
+    ({ data, error } = await write(false));
+  }
   if (error) {
     const mapped = mapDbError(error);
     const claim = plan.writes.find((w) => w.key === "insurer_claim_no");
@@ -129,8 +155,10 @@ export async function saveSection(_prev: SectionState, fd: FormData): Promise<Se
       saved: result.saved.length,
     });
   }
-  return { ...INITIAL_SECTION_STATE, savedAt: Date.now(), saved: result.saved.length };
+  return { ...INITIAL_SECTION_STATE, savedAt: Date.now(), saved: result.saved.length, ...(staleAssist ? { notice: STALE_ASSIST_NOTICE } : {}) };
 }
+
+const STALE_ASSIST_NOTICE = "The AI draft was out of date (a new judgement was recorded), so the values are recorded as typed by you.";
 
 // ---------------------------------------------------------------------
 // 7.5 Relevance and labels
@@ -306,4 +334,123 @@ export async function evidenceLink(evidenceId: string): Promise<LinkResult> {
   if (!r.ok) return { error: r.message, url: null };
   const link = r.links.get(linkKey("evidence", evidenceId));
   return link ? { error: null, url: link.url } : { error: linkErrorMessage(r.errors.get(linkKey("evidence", evidenceId)) ?? "unavailable"), url: null };
+}
+
+// ---------------------------------------------------------------------
+// Phase 2: Format, judgement, AI draft, photo plan (docs/17 §A-C)
+// ---------------------------------------------------------------------
+type Invoke = { status: number | null; body: unknown };
+
+/**
+ * POST report-assist with the signed-in user's session (supabase-js sends their access token; no service key, no
+ * Origin header from the server). Returns the status and the JSON body, also for error statuses.
+ */
+async function invokeAssist(body: Record<string, unknown>, timeoutMs: number): Promise<Invoke> {
+  const supabase = await createClient();
+  try {
+    const { data, error, response } = await supabase.functions.invoke("report-assist", { body, timeout: timeoutMs });
+    if (!error) return { status: response?.status ?? 200, body: data };
+    const ctx = (error as { context?: unknown }).context;
+    if (ctx && typeof (ctx as Response).json === "function") {
+      const res = ctx as Response;
+      try {
+        return { status: res.status, body: await res.json() };
+      } catch {
+        return { status: res.status, body: null };
+      }
+    }
+    return { status: null, body: null };
+  } catch {
+    return { status: null, body: null };
+  }
+}
+
+const FormatInput = z.object({
+  case_id: Id,
+  field_key: z.string().regex(/^[a-z][a-z0-9_]{0,80}$/).nullable(),
+  text: z.string().min(1).max(FORMAT_MAX_INPUT),
+  source: z.enum(["field", "box"]),
+});
+
+/** Format (field or box): report-assist `format`; nothing is written, the page shows a preview. */
+type FormatRequest = { case_id: string; field_key: string | null; text: string; source: "field" | "box" };
+
+export async function formatText(input: FormatRequest): Promise<FormatOutcome> {
+  await requireRole(EDITOR_ROLES);
+  const parsed = FormatInput.safeParse(input);
+  if (!parsed.success || !parsed.data.text.trim()) {
+    return parseFailure(parsed.success ? 400 : parsed.error.issues.some((i) => i.path[0] === "text" && i.code === "too_big") ? 413 : 400, null);
+  }
+  if (parsed.data.source === "field" && !parsed.data.field_key) return parseFailure(400, null);
+  const r = await invokeAssist({ action: "format", ...parsed.data }, 60_000);
+  return parseFormatReply(r.status, r.body);
+}
+
+const JudgementInput = z.object({ case_id: Id, case_ref: CaseRef, outcome_key: z.string().regex(/^[a-z][a-z0-9_]{1,40}$/), notes: z.string() });
+
+/** record_case_judgement (append-only; the latest counts). The outcome is the person's choice (rule 5). */
+type JudgementResult = { error: string | null; fieldErrors: Record<string, string>; id: string | null };
+
+export async function recordJudgement(fd: FormData): Promise<JudgementResult> {
+  await requireRole(EDITOR_ROLES);
+  const parsed = JudgementInput.safeParse({ case_id: fd.get("case_id"), case_ref: fd.get("case_ref"), outcome_key: fd.get("outcome_key"), notes: String(fd.get("notes") ?? "") });
+  if (!parsed.success) {
+    const outcome = parsed.error.issues.some((i) => i.path[0] === "outcome_key");
+    return { error: outcome ? "Choose an outcome." : RELOAD, fieldErrors: outcome ? { outcome_key: "Choose an outcome." } : {}, id: null };
+  }
+  const notesError = validateNotes(parsed.data.notes);
+  if (notesError) return { error: notesError, fieldErrors: { notes: notesError }, id: null };
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("record_case_judgement", { p_case_id: parsed.data.case_id, p_outcome_key: parsed.data.outcome_key, p_notes: parsed.data.notes });
+  if (error) return { error: mapDbError(error).message, fieldErrors: {}, id: null };
+  revalidateReports(parsed.data.case_ref);
+  return { error: null, fieldErrors: {}, id: typeof data === "string" ? data : null };
+}
+
+const DraftInput = z.object({ case_id: Id, judgement_id: Id, case_ref: CaseRef });
+
+/** Draft report: report-assist `draft` answers 202 {draft_id} at once; the page polls report_drafts (RLS). */
+type DraftRequest = { case_id: string; judgement_id: string; case_ref: string };
+
+export async function startDraft(input: DraftRequest): Promise<DraftStartOutcome> {
+  await requireRole(EDITOR_ROLES);
+  const parsed = DraftInput.safeParse(input);
+  if (!parsed.success) return parseFailure(400, null);
+  const r = await invokeAssist({ action: "draft", case_id: parsed.data.case_id, judgement_id: parsed.data.judgement_id }, 60_000);
+  return parseDraftReply(r.status, r.body);
+}
+
+const PhotosInput = z.object({
+  case_id: Id,
+  case_ref: CaseRef,
+  section_key: z.string().regex(/^[a-z][a-z0-9_]{0,60}$/),
+  draft_id: Id.nullable(),
+  photos: z
+    .array(z.object({ evidence_id: Id, position: z.number().int().min(1).max(1000), caption: z.string().max(300).nullable() }))
+    .max(60),
+});
+
+/** set_report_photo_choices: the section's photos in order ([] = back to placement by category). */
+type PhotosRequest = {
+  case_id: string;
+  case_ref: string;
+  section_key: string;
+  draft_id: string | null;
+  photos: { evidence_id: string; position: number; caption: string | null }[];
+};
+
+export async function setPhotoChoices(input: PhotosRequest): Promise<ActionResult> {
+  await requireRole(EDITOR_ROLES);
+  const parsed = PhotosInput.safeParse(input);
+  if (!parsed.success) return { error: RELOAD };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_report_photo_choices", {
+    p_case_id: parsed.data.case_id,
+    p_section_key: parsed.data.section_key,
+    p_photos: parsed.data.photos.map((p) => (p.caption ? p : { evidence_id: p.evidence_id, position: p.position })),
+    ...(parsed.data.draft_id ? { p_draft_id: parsed.data.draft_id } : {}),
+  });
+  if (error) return { error: mapDbError(error).message };
+  revalidateReports(parsed.data.case_ref);
+  return { error: null };
 }
