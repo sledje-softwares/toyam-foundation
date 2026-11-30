@@ -7,6 +7,7 @@ import {
   DRAFT_COLUMNS,
   draftIsCurrent,
   nextPollDelay,
+  pollElapsed,
   reviewSuggestions,
   showFailureOnLoad,
   toDraftRow,
@@ -119,15 +120,27 @@ export function DraftProvider({
   useEffect(() => {
     if (!running || !rowId || since === null || slow) return;
     let stop = false;
+    // Budget counted from this tab too (a browser clock behind the server must not stretch it) and backed off on
+    // failed reads (SEC-P2W-3).
+    const localStart = Date.now();
+    let errors = 0;
     const tick = async () => {
-      const delay = nextPollDelay(Date.now() - since);
+      const delay = nextPollDelay(pollElapsed(Date.now(), localStart, since), errors);
       if (delay === null) {
         setSlow(true);
         return;
       }
       timer.current = setTimeout(async () => {
         if (stop) return;
-        const { data } = await createClient().from("report_drafts").select(DRAFT_COLUMNS).eq("id", rowId).maybeSingle();
+        let data: Parameters<typeof toDraftRow>[0] | null = null;
+        try {
+          const res = await createClient().from("report_drafts").select(DRAFT_COLUMNS).eq("id", rowId).maybeSingle();
+          data = res.data;
+          // No row (not visible any more) counts as a failed read too.
+          errors = res.error || !res.data ? errors + 1 : 0;
+        } catch {
+          errors += 1;
+        }
         if (stop) return;
         if (data) {
           const next = toDraftRow(data);
