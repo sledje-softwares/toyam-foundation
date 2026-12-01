@@ -54,6 +54,8 @@ const file = (over: Partial<CachedFile> = {}): CachedFile => ({
   mime: "image/jpeg",
   original: { sha256: SHA("a"), size: 2_000_000 },
   w384: { sha256: SHA("b"), size: 30_000, width: 384 },
+  w512: null,
+  w1024: null,
   w1600: { sha256: SHA("c"), size: 300_000, width: 1600 },
   ...over,
 });
@@ -131,7 +133,18 @@ describe("fileTypeTag", () => {
 });
 
 describe("viewerSources (variant fallback)", () => {
-  it("loads the 1600 px copy with the 384 px copy as placeholder", () => {
+  it("D73: loads the 1024 px copy with the 512 px copy as placeholder", () => {
+    const d73 = file({ w384: null, w1600: null, w512: { sha256: SHA("d"), size: 60_000, width: 512 }, w1024: { sha256: SHA("e"), size: 200_000, width: 1024 } });
+    const s = viewerSources(d73);
+    expect(s.main).toEqual({ variant: "w1024", expectedSha256: SHA("e") });
+    expect(s.placeholder).toEqual({ variant: "w512", expectedSha256: SHA("d") });
+    // only the large copy: it is also the thumb, so no placeholder
+    expect(viewerSources(file({ w384: null, w1600: null, w1024: { sha256: SHA("e"), size: 1, width: 1024 } }))).toEqual({
+      main: { variant: "w1024", expectedSha256: SHA("e") },
+      placeholder: null,
+    });
+  });
+  it("pre-D73: loads the 1600 px copy with the 384 px copy as placeholder", () => {
     const s = viewerSources(file());
     expect(s.main).toEqual({ variant: "w1600", expectedSha256: SHA("c") });
     expect(s.placeholder).toEqual({ variant: "w384", expectedSha256: SHA("b") });
@@ -154,6 +167,10 @@ describe("viewerSources (variant fallback)", () => {
   it("servedLabel follows what the reply served", () => {
     expect(servedLabel("w1600", 1600)).toBe("Copy, 1600 px wide");
     expect(servedLabel("w1600")).toBe("1600 px copy");
+    expect(servedLabel("w1024", 1024)).toBe("Copy, 1024 px wide");
+    expect(servedLabel("w1024")).toBe("1024 px copy");
+    expect(servedLabel("w512")).toBe("512 px copy");
+    expect(servedLabel("w384")).toBe("384 px copy");
     expect(servedLabel("original")).toBe("Original");
     expect(servedLabel(null)).toBe("");
   });

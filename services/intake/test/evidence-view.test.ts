@@ -28,6 +28,8 @@ const r2Row = (over: Partial<EvidenceRow> = {}): EvidenceRow => ({
 });
 const COPY384 = 'c3'.repeat(32);
 const COPY1600 = 'c4'.repeat(32);
+const COPY512 = 'c5'.repeat(32);
+const COPY1024 = 'c6'.repeat(32);
 const copyKey = (width: number, copySha: string, caseId = CASE, origSha = SHA) => `derived/${caseId}/${origSha}/w${width}-${copySha}.jpg`;
 const copyRow = (over: Partial<DerivativeRow> = {}): DerivativeRow => ({
   evidence_id: E1, width: 384, storage_path: copyKey(384, COPY384), sha256: COPY384, size_bytes: 31_000, pixel_width: 384, ...over,
@@ -52,10 +54,10 @@ function fakeGateway(opts: {
       calls.push({ fn: 'selectAttachments', args: [ids] });
       return { data: (opts.attachments ?? []).filter((r) => ids.includes(r.id)), error: null };
     },
-    async selectDerivatives(ids, width) {
-      calls.push({ fn: 'selectDerivatives', args: [ids, width] });
+    async selectDerivatives(ids, widths) {
+      calls.push({ fn: 'selectDerivatives', args: [ids, widths] });
       if (opts.derivativeError) return { data: null, error: opts.derivativeError };
-      return { data: (opts.derivatives ?? []).filter((d) => ids.includes(d.evidence_id) && d.width === width), error: null };
+      return { data: (opts.derivatives ?? []).filter((d) => ids.includes(d.evidence_id) && widths.includes(d.width)), error: null };
     },
     async signStorage(bucket, path, seconds, name) {
       calls.push({ fn: 'signStorage', args: [bucket, path, seconds, name] });
@@ -258,13 +260,13 @@ describe('evidence-view flow', () => {
 
 describe('evidence-view variants', () => {
   it('parses the variant (default original, anything else 400)', () => {
-    for (const v of ['original', 'w384', 'w1600'] as const) {
+    for (const v of ['original', 'w384', 'w512', 'w1024', 'w1600'] as const) {
       const r = parseRequest({ evidence_ids: [E1], variant: v });
       assert.ok(r.ok && r.value.variant === v, v);
     }
     const none = parseRequest({ evidence_ids: [E1], variant: null });
     assert.ok(none.ok && none.value.variant === 'original'); // null = not given
-    for (const v of ['w800', 'W384', '', 384, ['w384'], 'derived/x', {}]) {
+    for (const v of ['w800', 'W384', 'w2048', '', 384, 512, ['w384'], 'derived/x', {}]) {
       const r = parseRequest({ evidence_ids: [E1], variant: v });
       assert.equal(!r.ok && r.failure.status, 400, String(v));
       assert.equal(!r.ok && r.failure.error.code, 'invalid_input');
@@ -292,6 +294,12 @@ describe('evidence-view variants', () => {
       `cases/${CASE}/files/${SHA}.jpg`,
     ]) assert.equal(derivedKeyMatches(k, want), false, k);
     assert.equal(isDerivedKey(`derived/${CASE}/${SHA}/w800-${COPY384}.jpg`), false);
+    assert.equal(isDerivedKey(`derived/${CASE}/${SHA}/w2048-${COPY384}.jpg`), false);
+    for (const w of [384, 512, 1024, 1600]) {
+      assert.ok(isDerivedKey(copyKey(w, COPY512)), String(w));
+      assert.ok(derivedKeyMatches(copyKey(w, COPY512), { ...want, width: w, copySha256: COPY512 }), String(w));
+    }
+    assert.equal(derivedKeyMatches(copyKey(512, COPY512), { ...want, width: 1024, copySha256: COPY512 }), false);
   });
   it('serves the recorded copy, read with the caller client, as an inline JPEG', async () => {
     const { gw, calls } = fakeGateway({
@@ -313,11 +321,47 @@ describe('evidence-view variants', () => {
     assert.equal(u.pathname, `/evidence/${copyKey(384, COPY384)}`);
     assert.equal(u.searchParams.get('X-Amz-Expires'), '300');
     assert.equal(u.searchParams.get('response-content-type'), 'image/jpeg');
-    assert.deepEqual(calls.find((c) => c.fn === 'selectDerivatives')?.args, [[E1], 384]);
+    assert.deepEqual(calls.find((c) => c.fn === 'selectDerivatives')?.args, [[E1], [384, 512]]);
     const big = files(await post(gw, { evidence_ids: [E1], variant: 'w1600' }))[0];
     assert.equal(big.sha256, COPY1600);
     assert.equal(big.width, 1600);
     assert.match(String(big.url), /w1600-c4c4/);
+  });
+  it('D73: w512 / w1024 serve the new copies, else the pre-D73 stand-in width, else the original', async () => {
+    const c512 = copyRow({ width: 512, storage_path: copyKey(512, COPY512), sha256: COPY512, size_bytes: 60_000, pixel_width: 512 });
+    const c1024 = copyRow({ width: 1024, storage_path: copyKey(1024, COPY1024), sha256: COPY1024, size_bytes: 200_000, pixel_width: 1024 });
+    const c1600 = copyRow({ width: 1600, storage_path: copyKey(1600, COPY1600), sha256: COPY1600, size_bytes: 290_000, pixel_width: 1600 });
+    const c384 = copyRow();
+    const served = async (derivatives: DerivativeRow[], variant: string) => {
+      const { gw, calls } = fakeGateway({ evidence: [r2Row()], derivatives });
+      const [f] = files(await post(gw, { evidence_ids: [E1], variant }));
+      return { f, widths: calls.find((c) => c.fn === 'selectDerivatives')?.args[1] };
+    };
+    // a D73 photo
+    let r = await served([c512, c1024], 'w512');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.width, r.f.file_name, r.widths], ['w512', COPY512, 512, 'IMG_0001-w512.jpg', [512, 384]]);
+    r = await served([c512, c1024], 'w1024');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.width, r.widths], ['w1024', COPY1024, 1024, [1024, 1600]]);
+    assert.equal(new URL(String(r.f.url)).pathname, `/evidence/${copyKey(1024, COPY1024)}`);
+    // a pre-D73 photo: the reply names the width actually served
+    r = await served([c384, c1600], 'w512');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.width], ['w384', COPY384, 384]);
+    r = await served([c384, c1600], 'w1024');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.width], ['w1600', COPY1600, 1600]);
+    // an old page asking w384 / w1600 for a D73 photo
+    assert.equal((await served([c512, c1024], 'w384')).f.variant, 'w512');
+    assert.equal((await served([c512, c1024], 'w1600')).f.variant, 'w1024');
+    // the asked-for width wins when both exist
+    assert.equal((await served([c384, c512, c1024, c1600], 'w512')).f.variant, 'w512');
+    assert.equal((await served([c1600, c1024], 'w1024')).f.variant, 'w1024');
+    // the small copies never stand in for the large ones (and back): no copy of the family → the original
+    r = await served([c384, c512], 'w1024');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.width], ['original', SHA, null]);
+    assert.equal((await served([c1024, c1600], 'w512')).f.variant, 'original');
+    // a stand-in copy whose key does not name this photo is refused like the asked-for one
+    const { gw, logs } = fakeGateway({ evidence: [r2Row()], derivatives: [{ ...c1600, storage_path: copyKey(1600, COPY384) }] });
+    assert.deepEqual(files(await post(gw, { evidence_ids: [E1], variant: 'w1024' }))[0], { kind: 'evidence', id: E1, error: 'unavailable' });
+    assert.ok(logs.some((l) => l.includes('derivative key mismatch') && l.includes('w1600')));
   });
   it('reports the original with its hash and size', async () => {
     const { gw, calls } = fakeGateway({ evidence: [r2Row()], derivatives: [copyRow()] });

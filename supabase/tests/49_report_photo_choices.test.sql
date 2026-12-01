@@ -183,6 +183,13 @@ begin
     return v;
 end $$;
 grant execute on function pg_temp.old_prepare(uuid), pg_temp.old_token(uuid), pg_temp.old_preview(uuid) to authenticated;
+-- D73 (20261201000000) adds category_needs_ocr to every photo object; the rest must stay as before.
+create function pg_temp.no_ocr_flag(p jsonb) returns jsonb language sql as $$
+  select (p - 'prepared_at') || jsonb_build_object(
+    'photos', (select coalesce(jsonb_agg(x - 'category_needs_ocr' order by o), '[]'::jsonb)
+                 from jsonb_array_elements(p -> 'photos') with ordinality t(x, o)),
+    'unplaced_photos', (select coalesce(jsonb_agg(x - 'category_needs_ocr' order by o), '[]'::jsonb)
+                          from jsonb_array_elements(p -> 'unplaced_photos') with ordinality t(x, o))) $$;
 
 -- =====================================================================
 -- [1-6] Schema, grants
@@ -203,7 +210,7 @@ select ok(not has_function_privilege('authenticated', 'private.report_photo_choi
 -- [7-12] No choices: output unchanged (fixture case and every seeded case)
 -- =====================================================================
 select pg_temp.as_user('49000000-0000-4000-8000-0000000000b1');
-select is(public.prepare_report_version('49300000-0000-4000-8000-000000000001') - 'prepared_at',
+select is(pg_temp.no_ocr_flag(public.prepare_report_version('49300000-0000-4000-8000-000000000001')),
           pg_temp.old_prepare('49300000-0000-4000-8000-000000000001'),
     '[7] fixture case without choices: prepare_report_version output identical to before');
 select is(pg_temp.layout('49300000-0000-4000-8000-000000000001'),
@@ -215,7 +222,7 @@ select ok((select count(*) from public.cases c where c.case_ref like 'INV-%' and
     '[10] the seed has cases with templates');
 select is((select count(*)::int from public.cases c
             where c.case_ref like 'INV-%' and c.template_id is not null
-              and (public.prepare_report_preview(c.id) - 'prepared_at') is distinct from pg_temp.old_preview(c.id)), 0,
+              and pg_temp.no_ocr_flag(public.prepare_report_preview(c.id)) is distinct from pg_temp.old_preview(c.id)), 0,
     '[11] every seeded case: prepare_report_preview output identical to before (incl. values token)');
 select is((select count(*)::int from public.cases c
             where c.case_ref like 'INV-%' and c.template_id is not null
@@ -301,7 +308,7 @@ select is(pg_temp.layout('49300000-0000-4000-8000-000000000001'),
 select is(public.set_report_photo_choices('49300000-0000-4000-8000-000000000001', 'vehicle', '[]'), 0, '[42] clear the other section too');
 select is(public.prepare_report_version('49300000-0000-4000-8000-000000000001') ->> 'values_token', (select v from t_ids where k = 'tok0'),
     '[43] no choices left: the token is the one from before');
-select is(public.prepare_report_version('49300000-0000-4000-8000-000000000001') - 'prepared_at',
+select is(pg_temp.no_ocr_flag(public.prepare_report_version('49300000-0000-4000-8000-000000000001')),
           pg_temp.old_prepare('49300000-0000-4000-8000-000000000001'), '[44] ... and the output too');
 reset role;
 select is((select count(*)::int from public.audit_log where action = 'REPORT_PHOTOS_CHOSEN' and record_id = '49300000-0000-4000-8000-000000000001'), 4,

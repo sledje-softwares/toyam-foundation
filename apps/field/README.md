@@ -36,7 +36,7 @@ Environment (`apps/field/.env`, gitignored):
 ## Native modules of our own
 
 `modules/toyam-ocr` — local Expo module (autolinked from `modules/`, no config plugin): ML Kit text recognition with the
-bundled Latin and Devanagari models (device OCR of the 1600 px photo copies, docs/11 "Device OCR and description").
+bundled Latin and Devanagari models (device OCR of the original photos since D73, upright via EXIF; docs/11 "Device OCR and description").
 
 Share target (5.6): `expo-share-intent` (config plugin in `app.json` adds the Android `SEND` / `SEND_MULTIPLE`
 intent filters at prebuild), handled in `src/ui/ShareIntake.tsx`, `src/share/`, `app/share.tsx` (docs/11 "Share to Toyam").

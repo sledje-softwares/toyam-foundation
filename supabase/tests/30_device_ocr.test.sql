@@ -110,8 +110,8 @@ select throws_ok($$select public.record_device_ocr('30700000-0000-4000-8000-0000
 
 -- [24-30] refusals for the operator
 set local request.jwt.claims to '{"sub":"30500000-0000-4000-8000-0000000000f1","role":"authenticated"}';
-select throws_ok($$select public.record_device_ocr('30700000-0000-4000-8000-000000000001', repeat('d2', 32), 384, null, null, 'x', '[]', 0.9, null)$$,
-    '22023', null::text, 'only the 1600 px copy');
+select throws_ok($$select public.record_device_ocr('30700000-0000-4000-8000-000000000001', repeat('d2', 32), 100, null, null, 'x', '[]', 0.9, null)$$,
+    '22023', null::text, 'source width out of range (D73: long edge 256..8192)');
 select throws_ok($$select public.record_device_ocr('30700000-0000-4000-8000-000000000001', repeat('d2', 32), 1600, null, null, repeat('x', 20001), '[]', 0.9, null)$$,
     '22023', null::text, 'text over 20000 characters');
 select throws_ok($$select public.record_device_ocr('30700000-0000-4000-8000-000000000001', repeat('d2', 32), 1600, null, null, 'x',

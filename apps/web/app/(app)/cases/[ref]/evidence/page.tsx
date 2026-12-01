@@ -76,7 +76,8 @@ export default async function CaseEvidencePage({
     .map((r) => toRef(r.category_id, r.category));
   const order = orderedCategories(checklistCats, sectionOrder);
 
-  // Thumbnails (384 px copy, else an inline-safe original) and the viewer's image (1600 px copy) load in the browser
+  // Thumbnails (512 px copy, 384 px from older APKs, else an inline-safe original) and the viewer's image (1024 px copy,
+  // 1600 px from older APKs) load in the browser
   // through the hash-checked file cache: the hashes of every variant come from this RLS read.
   const items: EvidenceItem[] = (data ?? []).map((r) => {
     const active = (r.labels ?? []).filter((l) => l.is_active);

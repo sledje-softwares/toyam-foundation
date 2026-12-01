@@ -104,7 +104,7 @@ export class FakeOcrServer extends FakeDerivServer {
 export const fakeOcr = (text = 'MH 12 AB 3456'): OutboxOcr => ({
   engine_version: 'mlkit-test', lang: 'latin', text,
   blocks: [{ text, bbox: [1, 2, 3, 4], conf: 0.9, line: 0 }], mean_confidence: 0.9,
-  description: `Photo; text read from the 1600 px copy: ${text}`, source_width: 1600, attempts: 0,
+  description: `Photo; text read from the photo: ${text}`, source_width: 2048, attempts: 0,
 });
 
 export class FakeTransport implements Transport {
@@ -133,7 +133,7 @@ export class Clock {
 export function fakeMakeCopies(made: string[] = [], fail = false) {
   return async (f: OutboxFile): Promise<OutboxCopy[]> => {
     if (fail) return [];
-    return ([1600, 384] as const).map((width) => {
+    return ([1024, 512] as const).map((width) => {
       const local_path = `file:///data/outbox/copy-${f.id}-w${width}.jpg`;
       made.push(local_path);
       return {

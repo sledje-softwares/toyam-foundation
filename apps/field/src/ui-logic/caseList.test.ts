@@ -121,7 +121,7 @@ describe('card', () => {
   });
 });
 
-const file = (id: string, sent = false) => ({ id, size_bytes: 10, evidence_type: 'photo', mime_type: 'image/jpeg', local_path: `file:///${id}.jpg`, original_filename: null, storage_path: sent ? 'p' : null, copies: [{ width: 384, local_path: `file:///${id}-t.jpg` }] });
+const file = (id: string, sent = false) => ({ id, size_bytes: 10, evidence_type: 'photo', mime_type: 'image/jpeg', local_path: `file:///${id}.jpg`, original_filename: null, storage_path: sent ? 'p' : null, copies: [{ width: 1024, local_path: `file:///${id}-v.jpg` }, { width: 512, local_path: `file:///${id}-t.jpg` }] });
 const item = (id: string, o: Partial<OutboxItem> = {}, files = [file(id)]) => ({
   client_message_id: id, case_id: 'c1', state: 'queued', attempts: 0, last_error: null, category_code: 'odometer_reading', stored_at: null, files, ...o,
 }) as unknown as OutboxItem;

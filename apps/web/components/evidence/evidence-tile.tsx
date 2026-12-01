@@ -16,7 +16,7 @@ import { Icon, SOURCE_ICONS, TILE_BUTTON } from "./icons";
 export type ThumbFile = Pick<EvidenceItem, "file" | "name" | "mime" | "type"> & { noteText?: string | null };
 
 /**
- * The file's 384 px copy (cover), else a type tag ("PDF", "MP4") or the note's text. Purely visual and decorative
+ * The file's 512 px copy (384 px from older APKs; cover), else a type tag ("PDF", "MP4") or the note's text. Purely visual and decorative
  * (alt=""): wrap it in a button / link that names the file. Usable on its own, e.g. 64 px attachments in the thread:
  *
  *   <button onClick={open} aria-label={`View ${name}`}><EvidenceThumb file={f} className="size-16 rounded-md" /></button>

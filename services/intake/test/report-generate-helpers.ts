@@ -13,7 +13,10 @@ export const REPORT = '7e900000-0000-4000-8000-000000000001';
 export const NOW = new Date('2026-11-17T06:00:00Z');
 export const sha = (n: number) => n.toString(16).padStart(2, '0').repeat(32);
 export const originalKey = (n: number, ext = 'jpg') => `cases/${CASE}/tasks/${TASK}/${sha(n)}.${ext}`;
-export const copyKey = (n: number, w: 384 | 1600) => `derived/${CASE}/${sha(n)}/w${w}.jpg`;
+/** SHA-256 of photo n's copy of width w (fictional). */
+export const copySha = (n: number, w: 384 | 512 | 1024 | 1600) => ((n * 4 + [384, 512, 1024, 1600].indexOf(w) + 0x80) % 256).toString(16).padStart(2, '0').repeat(32);
+/** Key of a device copy as private.derivative_path makes it: derived/{case}/{original sha}/w{width}-{copy sha}.jpg. */
+export const copyKey = (n: number, w: 384 | 512 | 1024 | 1600) => `derived/${CASE}/${sha(n)}/w${w}-${copySha(n, w)}.jpg`;
 
 export const SECTIONS = [
   { key: 'insured', title: 'Insured details', position: 1, fields: [
@@ -32,11 +35,23 @@ export function photo(n: number, over: Partial<PreparedPhoto> = {}): PreparedPho
     caption: `Photo ${n}`, category_name: 'Vehicle', evidence_type: 'photo', mime_type: 'image/jpeg', original_filename: `IMG_${n}.jpg`,
     storage_backend: 'r2', storage_path: originalKey(n), sha256: sha(n), size_bytes: 400_000,
     derivatives: [
-      { width: 384, storage_path: copyKey(n, 384), size_bytes: 30_000, pixel_width: 384, pixel_height: 288 },
-      { width: 1600, storage_path: copyKey(n, 1600), size_bytes: 300_000, pixel_width: 1600, pixel_height: 1200 },
+      { width: 384, storage_path: copyKey(n, 384), sha256: copySha(n, 384), size_bytes: 30_000, pixel_width: 384, pixel_height: 288 },
+      { width: 1600, storage_path: copyKey(n, 1600), sha256: copySha(n, 1600), size_bytes: 300_000, pixel_width: 1600, pixel_height: 1200 },
     ],
     ...over,
   };
+}
+
+/** A photo from a D73 APK: 512 / 1024 px copies of a ≤ 2048 px original. */
+export function photoD73(n: number, over: Partial<PreparedPhoto> = {}): PreparedPhoto {
+  return photo(n, {
+    size_bytes: 1_000_000,
+    derivatives: [
+      { width: 512, storage_path: copyKey(n, 512), sha256: copySha(n, 512), size_bytes: 60_000, pixel_width: 512, pixel_height: 384 },
+      { width: 1024, storage_path: copyKey(n, 1024), sha256: copySha(n, 1024), size_bytes: 200_000, pixel_width: 1024, pixel_height: 768 },
+    ],
+    ...over,
+  });
 }
 
 export function prepared(over: Partial<PreparedReport> = {}): PreparedReport {

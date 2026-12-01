@@ -35,14 +35,33 @@ export const SUPABASE_EVIDENCE_BUCKET = 'email-raw';
 export type Disposition = 'inline' | 'attachment';
 export type FileKind = 'evidence' | 'attachment';
 /**
- * Which bytes to serve for `evidence_ids`: the original, or the shrunk JPEG copy the field app made
- * (`evidence_derivatives`, 384 px for thumbnails, 1600 px for reports). Attachment ids are always originals.
+ * Which bytes to serve for `evidence_ids`: the original, or a shrunk JPEG copy the field app made
+ * (`evidence_derivatives`; D73: 512 px for thumbnails and labelling, 1024 px for viewers and report photos;
+ * APKs before D73 made 384 px and 1600 px copies, which stay valid). Attachment ids are always originals.
  */
-export type Variant = 'original' | 'w384' | 'w1600';
-export const VARIANTS: readonly Variant[] = ['original', 'w384', 'w1600'];
-/** Pixel width of a copy variant (null for the original). */
-export function variantWidth(v: Variant): 384 | 1600 | null {
-  return v === 'w384' ? 384 : v === 'w1600' ? 1600 : null;
+export type Variant = 'original' | 'w384' | 'w512' | 'w1024' | 'w1600';
+export const VARIANTS: readonly Variant[] = ['original', 'w384', 'w512', 'w1024', 'w1600'];
+/** Long-edge pixel width of a copy variant (null for the original). */
+export function variantWidth(v: Variant): 384 | 512 | 1024 | 1600 | null {
+  return v === 'w384' ? 384 : v === 'w512' ? 512 : v === 'w1024' ? 1024 : v === 'w1600' ? 1600 : null;
+}
+/** The variant of a copy width, or null when the width is not one of the four. */
+export function widthVariant(w: number): Variant | null {
+  return w === 384 ? 'w384' : w === 512 ? 'w512' : w === 1024 ? 'w1024' : w === 1600 ? 'w1600' : null;
+}
+/**
+ * Copies tried for a requested variant, in order; the original is served when none of them is recorded. A photo
+ * from a pre-D73 APK has 384 / 1600 copies, a newer one 512 / 1024: a small copy stands in for the other small
+ * one, a large copy for the other large one.
+ */
+export function copyFallbacks(v: Variant): Variant[] {
+  switch (v) {
+    case 'w512': return ['w512', 'w384'];
+    case 'w384': return ['w384', 'w512'];
+    case 'w1024': return ['w1024', 'w1600'];
+    case 'w1600': return ['w1600', 'w1024'];
+    default: return [];
+  }
 }
 
 export interface ViewRequest {
@@ -84,7 +103,7 @@ export function parseRequest(body: unknown): Parsed {
   if (d !== 'inline' && d !== 'attachment') return bad('disposition', 'disposition must be "inline" or "attachment".');
   const v = b.variant ?? 'original';
   if (typeof v !== 'string' || !(VARIANTS as readonly string[]).includes(v)) {
-    return bad('variant', 'variant must be "original", "w384" or "w1600".');
+    return bad('variant', 'variant must be "original", "w384", "w512", "w1024" or "w1600".');
   }
   return { ok: true, value: { evidence_ids: ev, attachment_ids: at, disposition: d, variant: v as Variant } };
 }
@@ -148,10 +167,10 @@ export function evidenceKeyMatches(path: string, want: { caseId: string; sha256:
   return m[1] === want.caseId.toLowerCase() && m[3] === want.sha256;
 }
 /**
- * Keys of shrunk copies (private.derivative_path): derived/{case_id}/{original_sha256}/w{384|1600}-{copy_sha256}.jpg.
+ * Keys of shrunk copies (private.derivative_path): derived/{case_id}/{original_sha256}/w{384|512|1024|1600}-{copy_sha256}.jpg.
  * Strict: lower-case hex only, fixed widths, `.jpg` only, so no traversal or other object can be named.
  */
-const DERIVED_KEY = /^derived\/([0-9a-f-]{36})\/([0-9a-f]{64})\/w(384|1600)-([0-9a-f]{64})\.jpg$/;
+const DERIVED_KEY = /^derived\/([0-9a-f-]{36})\/([0-9a-f]{64})\/w(384|512|1024|1600)-([0-9a-f]{64})\.jpg$/;
 export function isDerivedKey(path: string): boolean {
   return DERIVED_KEY.test(path);
 }

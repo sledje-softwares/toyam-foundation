@@ -1,16 +1,17 @@
 // Shrunk copies of every image the app sends (D51). Pure planning; the native pieces (image decoder,
 // hashing, sandbox files) are injected through `CopyEngine`, so this runs under vitest.
 //
-// For each image: a JPEG at 1600 px (reports) and one at 384 px (labelling) on the long edge, quality
-// 0.8, never enlarged (an image smaller than the target keeps its own size), upright and without any
+// For each image (D73): a JPEG at 1024 px (reports, the phone's viewer) and one at 512 px (labelling,
+// thumbnails) on the long edge of an original of at most 2048 px, quality 0.8, never enlarged (an
+// image smaller than the target keeps its own size), upright and without any
 // metadata (a re-encode by the platform's bitmap encoder writes no EXIF / GPS). Copies are a
 // rebuildable cache, not evidence: any failure drops that copy silently and the report uses the
 // original. The server never decodes images.
-import type { OutboxCopy } from '../outbox/types';
+import type { CopyWidth, OutboxCopy } from '../outbox/types';
 import { MB, normaliseMime } from './limits';
 
-/** Longest edge in pixels, largest first. */
-export const COPY_WIDTHS = [1600, 384] as const;
+/** Longest edge in pixels, largest first (D73; 1600 / 384 before). */
+export const COPY_WIDTHS: readonly CopyWidth[] = [1024, 512];
 export const COPY_QUALITY = 0.8;
 /** Same cap as the evidence-upload function (MAX_DERIVATIVE_BYTES). */
 export const COPY_MAX_BYTES = 3 * MB;

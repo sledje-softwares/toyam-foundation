@@ -40,12 +40,12 @@ describe('copies: sending', () => {
     const f = photo();
     await r.outbox.enqueue(item([f]));
     await r.outbox.run();
-    expect(r.order).toEqual(['put original', 'post', 'put copy w1600', 'record w1600', 'put copy w384', 'record w384']);
+    expect(r.order).toEqual(['put original', 'post', 'put copy w1024', 'record w1024', 'put copy w512', 'record w512']);
     expect(r.server.derivPresigns).toHaveLength(1); // both copies in one call
     expect(r.server.derivPresigns[0]).toMatchObject({ case_id: 'case-1', task_id: 'task-1', original_sha256: f.sha256 });
-    expect(r.server.derivPresigns[0]!.copies.map((c) => c.width)).toEqual([1600, 384]);
-    expect(r.server.recorded.map((x) => [x.width, x.pixel_width])).toEqual([[1600, 1600], [384, 384]]);
-    expect(r.server.recorded[0]!.storage_path).toMatch(/^derived\/case-1\/[0-9a-f]{64}\/w1600-[0-9a-f]{64}\.jpg$/);
+    expect(r.server.derivPresigns[0]!.copies.map((c) => c.width)).toEqual([1024, 512]);
+    expect(r.server.recorded.map((x) => [x.width, x.pixel_width])).toEqual([[1024, 1024], [512, 512]]);
+    expect(r.server.recorded[0]!.storage_path).toMatch(/^derived\/case-1\/[0-9a-f]{64}\/w1024-[0-9a-f]{64}\.jpg$/);
   });
 
   it('cleans up: copy files deleted, sent row pruned after the copies are done', async () => {
@@ -92,7 +92,7 @@ describe('copies: sending', () => {
     const first = r.order.indexOf('post');
     expect(first).toBeGreaterThan(-1);
     expect(r.order.slice(0, first).filter((x) => x === 'put original')).toHaveLength(2);
-    expect(r.order.indexOf('put copy w1600')).toBeGreaterThan(first);
+    expect(r.order.indexOf('put copy w1024')).toBeGreaterThan(first);
   });
 
   it('copies are made in the background and sending waits for them: the file carries them', async () => {
@@ -153,7 +153,7 @@ describe('copies: failures are silent', () => {
 
   it('skipped / already_stored answers drop the copy without a PUT or a record', async () => {
     const r = rig();
-    r.server.statusByWidth = { 1600: 'skipped', 384: 'already_stored' };
+    r.server.statusByWidth = { 1024: 'skipped', 512: 'already_stored' };
     await r.outbox.init();
     r.outbox.setOnline(true);
     await r.outbox.enqueue(item([photo()]));
@@ -186,7 +186,7 @@ describe('copies: failures are silent', () => {
     expect(r.server.recorded).toHaveLength(0);
     r.clock.advance(31 * 60_000);
     await r.outbox.run();
-    expect(r.server.recorded.map((x) => x.width)).toEqual([1600, 384]);
+    expect(r.server.recorded.map((x) => x.width)).toEqual([1024, 512]);
     expect(r.outbox.snapshot().items).toHaveLength(0);
   });
 
@@ -215,8 +215,8 @@ describe('copies: failures are silent', () => {
     await r.outbox.run();
     r.clock.advance(31 * 60_000);
     await r.outbox.run();
-    expect(r.order.filter((x) => x === 'put copy w1600')).toHaveLength(1);
-    expect(r.server.recorded.map((x) => x.width)).toEqual([1600, 384]);
+    expect(r.order.filter((x) => x === 'put copy w1024')).toHaveLength(1);
+    expect(r.server.recorded.map((x) => x.width)).toEqual([1024, 512]);
   });
 
   it('an expired session pauses sending like for files (auth_blocked) and keeps the copies', async () => {
@@ -273,8 +273,8 @@ describe('copies: drain mode, removal, restart', () => {
     await new Promise((res) => setTimeout(res, 0));
     const id = it.files[0]!.id;
     await r.outbox.removeFile(it.client_message_id, id);
-    expect(r.removed).toContain(`file:///data/outbox/copy-${id}-w1600.jpg`);
-    expect(r.removed).toContain(`file:///data/outbox/copy-${id}-w384.jpg`);
+    expect(r.removed).toContain(`file:///data/outbox/copy-${id}-w1024.jpg`);
+    expect(r.removed).toContain(`file:///data/outbox/copy-${id}-w512.jpg`);
   });
 
   it('a file removed while its copies are being made leaves no copy files behind', async () => {
@@ -312,7 +312,7 @@ describe('copies: drain mode, removal, restart', () => {
     expect(s2.outbox.snapshot().items[0]!.files[0]!.copies).toHaveLength(2);
     s2.outbox.setOnline(true);
     await s2.outbox.run();
-    expect(server.recorded.map((x) => x.width)).toEqual([1600, 384]);
+    expect(server.recorded.map((x) => x.width)).toEqual([1024, 512]);
   });
 
   it('a queued photo saved without copies (app closed early) gets them after a restart', async () => {
@@ -325,6 +325,6 @@ describe('copies: drain mode, removal, restart', () => {
     await s2.outbox.init();
     s2.outbox.setOnline(true);
     await s2.outbox.run();
-    expect(server.recorded.map((x) => x.width)).toEqual([1600, 384]);
+    expect(server.recorded.map((x) => x.width)).toEqual([1024, 512]);
   });
 });

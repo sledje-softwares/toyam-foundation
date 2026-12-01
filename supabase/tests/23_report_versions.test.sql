@@ -124,7 +124,7 @@ set local role authenticated;
 set local request.jwt.claims to '{"sub":"23000000-0000-4000-8000-0000000000f1","role":"authenticated"}';
 select throws_ok($$select public.record_device_derivative('23300000-0000-4000-8000-000000000001', (select sha from ev where k = 'e1'), 800,
                    pg_temp.dpath('23300000-0000-4000-8000-000000000001', 'e1', 800, 'd'), repeat('d', 64), 1000, 800, 600)$$,
-                 '22023', null, 'device: only 384 or 1600');
+                 '22023', null, 'device: only 384, 512, 1024 or 1600 (D73)');
 select throws_ok($$select public.record_device_derivative('23300000-0000-4000-8000-000000000001', (select sha from ev where k = 'e1'), 1600,
                    'derived/elsewhere/w1600.jpg', repeat('d', 64), 1000, 1600, 1200)$$,
                  '22023', null, 'device: the path must follow the scheme');
@@ -205,7 +205,7 @@ select throws_ok($$insert into public.evidence_derivatives (evidence_id, width, 
                  '22023', null, 'trigger: documents have no copies');
 select throws_ok($$insert into public.evidence_derivatives (evidence_id, width, storage_path, sha256)
                    values ('23800000-0000-4000-8000-000000000002', 800, pg_temp.dpath('23300000-0000-4000-8000-000000000001', 'e2', 800, 'd'), repeat('d', 64))$$,
-                 '23514', null, 'check: width 384 or 1600');
+                 '23514', null, 'check: width 384, 512, 1024 or 1600 (D73)');
 
 -- staff read on the cases they manage only
 set local role authenticated;

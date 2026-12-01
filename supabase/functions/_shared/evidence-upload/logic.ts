@@ -114,14 +114,16 @@ export interface UploadFile {
   ext: string;
   device_captured_at: string;
 }
-/** A shrunk JPEG copy of an image the same user uploaded (D51). */
+/** Long edge of a copy: 512 / 1024 since D73; 384 / 1600 from APKs before D73 (still accepted). */
+export type DerivativeWidth = 384 | 512 | 1024 | 1600;
+/** A shrunk JPEG copy of an image the same user uploaded (D51, D73). */
 export interface DerivativeFile {
   original_sha256: string;
-  width: 384 | 1600;
+  width: DerivativeWidth;
   sha256: string;
   size: number;
 }
-export const DERIVATIVE_WIDTHS: readonly number[] = [384, 1600];
+export const DERIVATIVE_WIDTHS: readonly number[] = [384, 512, 1024, 1600];
 export const MAX_DERIVATIVES = 60;
 /** Largest accepted copy (a 1600 px JPEG at quality 0.8 is well below this). */
 export const MAX_DERIVATIVE_BYTES = 3 * MB;
@@ -191,7 +193,7 @@ export function parseRequest(body: unknown): Parsed {
     if (typeof d.original_sha256 !== 'string' || !HEX64.test(d.original_sha256)) {
       return bad(`${at}.original_sha256`, 'original_sha256 must be 64 lower-case hex characters.');
     }
-    if (typeof d.width !== 'number' || !DERIVATIVE_WIDTHS.includes(d.width)) return bad(`${at}.width`, 'width must be 384 or 1600.');
+    if (typeof d.width !== 'number' || !DERIVATIVE_WIDTHS.includes(d.width)) return bad(`${at}.width`, 'width must be 384, 512, 1024 or 1600.');
     if (typeof d.sha256 !== 'string' || !HEX64.test(d.sha256)) return bad(`${at}.sha256`, 'sha256 must be 64 lower-case hex characters.');
     if (typeof d.size !== 'number' || !Number.isInteger(d.size) || d.size <= 0) {
       return bad(`${at}.size`, 'size must be a positive whole number of bytes.');
@@ -203,7 +205,7 @@ export function parseRequest(body: unknown): Parsed {
     if (seenD.has(key)) return bad(at, 'The same copy is listed twice.');
     seenD.add(key);
     originals.add(d.original_sha256);
-    derivatives.push({ original_sha256: d.original_sha256, width: d.width as 384 | 1600, sha256: d.sha256, size: d.size });
+    derivatives.push({ original_sha256: d.original_sha256, width: d.width as DerivativeWidth, sha256: d.sha256, size: d.size });
   }
   if (originals.size > MAX_FILES) return bad('derivatives', `Copies of at most ${MAX_FILES} photos per request.`);
   return { ok: true, value: { task_id: b.task_id.toLowerCase(), case_id: b.case_id.toLowerCase(), files, derivatives } };

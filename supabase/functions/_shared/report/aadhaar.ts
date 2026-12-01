@@ -4,12 +4,15 @@
 // (rule 2): the painter works on the bytes fetched for the report.
 //
 // Pure: finds the numbers in OCR blocks (one block per text line, bbox [x, y, w, h] in the pixels of the image that
-// was read: the 1600 px copy for device OCR, `evidence_ocr.source_width`; the original for server OCR), estimates
+// was read, whose long edge is `evidence_ocr.source_width`: the original's long edge for device OCR since D73, 1600
+// from older APKs (they read their 1600 px copy), null for server OCR (the original's pixels)), estimates
 // the x-range of the first 8 digits inside a block by character widths, pads generously and scales to the embedded
 // image. The pixel work is an injected Painter (browser canvas, apps/web/lib/report-build/mask-image.ts).
 // No npm imports (Deno + Node type stripping).
 import type { PhotoMasker } from './assemble.ts';
 import type { ReportImage } from './bind.ts';
+import { copyWidth, type SourceKind } from '../report-generate/logic.ts';
+export type { SourceKind };
 
 export interface OcrBlockLike {
   text: string;
@@ -23,7 +26,10 @@ export interface OcrRowLike {
   engine?: string | null;
   text?: string | null;
   blocks?: unknown;
-  /** 1600 / 384 = blocks are in that device copy's pixels; null = the original's pixels. */
+  /**
+   * Long edge (px) of the upright image the blocks are in: the original's (e.g. 2048) for device OCR since D73,
+   * 1600 from older APKs (their 1600 px copy); null = the original's pixels (server OCR).
+   */
   source_width?: number | null;
   is_current?: boolean | null;
 }
@@ -244,8 +250,6 @@ export interface Size {
   height: number;
 }
 
-export type SourceKind = 'copy384' | 'copy1600' | 'original';
-
 interface DerivativeLike {
   width: number;
   pixel_width: number | null;
@@ -253,23 +257,27 @@ interface DerivativeLike {
 }
 
 /**
- * Pixel size of the image an OCR row was read from, or null when it cannot be known here. Device OCR names the copy
- * (`source_width` 1600 / 384; its recorded pixel size, else the embedded image when that is the copy, else the
- * embedded image scaled to that long edge); server OCR read the original, known only when the original is embedded.
+ * Pixel size of the image an OCR row was read from, or null when it cannot be known here. `source_width` is the long
+ * edge of that image:
+ * - it equals a recorded copy's width (1600 from APKs before D73) → that copy's recorded pixel size, else the
+ *   embedded image when the embedded image is that copy;
+ * - otherwise the embedded image scaled to that long edge (OCR of a 2048 px original, embedded 1024 px copy → boxes
+ *   × 0.5; OCR of an old APK's 1600 px copy, embedded 1024 px copy → × 0.64). When the original itself is embedded
+ *   and is no larger than `source_width`, it is the image that was read (copies are never enlarged);
+ * - null (server OCR, the original's pixels) → the embedded image when it is the original; otherwise unknown here.
  */
 export function ocrSpace(row: OcrRowLike, derivatives: DerivativeLike[] | null | undefined, kind: SourceKind, image: Size): Size | null {
   const sw = row.source_width;
-  if (sw === 1600 || sw === 384) {
-    const d = (derivatives ?? []).find((x) => x.width === sw);
-    if (d && d.pixel_width && d.pixel_height) return { width: d.pixel_width, height: d.pixel_height };
-    if (kind === (sw === 1600 ? 'copy1600' : 'copy384')) return image;
-    const long = Math.max(image.width, image.height);
-    if (long <= sw) return image; // copies are never enlarged
-    const k = sw / long;
-    return { width: Math.round(image.width * k), height: Math.round(image.height * k) };
-  }
   if (sw === null || sw === undefined) return kind === 'original' ? image : null;
-  return null;
+  if (typeof sw !== 'number' || !Number.isFinite(sw) || sw <= 0) return null;
+  const d = (derivatives ?? []).find((x) => x.width === sw);
+  if (d && d.pixel_width && d.pixel_height) return { width: d.pixel_width, height: d.pixel_height };
+  if (copyWidth(kind) === sw) return image;
+  const long = Math.max(image.width, image.height);
+  if (!(long > 0)) return null;
+  if (kind === 'original' && long <= sw) return image;
+  const k = sw / long;
+  return { width: Math.round(image.width * k), height: Math.round(image.height * k) };
 }
 
 /**

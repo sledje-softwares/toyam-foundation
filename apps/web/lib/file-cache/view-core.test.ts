@@ -5,6 +5,8 @@ import { chooseSource, errorState, parseIdList, THUMB_ORIGINAL_MAX_BYTES, toCach
 const S1 = "a1".repeat(32);
 const S384 = "c3".repeat(32);
 const S1600 = "c4".repeat(32);
+const S512 = "c5".repeat(32);
+const S1024 = "c6".repeat(32);
 const row = (over: Record<string, unknown> = {}) => ({
   id: "3e700000-0000-4000-8000-000000000001",
   case_id: "d0000000-0000-4000-8000-000000000105",
@@ -27,8 +29,15 @@ describe("toCachedFile", () => {
       mime: "image/jpeg",
       original: { sha256: S1, size: 2_400_000 },
       w384: { sha256: S384, size: 30_000, width: 384 },
+      w512: null,
+      w1024: null,
       w1600: { sha256: S1600, size: 290_000, width: 1600 },
     });
+    const d73 = toCachedFile(row({ evidence_derivatives: [
+      { width: 512, sha256: S512, size_bytes: 60_000, pixel_width: 512 },
+      { width: 1024, sha256: S1024, size_bytes: 200_000, pixel_width: 1024 },
+    ] }))!;
+    expect([d73.w384, d73.w512, d73.w1024, d73.w1600]).toEqual([null, { sha256: S512, size: 60_000, width: 512 }, { sha256: S1024, size: 200_000, width: 1024 }, null]);
   });
   it("skips notes and malformed hashes", () => {
     expect(toCachedFile(row({ evidence_type: "note" }))).toBeNull();
@@ -40,7 +49,20 @@ describe("toCachedFile", () => {
 });
 
 describe("chooseSource", () => {
-  it("uses the 384 copy for thumbnails and the 1600 copy for previews", () => {
+  it("D73: the 512 copy for thumbnails and the 1024 copy for previews, before the older widths", () => {
+    const both = toCachedFile(row({ evidence_derivatives: [
+      ...row().evidence_derivatives,
+      { width: 512, sha256: S512, size_bytes: 60_000, pixel_width: 512 },
+      { width: 1024, sha256: S1024, size_bytes: 200_000, pixel_width: 1024 },
+    ] }))!;
+    expect(chooseSource(both, "thumb")).toEqual({ variant: "w512", expectedSha256: S512 });
+    expect(chooseSource(both, "preview")).toEqual({ variant: "w1024", expectedSha256: S1024 });
+    const only1024 = toCachedFile(row({ evidence_derivatives: [{ width: 1024, sha256: S1024, size_bytes: 1, pixel_width: 1024 }] }))!;
+    expect(chooseSource(only1024, "thumb")?.variant).toBe("w1024");
+    const only512 = toCachedFile(row({ evidence_derivatives: [{ width: 512, sha256: S512, size_bytes: 1, pixel_width: 512 }] }))!;
+    expect(chooseSource(only512, "preview")?.variant).toBe("original"); // a small copy is never the preview
+  });
+  it("uses the 384 copy for thumbnails and the 1600 copy for previews (pre-D73 photos)", () => {
     const f = toCachedFile(row())!;
     expect(chooseSource(f, "thumb")).toEqual({ variant: "w384", expectedSha256: S384 });
     expect(chooseSource(f, "preview")).toEqual({ variant: "w1600", expectedSha256: S1600 });

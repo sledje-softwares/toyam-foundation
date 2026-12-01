@@ -170,9 +170,9 @@ export const CAPTURE_LABELS: Record<Enums<"capture_source">, string> = {
 // Viewer image
 // ---------------------------------------------------------------------
 /**
- * What the viewer loads: the 1600 px copy, else the original when the browser can show it (chooseSource "preview"); the
- * 384 px copy is the blurred placeholder while it loads (only when it is a different variant). main null = no in-page
- * image: the viewer shows a file card with View / Download original.
+ * What the viewer loads: the 1024 px copy (1600 px from older APKs), else the original when the browser can show it
+ * (chooseSource "preview"); the 512 px (or 384 px) copy is the blurred placeholder while it loads (only when it is a
+ * different variant). main null = no in-page image: the viewer shows a file card with View / Download original.
  */
 export function viewerSources(file: CachedFile | null): { main: Source | null; placeholder: Source | null } {
   if (!file) return { main: null, placeholder: null };
@@ -183,8 +183,8 @@ export function viewerSources(file: CachedFile | null): { main: Source | null; p
 
 /** What the image on screen is, after the reply said which bytes were served (a file without copies serves the original). */
 export function servedLabel(variant: Variant | null, width?: number | null): string {
-  if (variant === "w1600") return width ? `Copy, ${width} px wide` : "1600 px copy";
-  if (variant === "w384") return "384 px copy";
+  if (variant === "w1024" || variant === "w1600") return width ? `Copy, ${width} px wide` : `${variant.slice(1)} px copy`;
+  if (variant === "w384" || variant === "w512") return `${variant.slice(1)} px copy`;
   if (variant === "original") return "Original";
   return "";
 }

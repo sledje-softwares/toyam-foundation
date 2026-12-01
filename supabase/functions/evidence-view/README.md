@@ -7,7 +7,8 @@ posted into their own threads (rule 4) and an office user only for the cases RLS
 (D44). Files are never public: every link expires.
 
 The field app (`apps/field/src/thread/runtime.ts`) calls it directly with the operator's session for
-thread thumbnails (`w384`) and the full-screen viewer (`w1600`); a native app needs no CORS.
+thread thumbnails and the full-screen viewer; a native app needs no CORS. The office web asks for `w512`
+(thumbnails) and `w1024` (viewer / lightbox) since D73.
 
 ```
 POST /functions/v1/evidence-view
@@ -15,27 +16,39 @@ Authorization: Bearer <signed-in user's access token>      (verify_jwt = true)
 { "evidence_ids":   [uuid, …],                  evidence rows (field files on R2, insurer attachments in Storage)
   "attachment_ids": [uuid, …],                  email_attachments rows (intake review, before a case exists)
   "disposition":    "inline" | "attachment",    default "inline"
-  "variant":        "original" | "w384" | "w1600" }   default "original"; applies to evidence_ids only
+  "variant":        "original" | "w384" | "w512" | "w1024" | "w1600" }   default "original"; evidence_ids only
 ```
 
 1–50 ids in total; repeated ids are answered once. Both lists are optional, but at least one id is
 needed. Any other `variant` is `400 invalid_input` (`field: "variant"`). Attachment ids are always
 served as originals.
 
-### Variants (shrunk copies, D51)
+### Variants (shrunk copies, D51, D73)
 
-`w384` / `w1600` ask for the JPEG copy the field app made of its photo (`evidence_derivatives`,
-384 px for thumbnails and labelling, 1600 px for previews and reports). For every **visible**
-evidence row (step 3 below) the function reads `evidence_derivatives` at that width **with the
+`w512` / `w1024` (and `w384` / `w1600`) ask for a JPEG copy the field app made of its photo
+(`evidence_derivatives`, long edge in px). Since D73 the app makes 512 px (thumbnails and labelling) and
+1024 px (viewers, vehicle / scene photos in reports) copies of an original of at most 2048 px; APKs before
+D73 made 384 px and 1600 px copies, which stay valid. When the asked-for copy is not recorded the function
+serves its stand-in, then the original:
+
+| asked | tried in order |
+|---|---|
+| `w512` | `w512`, `w384`, original |
+| `w384` | `w384`, `w512`, original |
+| `w1024` | `w1024`, `w1600`, original |
+| `w1600` | `w1600`, `w1024`, original |
+
+For every **visible** evidence row (step 3 below) the function reads `evidence_derivatives` at those widths **with the
 caller's client** (RLS policies `p_derivatives_staff_r`: staff on cases they manage, and
 `p_derivatives_field_r` (`20261119810000`): field users for evidence they can see, i.e. their own files and
 office files posted to them; the field app's thread thumbnails and viewer use this). The object key is **never taken
 from the request**; it is the row's `storage_path`, signed only when it matches
-`^derived/[0-9a-f-]{36}/[0-9a-f]{64}/w(384|1600)-[0-9a-f]{64}\.jpg$` **and** its case id, original
-hash, width and copy hash equal the evidence row's `case_id`, `sha256`, the requested width and the
-copy row's `sha256`. A mismatch answers that id `unavailable` (logged), never a link. No copy row →
-the original is served and the reply says `"variant": "original"` (insurer attachments, photos whose
-phone failed to make copies). Copies are served as `image/jpeg`, inline, named `{name}-w{width}.jpg`.
+`^derived/[0-9a-f-]{36}/[0-9a-f]{64}/w(384|512|1024|1600)-[0-9a-f]{64}\.jpg$` **and** its case id, original
+hash, width and copy hash equal the evidence row's `case_id`, `sha256`, the served width and the
+copy row's `sha256`. A mismatch answers that id `unavailable` (logged), never a link. The reply's
+`variant` names what was served (e.g. `"w1600"` for a `w1024` request on a pre-D73 photo); no copy row
+of either width → the original is served and the reply says `"variant": "original"` (insurer attachments,
+photos whose phone failed to make copies). Copies are served as `image/jpeg`, inline, named `{name}-w{width}.jpg`.
 Variant requests count against the rate limit like any id.
 
 Order of work, all **with the caller's JWT** (no service-role key):
@@ -144,5 +157,5 @@ npx -y supabase@3.1.0 functions deploy evidence-view --use-api --yes
   presigned GET (S3 does; check with `curl -I`).
 - `fetch()` of a presigned R2 copy from the web origin passes the CORS rule (browser check after the
   rule is applied; `config/r2-cors.json`).
-- A `w384` / `w1600` request on a real field photo with copies returns the copy (needs a field task on
-  the hosted project).
+- A `w512` / `w1024` request on a real field photo with copies returns the copy, and on a pre-D73 photo
+  the 384 / 1600 copy (needs a field task on the hosted project).

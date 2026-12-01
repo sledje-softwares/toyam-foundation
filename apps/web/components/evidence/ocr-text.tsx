@@ -4,8 +4,8 @@ import { useId, useState } from "react";
 import type { OcrDisplay } from "@/lib/ocr-display";
 
 /**
- * Gap 35: the short description of a file (made on the field phone from the operator's tag and the text of
- * the 1600 px copy) and, on demand, the full OCR text with a copy button. Staff only: the rows come from an
+ * Gap 35: the short description of a file (made on the field phone from the operator's tag and the text it read: the
+ * original since D73, the 1600 px copy on older APKs) and, on demand, the full OCR text with a copy button. Staff only: the rows come from an
  * RLS read that field users cannot make.
  */
 export function OcrText({ ocr, compact = false }: { ocr: OcrDisplay; compact?: boolean }) {

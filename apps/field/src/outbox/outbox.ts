@@ -50,9 +50,9 @@ export interface OutboxDeps {
    */
   makeCopies?: (file: OutboxFile) => Promise<OutboxCopy[]>;
   /**
-   * Gap 35: read the text of a photo's 1600 px copy on the phone (ML Kit) and describe it (never
-   * throws; null = nothing to send). Runs after the copies are made, off the send path; left out =
-   * no device OCR.
+   * Gap 35: read the text of a photo on the phone (ML Kit; the original since D73) and describe it
+   * (never throws; null = nothing to send). Runs after the copies are made, off the send path; the
+   * original is kept in the sandbox until it is read. Left out = no device OCR.
    */
   readOcr?: (file: OutboxFile, item: OutboxItem) => Promise<OutboxOcr | null>;
   /** Wake-up timer for backoff; returns a cancel function. */
@@ -74,7 +74,7 @@ export class Outbox {
   /** Copy-making per message (one at a time, in enqueue order); sending the message waits for its job. */
   private copyJobs = new Map<string, Promise<void>>();
   private copyChain: Promise<void> = Promise.resolve();
-  /** Device OCR per file id (one at a time); its copies wait for it (OCR reads the 1600 px copy). */
+  /** Device OCR per file id (one at a time). It reads the original, which stays until then (D73). */
   private ocrJobs = new Map<string, Promise<void>>();
   private ocrChain: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
@@ -127,7 +127,7 @@ export class Outbox {
     this.batch = { ...emptyBatch(), oldest_queued_at: this.oldestQueued() };
     // the app was closed before the copies of these photos were made: make them now (originals still exist)
     for (const it of this.items.values()) if (it.state === 'queued' || it.state === 'held') this.startCopies(it);
-    // and the photos whose 1600 px copy is still on the phone but was not read yet
+    // and the photos not read yet (their original is kept on the phone until it is read)
     for (const it of this.items.values()) for (const f of it.files) this.startOcr(f);
     this.changed();
   }
@@ -230,13 +230,22 @@ export class Outbox {
   }
 
   /**
-   * Gap 35: read the photo's 1600 px copy in the background once it exists. The message is not kept
-   * waiting; the copies wait (the 1600 px file must stay until it is read). Best effort.
+   * Gap 35 (D73): the photo's text is still to be read from its original, so the original must stay in
+   * the sandbox after the message is stored. Read once its copies are made (`copies` set), never in
+   * drain mode. A photo of an older app version whose original is already gone just fails to read.
+   */
+  private ocrWaitsForOriginal(f: OutboxFile): boolean {
+    return !!this.d.readOcr && this.mode !== 'drain' && f.evidence_type === 'photo' && f.copies !== undefined && f.ocr === undefined;
+  }
+
+  /**
+   * Gap 35: read the photo's original in the background once its copies are made. Neither the message
+   * nor the copies wait; the original is deleted after the read when the message is already stored
+   * (else by the send, as usual). Best effort.
    */
   private startOcr(f: OutboxFile): void {
     const read = this.d.readOcr;
-    if (!read || this.mode === 'drain' || f.ocr !== undefined || this.ocrJobs.has(f.id)) return;
-    if (f.evidence_type !== 'photo' || !f.copies?.some((c) => c.width === 1600)) return;
+    if (!read || !this.ocrWaitsForOriginal(f) || this.ocrJobs.has(f.id)) return;
     const job: Promise<void> = this.ocrChain
       .then(async () => {
         const at = this.findFile(f.id);
@@ -251,6 +260,8 @@ export class Outbox {
         if (!live) return;
         live.f.ocr = result;
         await this.save(live.it);
+        // stored meanwhile: the send kept the original for this read; a pending message's send deletes it
+        if (!isPending(live.it)) await this.d.removeFile(live.f.local_path).catch(() => {});
       })
       .catch(() => {})
       .finally(() => {
@@ -272,7 +283,7 @@ export class Outbox {
 
   /** Copies or device OCR of a sent photo still to go (invisible to the operator). */
   private hasSideWork(f: OutboxFile): boolean {
-    return (f.copies?.length ?? 0) > 0 || !!f.ocr || this.ocrJobs.has(f.id);
+    return (f.copies?.length ?? 0) > 0 || !!f.ocr || this.ocrJobs.has(f.id) || this.ocrWaitsForOriginal(f);
   }
 
   private async dropCopyFiles(copies: readonly OutboxCopy[] | undefined): Promise<void> {
@@ -464,7 +475,10 @@ export class Outbox {
       it.stored_at = this.d.now().toISOString();
       it.last_error = null;
       await this.save(it);
-      for (const f of it.files) await this.d.removeFile(f.local_path).catch(() => {});
+      for (const f of it.files) {
+        if (this.ocrWaitsForOriginal(f)) continue; // device OCR reads the original; deleted after the read
+        await this.d.removeFile(f.local_path).catch(() => {});
+      }
       this.failures = 0;
       this.nextRetryAt = null;
       this.lastSuccessAt = it.stored_at;
@@ -484,7 +498,7 @@ export class Outbox {
 
   /**
    * A stored message's photo that still has copies (or then its device OCR) to send; none in drain
-   * mode. A photo whose 1600 px copy is still being read waits.
+   * mode. Copies do not wait for the read (it uses the original); the text goes after the copies.
    */
   private nextCopyWork(): { it: OutboxItem; f: OutboxFile } | undefined {
     if (this.mode === 'drain') return undefined;
@@ -494,7 +508,6 @@ export class Outbox {
     for (const it of this.items.values()) {
       if (it.state !== 'stored' && it.state !== 'processed' && it.state !== 'seen') continue;
       for (const f of it.files) {
-        if (this.ocrJobs.has(f.id)) continue;
         const work = (copiesOk && (f.copies?.length ?? 0) > 0) || (!!server.recordOcr && !!f.ocr);
         if (work && (!best || it.created_at < best.it.created_at)) best = { it, f };
       }

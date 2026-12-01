@@ -9,6 +9,7 @@ import { LayoutError } from "@shared/report/bind.ts";
 import { INVALID_LAYOUT_MESSAGE, type PhotoRecord } from "@shared/report/assemble.ts";
 import { DOCX_MIME } from "@shared/report/docx.ts";
 import {
+  copyWidth,
   fail,
   type Failure,
   type ImageSource,
@@ -29,9 +30,10 @@ export const CONTENT_TYPE: Record<ReportFormat, string> = { pdf: "application/pd
 // ---------------------------------------------------------------------------------------------
 // Photo sources → the browser file cache
 
-/** The evidence-view variant of a planned source (device copies are w384 / w1600). */
+/** The evidence-view variant of a planned source (device copies are w384 / w512 / w1024 / w1600). */
 export function variantFor(src: ImageSource): Variant {
-  return src.kind === "copy384" ? "w384" : src.kind === "copy1600" ? "w1600" : "original";
+  const w = copyWidth(src.kind);
+  return w === null ? "original" : (`w${w}` as Variant);
 }
 
 const SHA = /^[0-9a-f]{64}$/;
@@ -45,7 +47,7 @@ export function expectedSha(photo: PreparedPhoto, src: ImageSource): string | nu
   const v =
     src.kind === "original"
       ? photo.sha256
-      : (photo.derivatives ?? []).find((d) => d.width === (src.kind === "copy384" ? 384 : 1600))?.sha256;
+      : (photo.derivatives ?? []).find((d) => d.width === copyWidth(src.kind))?.sha256;
   return typeof v === "string" && SHA.test(v) ? v : null;
 }
 

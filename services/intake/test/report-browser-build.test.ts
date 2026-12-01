@@ -101,7 +101,7 @@ function preparedFor(template: TemplateYaml, layout: unknown, split: Record<stri
       const png = n % 10 === 0; // 3 of 30: an insurer attachment (PNG original, no device copy)
       const file = png ? pngPhoto(n) : jpegCopy(n, 250_000 + (n % 7) * 25_000);
       const original = `cases/${CASE}/files/${sha(file)}.${png ? 'png' : 'jpg'}`;
-      const copy = `derived/${CASE}/${'ab'.repeat(32)}/w1600.jpg`.replace('ab'.repeat(32), sha(file));
+      const copy = `derived/${CASE}/${sha(file)}/w1600-${sha(file)}.jpg`;
       bytes.set(png ? original : copy, file);
       photos.push({
         evidence_id: evId(n), section_key: section, position: p, caption: `Invented photo ${n}`, category_name: 'Vehicle',

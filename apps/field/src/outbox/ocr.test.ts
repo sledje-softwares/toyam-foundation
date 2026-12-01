@@ -1,5 +1,6 @@
-// Device OCR in the outbox (gap 35): read after the copies, sent after the original and its copies,
-// never in post_thread_message, idempotent retries, silent drops, drain, restart, split.
+// Device OCR in the outbox (gap 35, D73): read from the original after the copies are made (the original
+// stays on the phone until it is read), sent after the original and its copies, never in
+// post_thread_message, idempotent retries, silent drops, drain, restart, split.
 import { describe, expect, it } from 'vitest';
 import { FakeOcrServer, fakeMakeCopies, fakeOcr, item, newFile, setup } from './fakes.test-helpers';
 import { ServerError } from './server';
@@ -14,7 +15,7 @@ function rig(opts: { read?: (f: OutboxFile, it: OutboxItem) => Promise<OutboxOcr
   const made: string[] = [];
   const reads: { path: string | undefined; category: string | null }[] = [];
   const read = opts.read ?? (async (f: OutboxFile, it: OutboxItem) => {
-    reads.push({ path: f.copies?.find((c) => c.width === 1600)?.local_path, category: it.category_code });
+    reads.push({ path: f.local_path, category: it.category_code });
     return fakeOcr();
   });
   const s = setup({ server, makeCopies: fakeMakeCopies(made), readOcr: read, ...(opts.store ? { store: opts.store } : {}) });
@@ -38,7 +39,7 @@ function rig(opts: { read?: (f: OutboxFile, it: OutboxItem) => Promise<OutboxOcr
 }
 
 describe('device OCR: making and sending', () => {
-  it('reads the 1600 px copy and records the text after the original and both copies', async () => {
+  it('reads the original and records the text (source_width = its long edge) after the original and both copies', async () => {
     const r = rig();
     await r.outbox.init();
     r.outbox.setOnline(true);
@@ -46,10 +47,11 @@ describe('device OCR: making and sending', () => {
     await r.outbox.enqueue(item([f], { category_code: 'rc' }));
     await r.outbox.whenIdle();
     expect(r.reads).toHaveLength(1);
-    expect(r.reads[0]!.path).toMatch(/-w1600\.jpg$/);
+    expect(r.reads[0]!.path).toBe(f.local_path);
     expect(r.reads[0]!.category).toBe('rc');
-    expect(r.order).toEqual(['post', 'record w1600', 'record w384', 'ocr']);
-    expect(r.server.ocrs[0]).toMatchObject({ case_id: 'case-1', original_sha256: f.sha256, source_width: 1600, text: 'MH 12 AB 3456' });
+    expect(r.order).toEqual(['post', 'record w1024', 'record w512', 'ocr']);
+    expect(r.server.ocrs[0]).toMatchObject({ case_id: 'case-1', original_sha256: f.sha256, source_width: 2048, text: 'MH 12 AB 3456' });
+    expect(r.removed).toContain(f.local_path); // deleted once read and stored
   });
 
   it('never sends OCR inside post_thread_message', async () => {
@@ -61,20 +63,49 @@ describe('device OCR: making and sending', () => {
     for (const m of r.server.postCalls) for (const i of m.items) expect(i).not.toHaveProperty('ocr');
   });
 
-  it('the message is not kept waiting for OCR; the 1600 px copy is kept until it is read', async () => {
+  it('neither the message nor the copies wait for OCR; the original is kept until it is read', async () => {
     let release!: () => void;
     const gate = new Promise<void>((res) => (release = res));
     const r = rig({ read: async () => (await gate, fakeOcr()) });
     await r.outbox.init();
     r.outbox.setOnline(true);
-    await r.outbox.enqueue(item([photo()]));
+    const f = photo();
+    await r.outbox.enqueue(item([f]));
     await r.outbox.run();
-    expect(r.order).toEqual(['post']); // stored ✓ while OCR still runs; copies wait for it
-    expect(r.removed.some((p) => p.endsWith('-w1600.jpg'))).toBe(false);
+    expect(r.order).toEqual(['post', 'record w1024', 'record w512']); // stored ✓ and copies sent while OCR runs
+    expect(r.removed).not.toContain(f.local_path); // the read still needs it
+    expect(r.outbox.snapshot().items).toHaveLength(1); // kept (invisible) until the text is sent
     release();
     await r.outbox.whenIdle();
-    expect(r.order).toEqual(['post', 'record w1600', 'record w384', 'ocr']);
+    expect(r.order).toEqual(['post', 'record w1024', 'record w512', 'ocr']);
+    expect(r.removed).toContain(f.local_path);
     expect(r.outbox.snapshot().items).toHaveLength(0); // pruned once everything is sent
+  });
+
+  it('read before the message is stored: the send deletes the original as usual', async () => {
+    const r = rig();
+    await r.outbox.init();
+    const f = photo();
+    await r.outbox.enqueue(item([f]));
+    await r.outbox.whenIdle(); // offline: copies made and the photo read, nothing sent
+    expect(r.reads).toHaveLength(1);
+    expect(r.removed).not.toContain(f.local_path);
+    r.outbox.setOnline(true);
+    await r.outbox.whenIdle();
+    expect(r.removed.filter((p) => p === f.local_path)).toHaveLength(1);
+    expect(r.server.ocrs).toHaveLength(1);
+  });
+
+  it('without device OCR the original is deleted when the message is stored', async () => {
+    const server = new FakeOcrServer();
+    const s = setup({ server, makeCopies: fakeMakeCopies() });
+    await s.outbox.init();
+    s.outbox.setOnline(true);
+    const f = photo();
+    await s.outbox.enqueue(item([f]));
+    await s.outbox.run();
+    expect(s.removed).toContain(f.local_path);
+    expect(server.ocrs).toHaveLength(0);
   });
 
   it('videos and documents are not read; a failed read sends nothing and blocks nothing', async () => {
@@ -88,7 +119,7 @@ describe('device OCR: making and sending', () => {
     expect(r.outbox.snapshot().items).toHaveLength(0);
   });
 
-  it('a photo without a 1600 px copy is not read', async () => {
+  it('a photo whose copies could not be made (e.g. low storage) is still read from its original', async () => {
     const server = new FakeOcrServer();
     let reads = 0;
     const s = setup({ server, makeCopies: async () => [], readOcr: async () => (reads++, fakeOcr()) });
@@ -96,8 +127,21 @@ describe('device OCR: making and sending', () => {
     s.outbox.setOnline(true);
     await s.outbox.enqueue(item([photo()]));
     await s.outbox.whenIdle();
+    expect(reads).toBe(1);
+    expect(server.ocrs).toHaveLength(1);
+  });
+
+  it('a photo is not read before its copies are made (no copy step = no device OCR)', async () => {
+    const server = new FakeOcrServer();
+    let reads = 0;
+    const s = setup({ server, readOcr: async () => (reads++, fakeOcr()) });
+    await s.outbox.init();
+    s.outbox.setOnline(true);
+    const f = photo();
+    await s.outbox.enqueue(item([f]));
+    await s.outbox.whenIdle();
     expect(reads).toBe(0);
-    expect(server.ocrs).toHaveLength(0);
+    expect(s.removed).toContain(f.local_path);
   });
 
   it('read offline, sent when back online', async () => {
@@ -170,22 +214,28 @@ describe('device OCR: errors', () => {
 });
 
 describe('device OCR: restart, drain, split, removal', () => {
-  it('after a restart a stored photo whose 1600 px copy was not read yet is read then', async () => {
+  it('after a restart a stored photo not read yet is read then from its kept original', async () => {
     const store = new MemoryStore();
     const first = rig({ store, read: () => new Promise(() => {}) }); // app killed while reading
     await first.outbox.init();
-    await first.outbox.enqueue(item([photo()]));
-    await new Promise((res) => setTimeout(res, 0));
+    first.outbox.setOnline(true);
+    const f = photo();
+    await first.outbox.enqueue(item([f]));
+    await first.outbox.run();
     const saved = (await store.load())[0]!;
-    expect(saved.files[0]!.copies).toHaveLength(2);
+    expect(saved.state).toBe('stored');
+    expect(saved.files[0]!.copies).toEqual([]); // sent
     expect(saved.files[0]!.ocr).toBeUndefined();
+    expect(first.removed).not.toContain(f.local_path); // kept for the read
 
     const again = rig({ store });
     await again.outbox.init();
     again.outbox.setOnline(true);
     await again.outbox.whenIdle();
-    expect(again.reads).toHaveLength(1);
+    expect(again.reads).toEqual([{ path: f.local_path, category: null }]);
     expect(again.server.ocrs).toHaveLength(1);
+    expect(again.removed).toContain(f.local_path);
+    expect(again.outbox.snapshot().items).toHaveLength(0);
   });
 
   it('a recorded result is persisted, so a restart does not read again', async () => {

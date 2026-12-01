@@ -19,14 +19,14 @@ describe('config', () => {
     assert.equal(config.supabaseUrl, 'http://127.0.0.1:54321');
   });
 
-  test('D56 defaults: escalation at 1600 px with room for a transcript; statements always escalate; manual escalation on', () => {
+  test('D56 defaults: escalation at 1024 px with room for a transcript; statements always escalate; manual escalation on', () => {
     const { config, errors } = loadConfig({ ...base, ANTHROPIC_API_KEY: 'sk-test' });
     assert.deepEqual(errors, []);
-    assert.equal(config.label.escalationEdge, 1600);
+    assert.equal(config.label.escalationEdge, 1024);
     assert.equal(config.label.escalationMaxTokens, 16000);
     assert.deepEqual(config.label.transcribeCategories, ['written_statement']);
     assert.equal(config.label.manualEscalation, true);
-    assert.equal(describeConfig(config).escalation_edge, 1600);
+    assert.equal(describeConfig(config).escalation_edge, 1024);
   });
 
   test('D56 overrides and limits', () => {
@@ -39,7 +39,7 @@ describe('config', () => {
     const bad = loadConfig({ ...base, LABEL_ESCALATION_EDGE: '4000', LABEL_TRANSCRIBE_CATEGORIES: 'Bad Code', LABEL_MANUAL_ESCALATION: 'maybe' });
     assert.equal(bad.errors.length, 3, bad.errors.join('; '));
     assert.match(bad.errors[0], /LABEL_TRANSCRIBE_CATEGORIES/);
-    assert.ok(bad.errors.some((e) => /LABEL_ESCALATION_EDGE must be a number between 384 and 2576/.test(e)));
+    assert.ok(bad.errors.some((e) => /LABEL_ESCALATION_EDGE must be a number between 512 and 2576/.test(e)));
   });
 
   test('with ANTHROPIC_API_KEY: Haiku 5.5 first, Sonnet 5.5 escalation, threshold 0.6 (D37, 2026-11-26 test)', () => {

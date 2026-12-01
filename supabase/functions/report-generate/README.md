@@ -34,8 +34,13 @@ Authorization: Bearer <signed-in staff user's access token>      (verify_jwt = t
    fallback layout for real reports); an invalid stored layout → 422 `invalid_layout`.
 4. Photos of the sections that the layout's `photos` blocks show (others are not fetched), in the
    order prepare returned them, 6 at a time:
-   - **generate**: the phone's 1600 px copy (`derivatives`, R2 `derived/{case}/{sha}/w1600.jpg`),
-     else the original; **preview**: the 384 px copy, then the 1600 px copy, then the original.
+   - **generate** (D73): a photo of a text-bearing category (`category_needs_ocr`: RC, DL, FIR,
+     statements …) from the **original** (≤ 2048 px from the field app), then the 1600 px, then the
+     1024 px copy; every other photo from the phone's 1024 px copy (`derivatives`, R2
+     `derived/{case}/{sha}/w{width}-{copy sha}.jpg`), then the 1600 px copy (APKs before D73), then
+     the original. **preview**: the 512, 384, 1024, 1600 px copies, then the original. (Before
+     2026-12-01 the copy key check expected `…/w1600.jpg`, so no copy was ever used: every photo was
+     printed from its original, and photos whose original was over 3 MB or HEIC became placeholders.)
    - Originals are used as they are (insurer attachments are small JPEGs): only JPEG / PNG (the
      bytes are sniffed; the recorded type must not say otherwise), at most **3 MB** each. HEIC /
      WebP / other types without a copy, larger files, failed fetches and non-image bytes get

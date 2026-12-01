@@ -15,7 +15,7 @@ import { cachedCategoryName } from '../capture/useCaptureContext';
 import { readPhoto } from '../ocr/read';
 import { ocrEngine } from '../ocr/native';
 import { seedFile } from '../thread/fileStore';
-import { cacheKey } from '../thread/sources';
+import { cacheKey, copyVariant } from '../thread/sources';
 
 export const randomBytes = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
 export const newUuid = (): string => uuidV4(randomBytes(16));
@@ -43,10 +43,13 @@ export function getOutbox(): Promise<Outbox> {
           }
           const copies = await makeCopies(copyEngine, f, f.id);
           // the thread shows the photo from these copies, before and after the outbox deletes them (gap 6/7)
-          for (const c of copies) await seedFile(cacheKey(f.sha256, c.width === 384 ? 'w384' : 'w1600'), c.local_path);
+          for (const c of copies) {
+            const variant = copyVariant(c.width);
+            if (variant) await seedFile(cacheKey(f.sha256, variant), c.local_path);
+          }
           return copies;
         },
-        // gap 35: text of the 1600 px copy + a short description, read on the phone (best effort)
+        // gap 35: text of the original photo (D73) + a short description, read on the phone (best effort)
         readOcr: async (f, it) => {
           if (!ocrEngine) return null;
           return readPhoto(ocrEngine, f, await cachedCategoryName(it.case_id, it.category_code));

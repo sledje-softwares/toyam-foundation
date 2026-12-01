@@ -10,6 +10,7 @@ import type { Msg } from '../cache/caseCache';
 import { formatBytes, HELD_TEXT } from '../outbox/selectors';
 import { tickRank } from '../outbox/stateMachine';
 import { isPending, type OutboxFile, type OutboxItem } from '../outbox/types';
+import { FULL_WIDTHS, THUMB_WIDTHS } from './sources';
 
 /** v_evidence_processing.state */
 export type ProcState = 'none' | 'pending' | 'processing' | 'failed' | 'done';
@@ -62,8 +63,10 @@ export type FileState = 'waiting' | 'sending' | 'sent' | 'held' | 'duplicate' | 
 export interface LocalSources {
   /** The original in the outbox sandbox (only while the message is still pending; deleted after ✓). */
   original: string | null;
-  w384: string | null;
-  w1600: string | null;
+  /** Thumbnail copy on the phone: 512 px (384 px in items saved by an app before D73). */
+  w512: string | null;
+  /** Viewer copy on the phone: 1024 px (1600 px before D73). */
+  w1024: string | null;
 }
 
 export interface ThreadFile {
@@ -185,7 +188,13 @@ export function outboxFileStates(it: Pick<OutboxItem, 'state' | 'files'>): { sta
 
 function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<FileState, null>; progress: number | null }): ThreadFile {
   const kind = fileKind(f.evidence_type, f.mime_type);
-  const copy = (w: number) => f.copies?.find((c) => c.width === w)?.local_path ?? null;
+  const copy = (widths: readonly number[]) => {
+    for (const w of widths) {
+      const c = f.copies?.find((x) => x.width === w);
+      if (c) return c.local_path;
+    }
+    return null;
+  };
   return {
     key: f.sha256 || f.id,
     sha256: f.sha256 || null,
@@ -195,7 +204,7 @@ function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<Fi
     sizeBytes: f.size_bytes,
     mime: f.mime_type,
     // the original is deleted once the message is stored; the copies stay until they are recorded
-    local: { original: isPending(it) ? f.local_path : null, w384: copy(384), w1600: copy(1600) },
+    local: { original: isPending(it) ? f.local_path : null, w512: copy(THUMB_WIDTHS), w1024: copy(FULL_WIDTHS) },
     copies: [],
     state: st.state,
     progress: st.progress,

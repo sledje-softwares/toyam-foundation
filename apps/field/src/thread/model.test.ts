@@ -28,7 +28,7 @@ const msg = (id: string, over: Partial<Msg> = {}): Msg => ({
 });
 const sfile = (id: string, messageId: string, over: Partial<ServerFile> = {}): ServerFile => ({
   id, message_id: messageId, evidence_type: 'photo', mime_type: 'image/jpeg', size_bytes: 1000, original_filename: `${id}.jpg`,
-  sha256: `sha-${id}`, copies: [384, 1600], processing: 'pending', ...over,
+  sha256: `sha-${id}`, copies: [512, 1024], processing: 'pending', ...over,
 });
 const base = (over: Partial<MergeInput> = {}): MergeInput => ({
   server: [], files: [], outbox: [], me: ME, staffLastReadAt: null, send: { online: true, paused: false, next_retry_at: null }, now: NOW, ...over,
@@ -165,13 +165,20 @@ describe('mergeThread', () => {
   });
 
   it('the phone keeps its local copies as sources on the server row while they exist', () => {
-    const f = file('x', { copies: [{ width: 384, local_path: 'file:///outbox/copy-x-w384.jpg', sha256: 'c', size_bytes: 1, pixel_width: 384, pixel_height: 288, storage_path: null, attempts: 0 }] });
+    const f = file('x', { copies: [{ width: 512, local_path: 'file:///outbox/copy-x-w512.jpg', sha256: 'c', size_bytes: 1, pixel_width: 512, pixel_height: 384, storage_path: null, attempts: 0 }] });
     const rows = mergeThread(base({
       outbox: [item('cm', { state: 'stored', message_id: 'm9' }, [f])],
       server: [msg('m9', { sender_id: ME, kind: 'media', client_message_id: 'cm' })],
       files: [sfile('ev', 'm9', { sha256: 'sha-x' })],
     }));
-    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w384: 'file:///outbox/copy-x-w384.jpg', w1600: null });
+    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w512: 'file:///outbox/copy-x-w512.jpg', w1024: null });
+  });
+
+  it('copies of an item saved by an app before D73 (384 / 1600) serve the same slots', () => {
+    const copy = (w: number) => ({ width: w as 384 | 1600, local_path: `file:///outbox/copy-x-w${w}.jpg`, sha256: 'c', size_bytes: 1, pixel_width: w, pixel_height: w, storage_path: null, attempts: 0 });
+    const f = file('x', { copies: [copy(1600), copy(384)] });
+    const rows = mergeThread(base({ outbox: [item('cm', { state: 'stored', message_id: 'm9' }, [f])] }));
+    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w512: 'file:///outbox/copy-x-w384.jpg', w1024: 'file:///outbox/copy-x-w1600.jpg' });
   });
 
   it('pending items show local files with per-file state; originals only while pending', () => {

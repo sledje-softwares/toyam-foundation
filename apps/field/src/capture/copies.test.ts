@@ -1,22 +1,22 @@
-// Shrunk copies (D51): size rules, no upscaling, ordering, silent drop on failure. The image decoder is a
+// Shrunk copies (D51, D73: 1024 + 512 px): size rules, no upscaling, ordering, silent drop on failure. The image decoder is a
 // fake standing in for expo-image-manipulator.
 import { describe, expect, it } from 'vitest';
 import { COPY_MAX_BYTES, COPY_QUALITY, COPY_WIDTHS, type CopyEngine, copyResize, makeCopies, wantsCopies } from './copies';
 
 describe('copyResize', () => {
   it('scales the long edge down, keeping the aspect ratio', () => {
-    expect(copyResize(2048, 1536, 1600)).toEqual({ width: 1600 });
-    expect(copyResize(1536, 2048, 1600)).toEqual({ height: 1600 });
-    expect(copyResize(2048, 1536, 384)).toEqual({ width: 384 });
-    expect(copyResize(1000, 3000, 384)).toEqual({ height: 384 });
+    expect(copyResize(2048, 1536, 1024)).toEqual({ width: 1024 });
+    expect(copyResize(1536, 2048, 1024)).toEqual({ height: 1024 });
+    expect(copyResize(2048, 1536, 512)).toEqual({ width: 512 });
+    expect(copyResize(1000, 3000, 512)).toEqual({ height: 512 });
   });
   it('never enlarges: an image at or under the target keeps its size', () => {
-    expect(copyResize(1600, 1200, 1600)).toBeNull();
-    expect(copyResize(1000, 800, 1600)).toBeNull();
-    expect(copyResize(300, 200, 384)).toBeNull();
+    expect(copyResize(1024, 768, 1024)).toBeNull();
+    expect(copyResize(1000, 800, 1024)).toBeNull();
+    expect(copyResize(300, 200, 512)).toBeNull();
   });
   it('unknown dimensions are kept, never guessed', () => {
-    expect(copyResize(0, 0, 1600)).toBeNull();
+    expect(copyResize(0, 0, 1024)).toBeNull();
   });
 });
 
@@ -72,22 +72,22 @@ function fakeEngine(src: { width: number; height: number }, over: { fail?: (edge
 const photo = { local_path: 'file:///sandbox/orig.jpg', mime_type: 'image/jpeg', evidence_type: 'photo' };
 
 describe('makeCopies', () => {
-  it('makes 1600 first and 384 second at quality 0.8, named by file id and width', async () => {
+  it('makes 1024 first and 512 second (D73) at quality 0.8 from a 2048 px original, named by file id and width', async () => {
     const { engine, log } = fakeEngine({ width: 2048, height: 1536 });
     const copies = await makeCopies(engine, photo, 'f1');
-    expect(COPY_WIDTHS).toEqual([1600, 384]);
-    expect(copies.map((c) => c.width)).toEqual([1600, 384]);
-    expect(copies.map((c) => c.local_path)).toEqual(['file:///sandbox/copy-f1-w1600.jpg', 'file:///sandbox/copy-f1-w384.jpg']);
-    expect(log.filter((l) => l.startsWith('save'))).toEqual([`save {"width":1600} q=${COPY_QUALITY}`, `save {"width":384} q=${COPY_QUALITY}`]);
+    expect(COPY_WIDTHS).toEqual([1024, 512]);
+    expect(copies.map((c) => c.width)).toEqual([1024, 512]);
+    expect(copies.map((c) => c.local_path)).toEqual(['file:///sandbox/copy-f1-w1024.jpg', 'file:///sandbox/copy-f1-w512.jpg']);
+    expect(log.filter((l) => l.startsWith('save'))).toEqual([`save {"width":1024} q=${COPY_QUALITY}`, `save {"width":512} q=${COPY_QUALITY}`]);
     expect(COPY_QUALITY).toBe(0.8);
-    expect(copies[0]).toMatchObject({ pixel_width: 1600, pixel_height: 1200, storage_path: null, attempts: 0 });
-    expect(copies[1]).toMatchObject({ pixel_width: 384, pixel_height: 288 });
+    expect(copies[0]).toMatchObject({ pixel_width: 1024, pixel_height: 768, storage_path: null, attempts: 0 });
+    expect(copies[1]).toMatchObject({ pixel_width: 512, pixel_height: 384 });
     expect(copies[0]!.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
   it('a portrait image is limited on its height (long edge)', async () => {
     const { engine, log } = fakeEngine({ width: 1536, height: 2048 });
     await makeCopies(engine, photo, 'f1');
-    expect(log.filter((l) => l.startsWith('save'))).toEqual([`save {"height":1600} q=0.8`, `save {"height":384} q=0.8`]);
+    expect(log.filter((l) => l.startsWith('save'))).toEqual([`save {"height":1024} q=0.8`, `save {"height":512} q=0.8`]);
   });
   it('never upscales: a small image keeps its own size in both copies', async () => {
     const { engine, log } = fakeEngine({ width: 300, height: 200 });
@@ -95,12 +95,13 @@ describe('makeCopies', () => {
     expect(log.filter((l) => l.startsWith('save'))).toEqual(['save null q=0.8', 'save null q=0.8']);
     expect(copies.map((c) => [c.pixel_width, c.pixel_height])).toEqual([[300, 200], [300, 200]]);
   });
-  it('between the targets: 1600 keeps the size, 384 shrinks', async () => {
+  it('between the targets (a small picked image kept byte for byte): 1024 keeps the size, 512 shrinks', async () => {
     const { engine, log } = fakeEngine({ width: 1000, height: 800 });
     const copies = await makeCopies(engine, photo, 'f1');
-    expect(log.filter((l) => l.startsWith('save'))).toEqual(['save null q=0.8', 'save {"width":384} q=0.8']);
+    expect(log.filter((l) => l.startsWith('save'))).toEqual(['save null q=0.8', 'save {"width":512} q=0.8']);
+    expect(copies.map((c) => c.width)).toEqual([1024, 512]);
     expect(copies[0]!.pixel_width).toBe(1000);
-    expect(copies[1]!.pixel_width).toBe(384);
+    expect(copies[1]!.pixel_width).toBe(512);
   });
   it('non-images make no copies and never open the decoder', async () => {
     const { engine, log } = fakeEngine({ width: 100, height: 100 });
@@ -109,9 +110,9 @@ describe('makeCopies', () => {
     expect(log).toEqual([]);
   });
   it('a failing copy is dropped silently; the other one is kept', async () => {
-    const { engine, removed } = fakeEngine({ width: 2048, height: 1536 }, { fail: (edge) => edge === 1600 });
+    const { engine, removed } = fakeEngine({ width: 2048, height: 1536 }, { fail: (edge) => edge === 1024 });
     const copies = await makeCopies(engine, photo, 'f1');
-    expect(copies.map((c) => c.width)).toEqual([384]);
+    expect(copies.map((c) => c.width)).toEqual([512]);
     expect(removed.length).toBeGreaterThan(0);
   });
   it('a decoder that cannot open the image gives no copies (and no error)', async () => {
@@ -119,8 +120,8 @@ describe('makeCopies', () => {
     expect(await makeCopies(engine, photo, 'f1')).toEqual([]);
   });
   it('a copy over the 3 MB cap or empty is dropped', async () => {
-    const big = fakeEngine({ width: 2048, height: 1536 }, { size: (edge) => (edge === 1600 ? COPY_MAX_BYTES + 1 : 20_000) });
-    expect((await makeCopies(big.engine, photo, 'f1')).map((c) => c.width)).toEqual([384]);
+    const big = fakeEngine({ width: 2048, height: 1536 }, { size: (edge) => (edge === 1024 ? COPY_MAX_BYTES + 1 : 20_000) });
+    expect((await makeCopies(big.engine, photo, 'f1')).map((c) => c.width)).toEqual([512]);
     const empty = fakeEngine({ width: 2048, height: 1536 }, { size: () => 0 });
     expect(await makeCopies(empty.engine, photo, 'f1')).toEqual([]);
     const atCap = fakeEngine({ width: 2048, height: 1536 }, { size: () => COPY_MAX_BYTES });

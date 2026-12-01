@@ -187,9 +187,9 @@ describe('device identity', () => {
 
 describe('signedInServer.recordOcr (record_device_ocr)', () => {
   const rec = {
-    case_id: 'case-1', original_sha256: 'a'.repeat(64), source_width: 1600 as const, engine_version: 'mlkit', lang: 'latin',
+    case_id: 'case-1', original_sha256: 'a'.repeat(64), source_width: 2048, engine_version: 'mlkit', lang: 'latin',
     text: 'MH 12', blocks: [{ text: 'MH 12', bbox: [1, 2, 3, 4] as [number, number, number, number], conf: 0.9, line: 0 }],
-    mean_confidence: 0.9, description: 'Photo; text read from the 1600 px copy: MH 12',
+    mean_confidence: 0.9, description: 'Photo; text read from the photo: MH 12',
   };
   const fns = { functions: { invoke: async () => ({ data: null, error: null }) } };
 
@@ -198,7 +198,7 @@ describe('signedInServer.recordOcr (record_device_ocr)', () => {
     const server = signedInServer({ ...fns, rpc: async (fn, a) => (calls.push([fn, a]), { data: { recorded: true }, error: null }) });
     await server.recordOcr!(rec);
     expect(calls).toEqual([['record_device_ocr', {
-      p_case_id: 'case-1', p_original_sha256: 'a'.repeat(64), p_source_width: 1600, p_engine_version: 'mlkit', p_lang: 'latin',
+      p_case_id: 'case-1', p_original_sha256: 'a'.repeat(64), p_source_width: 2048, p_engine_version: 'mlkit', p_lang: 'latin',
       p_text: 'MH 12', p_blocks: rec.blocks, p_mean_confidence: 0.9, p_description: rec.description,
     }]]);
   });

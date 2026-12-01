@@ -232,6 +232,8 @@ describe('evidence-upload copies: validation', () => {
   it('checks width, hashes, size, repeats and the cap of 60', () => {
     const cases: [unknown[], string][] = [
       [[deriv({ width: 800 })], 'derivatives[0].width'],
+      [[deriv({ width: 2048 })], 'derivatives[0].width'],
+      [[deriv({ width: '1024' })], 'derivatives[0].width'],
       [[deriv({ sha256: 'X' })], 'derivatives[0].sha256'],
       [[deriv({ original_sha256: 'x' })], 'derivatives[0].original_sha256'],
       [[deriv({ size: 0 })], 'derivatives[0].size'],
@@ -248,6 +250,8 @@ describe('evidence-upload copies: validation', () => {
     assert.equal(big.ok, false);
     if (!big.ok) assert.equal(big.failure.status, 413);
     assert.equal(parseRequest(dbody([deriv({ size: 3 * 1024 * 1024 })])).ok, true);
+    // D73 copies (512 / 1024) and older APKs' (384 / 1600) are all accepted
+    for (const w of [384, 512, 1024, 1600]) assert.equal(parseRequest(dbody([deriv({ width: w })])).ok, true, String(w));
     // 60 copies are allowed (30 photos x 2), but only 30 distinct originals per request
     const sixty = Array.from({ length: 30 }, (_, i) => [384, 1600].map((w) => deriv({ original_sha256: i.toString(16).padStart(64, 'b'), width: w }))).flat();
     assert.equal(parseRequest(dbody(sixty)).ok, true);
@@ -274,6 +278,16 @@ describe('evidence-upload copies: handler', () => {
     assert.equal(ds[1].storage_path, `derived/${CASE}/${SHA}/w384-${CSHA2}.jpg`);
     assert.deepEqual(r.body.files, []);
     assert.ok(!JSON.stringify(r.body).includes(R2.secretAccessKey));
+  });
+  it('D73: signs 512 and 1024 px copies under their own width', async () => {
+    const { gw } = fakeGateway(target({ [SHA]: [384, 1600] }));
+    const r = await post(gw, dbody([deriv({ width: 1024 }), deriv({ width: 512, sha256: CSHA2, size: 60_000 })]));
+    assert.equal(r.status, 200);
+    const [big, small] = r.body.derivatives as Record<string, unknown>[];
+    assert.deepEqual([big.status, big.width, big.storage_path], ['upload', 1024, `derived/${CASE}/${SHA}/w1024-${CSHA}.jpg`]);
+    assert.deepEqual([small.status, small.width, small.storage_path], ['upload', 512, `derived/${CASE}/${SHA}/w512-${CSHA2}.jpg`]);
+    const again = await post(fakeGateway(target({ [SHA]: [512, 1024] })).gw, dbody([deriv({ width: 1024 })]));
+    assert.equal((again.body.derivatives as Record<string, unknown>[])[0].status, 'already_stored');
   });
   it('a copy already recorded is already_stored; an unusable original is skipped (no URL)', async () => {
     const { gw } = fakeGateway(target({ [SHA]: [1600] }));

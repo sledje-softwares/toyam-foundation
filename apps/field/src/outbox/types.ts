@@ -25,7 +25,7 @@ export interface Gps {
 /** One OCR line in the documented evidence_ocr shape (docs/10): pixel box of the image that was read. */
 export interface OcrBlock {
   text: string;
-  /** [x, y, w, h] in the 1600 px copy's pixels. */
+  /** [x, y, w, h] in pixels of the upright image that was read (the original, `OutboxOcr.source_width` long edge). */
   bbox: [number, number, number, number];
   conf: number | null;
   /** Reading-order index. */
@@ -33,7 +33,7 @@ export interface OcrBlock {
 }
 
 /**
- * Text read on the phone from the 1600 px copy (ML Kit, Latin + Devanagari) with a short description,
+ * Text read on the phone from the original photo (D73; ML Kit, Latin + Devanagari) with a short description,
  * waiting for record_device_ocr(). Text is sent as read (D55: no masking before the report step).
  * Best effort and invisible to the operator, like the copies.
  */
@@ -43,20 +43,30 @@ export interface OutboxOcr {
   text: string;
   blocks: OcrBlock[];
   mean_confidence: number | null;
-  /** "<tag or Photo/Document>; text read from the 1600 px copy: ..." (<= 200 characters). */
+  /** "<tag or Photo/Document>; text read from the photo: ..." (<= 200 characters). */
   description: string;
-  source_width: 1600;
+  /**
+   * Long edge in pixels of the upright image that was read (D73: the original, at most 2048 px for
+   * photos the app compressed; a small picked image keeps its own size). Integer 256..8192. Results
+   * saved by older app versions carry 1600 (they read the 1600 px copy).
+   */
+  source_width: number;
   /** Failed tries; dropped after MAX_COPY_ATTEMPTS like a copy. */
   attempts: number;
 }
 
+/** Copy widths (long edge, px) made since D73: 1024 for reports and the phone viewer, 512 for labelling and thumbnails. */
+export type CopyWidth = 512 | 1024;
+/** Copy widths made before D73; still in outbox items saved by an older app version (the server accepts them). */
+export type LegacyCopyWidth = 384 | 1600;
+
 /**
- * A shrunk JPEG copy of an image (D51): 1600 px for reports, 384 px for labelling. A rebuildable cache,
+ * A shrunk JPEG copy of an image (D51, D73): 1024 px for reports, 512 px for labelling. A rebuildable cache,
  * not evidence: no EXIF / GPS, shown to the operator only as thread thumbnails (src/thread), dropped silently when it cannot be made or
  * uploaded (the report then uses the original). Present on the file only while it still has to be sent.
  */
 export interface OutboxCopy {
-  width: 384 | 1600;
+  width: CopyWidth | LegacyCopyWidth;
   /** file:// URI inside the outbox sandbox. */
   local_path: string;
   /** SHA-256 hex of the copy's own bytes. */

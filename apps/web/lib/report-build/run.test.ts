@@ -33,11 +33,28 @@ function photo(n: number, over: Partial<PreparedPhoto> = {}): PreparedPhoto {
     sha256: sha(n),
     size_bytes: 400_000,
     derivatives: [
-      { width: 384, storage_path: `derived/${CASE}/${sha(n)}/w384.jpg`, sha256: sha(n + 100), size_bytes: 30_000, pixel_width: 384, pixel_height: 288 },
-      { width: 1600, storage_path: `derived/${CASE}/${sha(n)}/w1600.jpg`, sha256: sha(n + 200), size_bytes: 300_000, pixel_width: 1600, pixel_height: 1200 },
+      { width: 384, storage_path: copyKey(n, 384, sha(n + 100)), sha256: sha(n + 100), size_bytes: 30_000, pixel_width: 384, pixel_height: 288 },
+      { width: 1600, storage_path: copyKey(n, 1600, sha(n + 200)), sha256: sha(n + 200), size_bytes: 300_000, pixel_width: 1600, pixel_height: 1200 },
     ],
     ...over,
   };
+}
+
+/** A device copy's key as private.derivative_path makes it. */
+function copyKey(n: number, width: number, copySha: string): string {
+  return `derived/${CASE}/${sha(n)}/w${width}-${copySha}.jpg`;
+}
+
+/** A photo from a D73 APK: 512 / 1024 px copies of a 2048 px original. */
+function photoD73(n: number, over: Partial<PreparedPhoto> = {}): PreparedPhoto {
+  return photo(n, {
+    size_bytes: 1_000_000,
+    derivatives: [
+      { width: 512, storage_path: copyKey(n, 512, sha(n + 50)), sha256: sha(n + 50), size_bytes: 60_000, pixel_width: 512, pixel_height: 384 },
+      { width: 1024, storage_path: copyKey(n, 1024, sha(n + 150)), sha256: sha(n + 150), size_bytes: 200_000, pixel_width: 1024, pixel_height: 768 },
+    ],
+    ...over,
+  });
 }
 
 function prepared(over: Partial<PreparedReport> = {}): PreparedReport {
@@ -141,9 +158,15 @@ const progressOf = () => {
 describe("photo sources → file cache", () => {
   it("maps device copies and originals to the evidence-view variant and the hash the database records", () => {
     const p = photo(1);
-    const src = (kind: "copy384" | "copy1600" | "original") => ({ store: "r2" as const, path: "x", size: 1, kind });
+    const src = (kind: "copy384" | "copy512" | "copy1024" | "copy1600" | "original") => ({ store: "r2" as const, path: "x", size: 1, kind });
     expect(variantFor(src("copy384"))).toBe("w384");
+    expect(variantFor(src("copy512"))).toBe("w512");
+    expect(variantFor(src("copy1024"))).toBe("w1024");
     expect(variantFor(src("copy1600"))).toBe("w1600");
+    const d = photoD73(1);
+    expect(expectedSha(d, src("copy512"))).toBe(sha(51));
+    expect(expectedSha(d, src("copy1024"))).toBe(sha(151));
+    expect(expectedSha(d, src("copy1600"))).toBeNull();
     expect(variantFor(src("original"))).toBe("original");
     expect(expectedSha(p, src("copy384"))).toBe(sha(101));
     expect(expectedSha(p, src("copy1600"))).toBe(sha(201));
@@ -356,6 +379,58 @@ describe("runGenerate", () => {
     if (r1.ok) throw new Error("expected a failure");
     await runGenerate(deps, { caseId: "7e500000-0000-4000-8000-000000000999", attempt: r1.attempt }, () => {});
     expect(calls.prepare).toHaveLength(2);
+  });
+});
+
+describe("D73 copies", () => {
+  it("generate places the 1024 px copy, and a text-bearing category (needs_ocr) the original", async () => {
+    const doc = photoD73(2, { category_needs_ocr: true, category_name: "Registration certificate" });
+    const { deps, calls } = fakeDeps({ prepared: prepared({ photos: [photoD73(1), doc] }) });
+    const r = await runGenerate(deps, { caseId: CASE }, () => {});
+    expect(r.ok).toBe(true);
+    expect(calls.fetch.sort()).toEqual(["1:w1024", "2:original"]);
+  });
+
+  it("a document whose original cannot be read falls back to its copy", async () => {
+    const doc = photoD73(1, { category_needs_ocr: true });
+    const { deps, calls } = fakeDeps({ prepared: prepared({ photos: [doc] }), fetch: (v) => (v === "original" ? { reason: "the file could not be downloaded" } : JPEG) });
+    const r = await runGenerate(deps, { caseId: CASE }, () => {});
+    expect(r).toMatchObject({ ok: true, warnings: [] });
+    expect(calls.fetch).toEqual(["1:original", "1:w1024"]);
+  });
+
+  it("preview uses the 512 px copies, documents too", async () => {
+    const { deps, calls } = fakeDeps({ prepared: prepared({ photos: [photoD73(1), photoD73(2, { category_needs_ocr: true })] }) });
+    expect((await runPreview(deps, CASE, () => {})).ok).toBe(true);
+    expect(calls.fetch.sort()).toEqual(["1:w512", "2:w512"]);
+  });
+
+  it("masks the 1024 px copy from device OCR of the 2048 px original (boxes at half size)", async () => {
+    const { deps, calls } = fakeDeps({
+      prepared: prepared({ photos: [photoD73(1)] }),
+      ocr: [ocrRow(1, { source_width: 2048 })],
+      paint: async (image, rectsFor) => {
+        calls.paint.push(rectsFor({ width: image.width ?? 0, height: image.height ?? 0 }));
+        return { ...image, bytes: MASKED };
+      },
+    });
+    const r = await runGenerate(deps, { caseId: CASE }, () => {});
+    expect(r.ok).toBe(true);
+    // ≈ 346..913 × 591..669 in the 2048 px original (see the preview test below), × 0.5
+    expect(calls.paint[0]).toEqual([{ x: 172, y: 295, w: 285, h: 40 }]);
+  });
+
+  it("masks a 1024 px copy from an old APK's OCR of its 1600 px copy (× 0.64)", async () => {
+    const { deps, calls } = fakeDeps({
+      prepared: prepared({ photos: [photoD73(1)] }),
+      ocr: [ocrRow(1, { source_width: 1600 })],
+      paint: async (image, rectsFor) => {
+        calls.paint.push(rectsFor({ width: image.width ?? 0, height: image.height ?? 0 }));
+        return { ...image, bytes: MASKED };
+      },
+    });
+    expect((await runGenerate(deps, { caseId: CASE }, () => {})).ok).toBe(true);
+    expect(calls.paint[0]).toEqual([{ x: 221, y: 378, w: 364, h: 51 }]);
   });
 });
 
