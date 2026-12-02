@@ -150,3 +150,32 @@ IGI General · Motor · OD · v3                     [Change template]   step 2
 Evidence tab: the labelling model's description is printed as text under the label badges (still the tooltip too), and operator comments added after sending show under each file (author, time, body; oldest first, newest last; only the newest 3 until "Show all"). Source: `evidence_comments` embedded from `evidence` (RLS, staff in scope). Thread tab: a file chip shows "💬 n" when it has comments. Shared component `components/evidence/operator-comments.tsx`; pure mapping in `lib/evidence-comments.ts`.
 
 Videos (D74): an evidence tile or thread chip of a video that has a poster frame (its 512 px copy, `evidence-view` `w512`) shows the frame with a play glyph and the clip's length (`evidence.media_info.duration_ms`, "1:23"); the aria label reads "Video, 1 min 23 s". Without a frame the type chip ("MP4") stays. Opening plays the video as before. Component `components/evidence/evidence-tile.tsx`.
+
+## Mail suggestions (D77)
+
+**Person and moment.** The office employee who owns the case (desk, many cases a day) has just opened a case the insurer referred by mail and is about to assign field work. The question: *what should the operator collect beyond the usual checklist, given what the insurer wrote?* The AI (Claude Haiku) read the mail and its attachments in the background (`email_analysis_jobs`, migration `20261203100000_mail_analysis.sql`) and proposed action items (`mail_field_suggestions`). They are **suggestions only** (rule 5, D70): nothing is ticked or added without a click; field users never see them (RLS staff in D44 scope; the pages are staff-only and use the signed-in user's client).
+
+**Where.** Overview tab, directly under the Next step card (above Field tasks), only while the case takes field work (not Submitted / Closed / Cancelled) and only when the case has a mail job or suggestions (a case created by hand shows nothing).
+
+```
+┌ Suggested from the insurer's mail  [✦ AI] ───────────────────────────────┐
+│ Add to [Garage visit · Farid Khan ▾]        (several open tasks)         │
+│   or  Add puts the item on the checklist of Garage visit · Farid Khan.   │
+│   or  Choose them when you assign field work.   (no open task; link)     │
+│ Photograph the chassis number  [Chassis photo]           [Add] [Dismiss] │
+│   The insurer asks to verify the chassis no. against the RC.  (muted)    │
+│   From “Claim 123 – docs”, 12 Nov            (only with several mails)   │
+│ Collect the RC book (muted)                                    [Dismiss] │
+│   Already on Garage visit: “RC book”                                     │
+│ ▸ 2 added · 1 dismissed                       (decided ones, collapsed)  │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+- One row per open suggestion: action (the checklist item text), category as a small tag, the reason (what in the mail prompted it) in muted text. Rows needing a decision first; suggestions that repeat an item already on a live task ("Already on …") last, with Dismiss only.
+- **Add** (`add_mail_suggestion_to_task(p_suggestion_id, p_task_id)`) puts the suggestion's text on the chosen open task (the user manages it, D44 / `canManageTask`) as an optional item; when it repeats an extra checklist item not on the task, that item is added. The operator gets the usual thread message. Toast "Added to <task>. The operator is notified. · View task".
+- **Dismiss** (`dismiss_mail_suggestion`) is final (set once) and needs no prompt; the row goes and the summary counts it.
+- No open task: no Add; the line links to Assign field work (`/tasks/new?case=…`), where the suggestions are offered unticked.
+
+**States.** Pending (a job queued or running; without a model key jobs stay queued): "AI suggestions from the insurer's mail will appear here once it has been read." (no time promised). Failed (no job done, nothing suggested): "The AI could not read the insurer's mail. Plan the field work from the mail itself." Done, nothing suggested: "The AI suggested no extra field work from the insurer's mail." All decided: only the "n added · n dismissed" summary (expands to each item, with a link to its task). Read error: one red line in the card's place; the rest of the page works.
+
+**Data.** `mail_field_suggestions` (+ `evidence_categories(name)`, `checklist_template_items(description, is_extra, template_id)` for `duplicate_of_item_id`, `emails(subject, received_at)`, `tasks(title)`) and `email_analysis_jobs.status` for the case (`lib/mail-suggestions-load.ts`); items already on tasks: `task_checklist_items.source_template_item_id` of the case's non-cancelled tasks. Pure rules: `lib/mail-suggestions.ts` (`mailJobState`, `openRows`, `decidedSummary`). Component `components/mail-suggestions/mail-suggestions-panel.tsx`, actions `components/mail-suggestions/actions.ts`.

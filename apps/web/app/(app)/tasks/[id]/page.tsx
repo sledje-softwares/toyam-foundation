@@ -19,7 +19,10 @@ import { CancelTaskButton, CompleteTaskButton, EditTaskForm, ReassignTaskForm } 
 import { canCompleteOnCase, canManageTask, canReassignOnCase, editDefaults } from "@/lib/tasks-actions";
 import { cancelTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
 import { loadOperators } from "../new/load";
-import { availableSourceItems } from "@/lib/task-checklist";
+import { atItemLimit, availableSourceItems } from "@/lib/task-checklist";
+import { decidedSummary, openRows } from "@/lib/mail-suggestions";
+import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
+import { MailSuggestionsPanel } from "@/components/mail-suggestions/mail-suggestions-panel";
 import { ChecklistList, type ChecklistRow } from "./checklist-list";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 
@@ -122,7 +125,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     : { data: [] as { id: string; full_name: string }[] };
   const adderName = new Map((adders ?? []).map((x) => [x.id, x.full_name]));
   const sourceTemplateId = (notesRes.data ?? []).map((n) => n.checklist_template_items?.template_id).find(Boolean) ?? null;
-  const [catListRes, srcRes] = canEditItems
+  const [catListRes, srcRes, mail] = canEditItems
     ? await Promise.all([
         supabase.from("evidence_categories").select("id, name").eq("is_active", true).order("name"),
         sourceTemplateId
@@ -132,8 +135,17 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               .eq("template_id", sourceTemplateId)
               .order("position")
           : Promise.resolve({ data: [] as never[] }),
+        // D77: the AI's suggestions from the insurer's mail, added to this task with a click.
+        loadMailSuggestions(supabase, c.id),
       ])
-    : [null, null];
+    : [null, null, null];
+  const descById = new Map(items.map((i) => [i.checklist_item_id, i.description]));
+  const itemsOnTask = (notesRes.data ?? []).map((n) => ({
+    task_id: t.id,
+    task_title: t.title,
+    source_template_item_id: n.source_template_item_id,
+    description: descById.get(n.id) ?? "",
+  }));
   const sources = availableSourceItems(
     srcRes?.data ?? [],
     (notesRes.data ?? []).map((n) => n.source_template_item_id),
@@ -283,6 +295,24 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 sources={sources}
                 canEdit={canEditItems}
               />
+            )}
+            {mail === "error" ? (
+              <p role="alert" className="mt-4 border-t border-border pt-4 text-sm text-danger">
+                The suggestions from the insurer&apos;s mail could not be loaded.
+              </p>
+            ) : (
+              mail &&
+              !atItemLimit(rows.length) && (
+                <MailSuggestionsPanel
+                  variant="task"
+                  caseRef={c.case_ref}
+                  rows={openRows(mail.suggestions, itemsOnTask)}
+                  suggestions={mail.suggestions}
+                  decided={decidedSummary(mail.suggestions)}
+                  job={mail.job}
+                  tasks={[{ id: t.id, label: t.title }]}
+                />
+              )
             )}
           </Section>
 

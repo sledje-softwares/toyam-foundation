@@ -1,8 +1,19 @@
-# Processing pipeline worker (M6, D34–D38)
+# Processing pipeline worker (M6, D34–D38, D76)
 
-One always-on container (D38) that takes the jobs the database queues for every new evidence file
-(`trg_evidence_enqueue`) and runs the stages of `docs/10-processing-pipeline.md` in rank order:
-`text_extract → label → ocr → field_suggest`. Service-role key server-side only; the apps never talk to it.
+Takes the jobs the database queues for every new evidence file (`trg_evidence_enqueue`) and runs the stages of
+`docs/10-processing-pipeline.md` in rank order: `text_extract → label → ocr → field_suggest`. Service-role key
+server-side only; the apps never talk to it.
+
+**Two entries, one core (D76).** Hosted, the pipeline runs as the Supabase edge function
+[`pipeline-run`](../../supabase/functions/pipeline-run/README.md), woken by the database (trigger + 5-minute pg_cron
+sweep → `private.wake_pipeline()` → pg_net) and working under a deadline (free plan: 150 s wall clock). The container
+entry `src/main.ts` (D38) stays for what the edge cannot do: sharp resizing, page-1 rendering of scans, the PaddleOCR
+sidecar, the manual model. Both run `EvidenceJobSource` (`src/evidence-source.ts`) and the same stages.
+
+On the edge: no resizer (copies as they are; an original without a copy is sent as is when jpeg / png / gif / webp,
+≤ 7.5 MB, ≤ 8000 px, metadata removed by `src/image-asis.ts`), no renderer (a scanned PDF goes to the model as a
+PDF document block, `input_source` `pdf_document`), no server OCR, no manual model; pdf.js from jsDelivr for the text
+layer. Details and env: the function's README.
 
 | Stage | What it does now | Status |
 |---|---|---|
@@ -11,17 +22,44 @@ One always-on container (D38) that takes the jobs the database queues for every 
 | `ocr` | Skips when `ocr_wanted()` is false, when a PDF text layer exists or a current `mlkit_device` row exists (phone OCR; reason `device_ocr_present`) unless its confidence is below `OCR_DEVICE_MIN_CONFIDENCE`; engine `none` → `skipped` / `no_ocr_engine_configured`; engine `http` → PaddleOCR sidecar, one `evidence_ocr` row per page | interface + sidecar; PaddleOCR itself not run here |
 | `field_suggest` | Pattern rules on the current OCR rows of any engine (text layer, `mlkit_device`, server) (registration, 17-char VIN, engine no., DL no., policy / claim no., dates → ISO, amounts, odometer) for the fields the label matched plus the fields of sections listing the file's categories → `record_field_suggestions()` (pending rule suggestions replaced, decided ones kept) | done |
 
+## Insurer mail analysis (D77)
+
+`src/mail/` is a second job source (`mailAnalysisSource`, `JobSource` of `src/job-source.ts`): one Haiku 5.5 pass per
+insurer email linked to a case, over the mail text and all its attachments (≤ 20 files per call), labelling the files
+the file-name rule missed and suggesting field-work items for the office. Contract and limits in docs/10 "Insurer mail
+analysis". Registration in `supabase/functions/pipeline-run/index.ts` (`SOURCES`):
+
+```ts
+import { createMailDeps, mailAnalysisSource } from '../../../services/pipeline/src/mail/index.ts';
+// …
+  mailAnalysisSource(createMailDeps(sb, Deno.env.toObject(), config.workerId)),
+```
+
+Env: `ANTHROPIC_API_KEY` (none → off, jobs stay queued), `MAIL_ANALYSIS` (`on` / `off`), `MAIL_MODEL`
+(`claude-haiku-5-5`), `MAIL_MAX_OUTPUT_TOKENS` (16000), `MAIL_EFFORT` (model default), `MAIL_MIN_CALL_S` (60),
+`MAIL_CALL_TIMEOUT_S` (100), `MAIL_MAX_BLOCKS` (20, at most 20), `MAIL_CHUNK_MB` (18), `MAIL_BODY_CHARS` (15000),
+`MAIL_LEASE_MINUTES` (15), `MAIL_JOBS_PER_RUN` (3). Each call logs `event: model_call` with `stage: mail_analysis`
+(ids, counts, tokens, cost; never mail text or answers) and writes a `model_calls` row. Integration test on the local
+stack: `test/integration/mail-local.test.ts` (fake model).
+
 ## Layout
 
 | Path | |
 |---|---|
-| `src/main.ts` | Entry point: config, Supabase client, stages, worker, health server, signals |
+| `src/main.ts` | Container entry point: config, Supabase client, stages (`src/assemble.ts`), worker, health server, signals |
 | `src/config.ts` | Environment → config (pure, tested); `describeConfig()` for the start-up log without secrets |
-| `src/worker.ts` | Polling loop: claim up to the concurrency limit, idle / error back-off, stale-job recovery, graceful shutdown |
+| `src/worker.ts` | Container polling loop around `EvidenceJobSource`: idle / error back-off, graceful shutdown (abort + `release_processing_job`) |
+| `src/evidence-source.ts` | Shared job core (D76): claim up to the concurrency limit, run, complete; claim cut-off and deadline; hand back aborted jobs; stale-job recovery |
+| `src/job-source.ts` | `JobSource` interface, `runSources()`, `DeadlineExceeded` (edge function registration point: `SOURCES` in `supabase/functions/pipeline-run/index.ts`) |
+| `src/edge.ts` | Edge function config (`loadEdgeConfig`), constant-time secret check, HTTP handler, run + self-chain (tested under Node) |
+| `src/assemble.ts` | Stage handlers from the config (both entries) |
 | `src/db.ts` | `PipelineDb` gateway (Supabase implementation; tests use a fake) |
 | `src/storage.ts` | R2 presigned GET (`supabase/functions/_shared/r2/presign.ts`, read-only token) and Supabase Storage (`email-raw`); size caps; SHA-256 check against the database |
-| `src/media.ts` | sharp resizer, pdf.js text layer and first-page render (@napi-rs/canvas); loaded lazily |
-| `src/models.ts` | Label models: provider API (`services/labeller/src/providers.ts`) and the `manual` stand-in |
+| `src/media.ts` | Portable: PDF tools behind loaders (pdf.js text layer, optional first-page render), text-item grouping |
+| `src/media-node.ts` | Container only: sharp resizer, pdf.js + @napi-rs/canvas loaders |
+| `src/image-asis.ts` | Edge (no resizer): pixel size from headers, metadata removal without decoding (D76) |
+| `src/models.ts` | Label model interface and the provider API model (`services/labeller/src/providers.ts`; PDF document blocks for Anthropic / Gemini) |
+| `src/manual-model.ts` | Container only: the `manual` stand-in (folder based) |
 | `src/template-context.ts` | System prompt, codes, field keys and section maps per template version |
 | `src/stages/*.ts` | The four stages |
 | `src/ocr-engine.ts` | OCR engine interface, `none` and `http` engines, sidecar response parser (contract in the file header) |
@@ -42,11 +80,13 @@ One always-on container (D38) that takes the jobs the database queues for every 
 | `LABEL_ESCALATION_MODEL` | `claude-sonnet-5-5` for anthropic | `off` disables; `provider:model-id` for another provider |
 | `LABEL_ESCALATION_THRESHOLD` | `0.6` | Top label confidence below this → escalation. 0.6 from the 2026-11-26 Haiku test (0.7 sent 26 % of field photos to Sonnet, 7 of 8 of them already right); confirm with the bake-off (Q20) |
 | `LABEL_ESCALATION_EDGE` | `1024` | D56 / D73: long edge of the escalation image (512–2576; Sonnet 5.5 takes up to 2576 px / ~3.75 MP). The field app's 1024 px copy is used when there is one, else the legacy 1600 px copy of old APKs (either is shrunk when this is lower: the cost lever, never enlarged); otherwise the original or PDF page 1 is resized to this |
-| `LABEL_ESCALATION_MAX_TOKENS` | `16000` | Output room for the escalation model (a long Hindi statement plus adaptive thinking) |
+| `LABEL_ESCALATION_MAX_TOKENS` | `40000` (user decision, D75) | Output room for the escalation model (a long Hindi statement, its English translation (D75) and adaptive thinking). On the edge function a long transcript may not finish within `PIPELINE_DEADLINE_S` (free plan: 150 s wall clock): the call is aborted at the deadline, the first answer kept and the escalation queued as its own `+esc` job; one that overruns again is handed back and ends `failed` after 5 tries (`deadline_exceeded` log). Keep it ≤ 16000 there or run transcripts on the container |
 | `LABEL_TRANSCRIBE_CATEGORIES` | `written_statement` | Comma list of category codes always escalated for a transcript (`none` = only low-confidence escalation); e.g. add `fir_police_document` |
 | `LABEL_MANUAL_ESCALATION` | `on` | Manual stand-in: write escalation requests too (high-res image, transcript asked for), id `<evidence>.<version>+esc` |
 | `LABEL_EFFORT` | `default` | Anthropic `output_config.effort` (`low`, `medium`, `high`); default = the model's own, as in the bake-off |
 | `LABEL_MANUAL_DIR`, `LABEL_MANUAL_NAME`, `LABEL_MANUAL_TIMEOUT_S` | –, `human`, `1800` | Manual stand-in (below). The folder must be outside the repository |
+| `LABEL_PDF_DOCUMENT_MAX_MB` | `10` | D76: a PDF without a usable text layer and no renderer goes to the model as a document block (Anthropic / Gemini) up to this size; `0` = skip such PDFs |
+| `LABEL_ORIGINAL_MAX_MB` | `7.5` | D76: largest original sent as is when there is no resizer (edge function) |
 | `LABEL_PDF_TEXT_CHARS` | `4000` | PDF text sent to the model, at most |
 | `LABEL_OCR_EXCERPT_CHARS` | `600` | Existing OCR text added after the image (as read, D55: no masking); `0` = off |
 | `OCR_ENGINE` | `none` | `none` or `http` |
@@ -97,7 +137,30 @@ flock /tmp/toyam-localdb.lock -c 'SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_S
 npm run typecheck -w services/pipeline
 ```
 
-## Deploy (not done; decisions pending)
+## Deploy on Supabase (D76; not done, needs approval)
+
+In this order (details: `supabase/functions/pipeline-run/README.md`):
+
+1. Push the migrations: `npx -y supabase@3.1.0 db push --linked --yes` — `20261203000000_pipeline_runner.sql` enables
+   `pg_net` and `pg_cron` (Supabase way, `create extension … with schema extensions / pg_catalog`), adds
+   `private.wake_pipeline()`, the two triggers on `processing_jobs`, `release_processing_job` and the 5-minute sweep.
+   Nothing is called yet (no Vault secrets).
+2. Function secret: `npx -y supabase@3.1.0 secrets set PIPELINE_SECRET=$(openssl rand -hex 32)` (keep the value for
+   step 4 only; not in git). R2 read secrets are already set for `evidence-view`. **Do not set `ANTHROPIC_API_KEY`**
+   until Q21 is approved: without it labels stay off and label jobs wait in the queue.
+3. Deploy: `npx -y supabase@3.1.0 functions deploy pipeline-run --no-verify-jwt --use-api --yes` (if `--use-api`
+   refuses the imports outside `supabase/functions`, deploy without `--use-api`, i.e. Docker bundling).
+4. Vault, once, in the SQL editor:
+   `select vault.create_secret('https://<ref>.supabase.co/functions/v1/pipeline-run', 'pipeline_run_url');`
+   `select vault.create_secret('<PIPELINE_SECRET value>', 'pipeline_run_secret');`
+5. Check: `select status_code, content from net._http_response order by id desc limit 5;` (202 after the next evidence
+   insert or within 5 minutes) and the function logs (`run_finished`, `job_finished`).
+6. Labels on (after Q21): `secrets set ANTHROPIC_API_KEY=…`; nothing else changes. With D75's
+   `LABEL_ESCALATION_MAX_TOKENS=40000`, set it to ≤ 16000 for the edge or accept that long transcripts end `failed`
+   after 5 handed-back tries (see the table above).
+
+## Deploy as a container (D38; optional since D76)
+
 
 1. **Host:** one always-on container in a Mumbai region (D38), e.g. a small VM or container service (1 vCPU, 1 GB is
    enough for the worker; the OCR sidecar needs more, below). Not deployed yet.

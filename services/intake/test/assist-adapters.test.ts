@@ -32,7 +32,7 @@ describe('readAssistConfig', () => {
     assert.equal(c.draft.model, 'claude-haiku-5-5');
     assert.equal(c.draft.apiKey, KEY);
     assert.equal(c.draft.effort, 'medium');
-    assert.equal(c.draft.maxOutput, 16000);
+    assert.equal(c.draft.maxOutput, 40000);
     assert.equal(c.draft.timeoutMs, 140000);
     assert.equal(c.draft.thinkingBudget, null);
     const none = readAssistConfig(env({}));

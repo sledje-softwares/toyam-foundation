@@ -23,7 +23,7 @@ describe('config', () => {
     const { config, errors } = loadConfig({ ...base, ANTHROPIC_API_KEY: 'sk-test' });
     assert.deepEqual(errors, []);
     assert.equal(config.label.escalationEdge, 1024);
-    assert.equal(config.label.escalationMaxTokens, 16000);
+    assert.equal(config.label.escalationMaxTokens, 40000);
     assert.deepEqual(config.label.transcribeCategories, ['written_statement']);
     assert.equal(config.label.manualEscalation, true);
     assert.equal(describeConfig(config).escalation_edge, 1024);

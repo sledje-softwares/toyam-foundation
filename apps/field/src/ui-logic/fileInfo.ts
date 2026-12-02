@@ -42,6 +42,9 @@ export interface FileInfoView {
   transcript: string | null;
   /** The transcript is long enough to start collapsed (TRANSCRIPT_LINES lines) with "Show full transcript". */
   transcriptCollapsible: boolean;
+  /** D75: the AI's English translation of that transcript (same label); null when the transcript is in English. */
+  transcriptEn: string | null;
+  transcriptEnCollapsible: boolean;
   comments: InfoComment[];
   /** Comments need the file on the server (an evidence id). */
   canComment: boolean;
@@ -53,7 +56,9 @@ export interface FileInfoView {
 
 export const GENERATING_TEXT = 'Description being generated…';
 export const TRANSCRIPT_TITLE = 'Transcript';
+export const TRANSLATION_TITLE = 'English translation (AI)';
 export const TRANSCRIPT_MORE = 'Show full transcript';
+export const TRANSLATION_MORE = 'Show full translation';
 export const TRANSCRIPT_LESS = 'Show less';
 /** Lines shown while the transcript is collapsed. */
 export const TRANSCRIPT_LINES = 6;
@@ -104,9 +109,18 @@ export function labelDescription(labels: readonly FileLabel[]): string | null {
 
 /** The transcript of the active labels: the LLM's (the labeller writes it on the first row of its answer). */
 export function labelTranscript(labels: readonly FileLabel[]): string | null {
-  const l = labels.find((x) => x.source === 'llm' && x.transcript && x.transcript.trim() !== '')
+  return transcriptLabel(labels)?.transcript?.trim() ?? null;
+}
+
+/** D75: the English translation stored with that transcript (never one from another label). */
+export function labelTranscriptEn(labels: readonly FileLabel[]): string | null {
+  const t = transcriptLabel(labels)?.transcriptEn?.trim();
+  return t ? t : null;
+}
+
+function transcriptLabel(labels: readonly FileLabel[]): FileLabel | undefined {
+  return labels.find((x) => x.source === 'llm' && x.transcript && x.transcript.trim() !== '')
     ?? labels.find((x) => x.transcript && x.transcript.trim() !== '');
-  return l?.transcript?.trim() ?? null;
 }
 
 /** Collapse when it would not fit in TRANSCRIPT_LINES lines: more lines than that, or more text than fills them. */
@@ -141,6 +155,7 @@ export function fileInfoView(
   const answered = description !== null || f.labels.some((l) => l.source === 'llm');
   const generating = !answered && (f.processing === 'pending' || f.processing === 'processing');
   const transcript = generating ? null : labelTranscript(f.labels);
+  const transcriptEn = transcript ? labelTranscriptEn(f.labels) : null;
 
   const onServer = new Set(f.comments.map((c) => c.client_comment_id).filter((x): x is string => !!x));
   const comments: InfoComment[] = f.comments.map((c) => {
@@ -163,7 +178,8 @@ export function fileInfoView(
   }
   const canComment = f.evidenceId !== null;
   return {
-    chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript), comments, canComment,
+    chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
+    transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), comments, canComment,
     cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,
   };

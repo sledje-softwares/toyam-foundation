@@ -9,6 +9,7 @@ import { Button, EmptyState, ErrorState, InlineAlert, PageHeader, StatusBadge, T
 import { defaultOperator } from "@/lib/case-flow";
 import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 import { TaskForm } from "./task-form";
+import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
 
 export const metadata = { title: "Assign field task" };
 
@@ -96,14 +97,17 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [operators, checklists, previous, values, categories] = await Promise.all([
+  const [operators, checklists, previous, values, categories, mail] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
     // The case's intake values (addresses, places) name the region an operator should come from.
     supabase.from("case_field_values").select("value").eq("case_id", c.id).limit(200),
     loadCategoryOptions(supabase, c.template_id),
+    // D77: the AI's suggestions from the insurer's mail (a failed read only hides them; assigning still works).
+    loadMailSuggestions(supabase, c.id),
   ]);
+  const mailSuggestions = mail === "error" ? [] : mail.suggestions.filter((s) => s.decision === null);
   const checklistItems = await loadChecklistItems(supabase, checklists.map((o) => o.id));
   if (!checklistItems || !categories) return <ErrorState what="The checklist items" />;
   const place = (values.data ?? [])
@@ -157,6 +161,8 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         defaults={defaults}
         caseDueAt={c.due_at}
         place={place}
+        mailSuggestions={mailSuggestions}
+        mailJob={mail === "error" ? "none" : mail.job}
       />
     </>
   );

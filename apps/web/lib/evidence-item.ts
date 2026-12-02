@@ -49,6 +49,8 @@ export type EvidenceItem = {
   // Details for the viewer (all optional so older callers keep compiling).
   /** Staff-only transcript of the file (evidence_labels.transcript), null when there is none. */
   transcript?: string | null;
+  /** D75: English translation of a non-English transcript (evidence_labels.transcript_en, same row), null when none. */
+  transcriptEn?: string | null;
   capturedAt?: string | null;
   uploader?: string | null;
   size?: number | null;
@@ -343,22 +345,33 @@ type LabelTextRow = {
   created_at: string;
   description: string | null;
   transcript?: string | null;
+  transcript_en?: string | null;
 };
 
 /**
  * The AI description and transcript of a file. Both are stored on the first row of an LLM answer (source 'llm'); an
  * office relabel deactivates those rows, so the newest LLM row that carries either text is used whether or not it is
- * active. Without one: the description of any active label (operator / rule rows), no transcript.
+ * active. Without one: the description of any active label (operator / rule rows), no transcript. The English
+ * translation (D75) comes only from the row of the transcript shown.
  */
-export function aiTextFromLabels(rows: readonly LabelTextRow[] | null | undefined): { description: string | null; transcript: string | null } {
+export function aiTextFromLabels(
+  rows: readonly LabelTextRow[] | null | undefined,
+): { description: string | null; transcript: string | null; transcriptEn: string | null } {
   const has = (v: string | null | undefined) => typeof v === "string" && v.trim() !== "";
   const llm = (rows ?? [])
     .filter((r) => r.source === "llm" && (has(r.description) || has(r.transcript)))
     .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   const top = llm[0];
-  if (top) return { description: has(top.description) ? top.description!.trim() : null, transcript: has(top.transcript) ? top.transcript! : null };
+  if (top) {
+    const transcript = has(top.transcript) ? top.transcript! : null;
+    return {
+      description: has(top.description) ? top.description!.trim() : null,
+      transcript,
+      transcriptEn: transcript && has(top.transcript_en) ? top.transcript_en! : null,
+    };
+  }
   const active = (rows ?? []).find((r) => r.is_active && has(r.description));
-  return { description: active ? active.description!.trim() : null, transcript: null };
+  return { description: active ? active.description!.trim() : null, transcript: null, transcriptEn: null };
 }
 
 /** Supabase error for a column that does not exist yet (used to read `transcript` before its migration is applied). */

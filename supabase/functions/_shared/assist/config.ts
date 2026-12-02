@@ -44,7 +44,7 @@ export interface AssistConfig {
 export const DEFAULT_TEXT_MODEL = 'claude-haiku-5-5';
 export const DEFAULT_DRAFT_MODEL = 'claude-haiku-5-5';
 export const TEXT_TIMEOUT_MS = 45_000;
-export const DEFAULT_DRAFT_MAX_OUTPUT = 16_000;
+export const DEFAULT_DRAFT_MAX_OUTPUT = 40_000;
 export const DEFAULT_DRAFT_TIMEOUT_MS = 140_000;
 
 type Get = (k: string) => string | undefined;

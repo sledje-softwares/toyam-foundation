@@ -2,7 +2,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createTextExtractStage } from '../src/stages/text-extract.ts';
 import { createOcrStage } from '../src/stages/ocr.ts';
-import { createPdfTools, textItemsToPage } from '../src/media.ts';
+import { textItemsToPage } from '../src/media.ts';
+import { createNodePdfTools } from '../src/media-node.ts';
 import { createHttpEngine, createNoneEngine, parseOcrResponse, OcrHttpError } from '../src/ocr-engine.ts';
 import type { OcrEngine } from '../src/ocr-engine.ts';
 import { memoryLogger } from '../src/log.ts';
@@ -10,7 +11,7 @@ import { makePdf } from './minipdf.ts';
 import { FakeDb, FakeStore, evidence, job, sha } from './fakes.ts';
 
 describe('text_extract (real pdf.js)', () => {
-  const pdf = createPdfTools();
+  const pdf = createNodePdfTools();
 
   function setup(bytes: Uint8Array, over = {}) {
     const db = new FakeDb();

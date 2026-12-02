@@ -1,6 +1,5 @@
-// Environment -> configuration. Pure (takes the env as a map) so it can be tested. Secrets are never logged:
+// Environment -> configuration. Pure (takes the env as a map; no node: imports, the edge function uses it too) so it can be tested. Secrets are never logged:
 // `describeConfig()` reports only which ones are set.
-import { hostname } from 'node:os';
 import { API_KEY_ENV, PROVIDERS, parseModelRef } from '../../labeller/src/providers.ts';
 import { STATEMENT_CATEGORIES } from '../../labeller/src/prompt.ts';
 import type { ModelRef, Provider } from '../../labeller/src/providers.ts';
@@ -38,9 +37,11 @@ export interface Config {
     pdfTextChars: number;
     ocrExcerptChars: number;
     escalationEdge: number;            // D56: long edge of the escalation image without a stored 1024 / 1600 px copy
-    escalationMaxTokens: number;       // room for a transcript (and adaptive thinking)
+    escalationMaxTokens: number;       // room for a transcript, its translation (D75) and adaptive thinking
     transcribeCategories: string[];    // categories always escalated for a transcript
     manualEscalation: boolean;         // manual mode: escalation requests (high-res image) as well
+    pdfDocumentMaxBytes: number;       // D76: scanned PDF sent as a document block when no page can be rendered (0 = never)
+    asIsMaxBytes: number;              // D76: largest original sent as is when there is no resizer (edge function)
   };
   ocr: {
     engine: 'none' | 'http';
@@ -158,7 +159,7 @@ export function loadConfig(env: Record<string, string | undefined>): { config: C
   const config: Config = {
     supabaseUrl,
     serviceRoleKey,
-    workerId: (env.WORKER_ID || `pipeline-${hostname()}`).slice(0, 60),
+    workerId: (env.WORKER_ID || 'pipeline').slice(0, 60),          // main.ts defaults it to pipeline-<hostname>
     stages,
     concurrency: num(env, 'PIPELINE_CONCURRENCY', mode === 'manual' ? 8 : 4, 1, 64, errors),
     pollMs: num(env, 'POLL_MS', 1000, 100, 60_000, errors),
@@ -184,9 +185,13 @@ export function loadConfig(env: Record<string, string | undefined>): { config: C
       ocrExcerptChars: num(env, 'LABEL_OCR_EXCERPT_CHARS', 600, 0, 5000, errors),
       // D56: Sonnet 5.5 takes up to 2576 px (3.75 MP); 1024 matches the field app's large copy (D73)
       escalationEdge: num(env, 'LABEL_ESCALATION_EDGE', 1024, 512, 2576, errors),
-      escalationMaxTokens: num(env, 'LABEL_ESCALATION_MAX_TOKENS', 16000, 1024, 64000, errors),
+      escalationMaxTokens: num(env, 'LABEL_ESCALATION_MAX_TOKENS', 40000, 1024, 64000, errors),   // transcript + English translation (D75) + thinking
       transcribeCategories,
       manualEscalation: manualEscRaw !== 'off',
+      // a document block costs text + one page image per page: keep it to small files (API limit ~32 MB / 100 pages)
+      pdfDocumentMaxBytes: Math.round(num(env, 'LABEL_PDF_DOCUMENT_MAX_MB', 10, 0, 30, errors) * 1024 * 1024),
+      // 7.5 MB raw = ~10 MB base64, Anthropic's per-image limit
+      asIsMaxBytes: Math.round(num(env, 'LABEL_ORIGINAL_MAX_MB', 7.5, 0.5, 7.5, errors) * 1024 * 1024),
     },
     ocr: {
       engine: ocrEngine === 'http' ? 'http' : 'none',

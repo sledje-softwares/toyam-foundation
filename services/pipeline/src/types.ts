@@ -103,6 +103,7 @@ export interface LabelResult {
   detail_reason: string | null;
   description: string | null;
   transcript: string | null;           // D56: escalation model only; staff-only in the database
+  transcript_en: string | null;        // D75: English translation of a non-English transcript (same answer)
 }
 
 export interface RecordLabelsOutcome { labels: number; superseded: number; field_matches: number; held_for_review: boolean }

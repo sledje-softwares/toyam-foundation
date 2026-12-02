@@ -9,6 +9,7 @@ import { canRaiseTask, caseHref, isGuid, noFieldWorkReason } from "@/lib/tasks";
 import { readTaskForm, validateTaskForm, type TaskFieldErrors, type TaskFormValues } from "@/lib/tasks-form";
 import { mapDbError } from "@/lib/validation/db-errors";
 import { isItemDbError, parseItemsField, validateItems, type ItemErrors } from "@/lib/task-items";
+import { parseLinkRefs, resolveLinks, type LinkRef } from "@/lib/mail-suggestions";
 import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 
 export type TaskFormState = {
@@ -21,6 +22,22 @@ export type TaskFormState = {
 };
 
 const RELOAD = "Reload the page and try again.";
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * D77: after create_field_task(p_items), public.link_mail_suggestions(p_task_id, p_links) marks the ticked suggestions
+ * as added to the new task's items (read back by position). False when the links could not be recorded.
+ */
+async function linkSuggestions(supabase: Supabase, taskId: string, refs: LinkRef[]): Promise<boolean> {
+  if (refs.length === 0) return true;
+  const { data, error } = await supabase.from("task_checklist_items").select("id, position, origin").eq("task_id", taskId).limit(200);
+  if (error) return false;
+  const links = resolveLinks(refs, data ?? []);
+  if (links.length === 0) return true;
+  const { error: linkError } = await supabase.rpc("link_mail_suggestions", { p_task_id: taskId, p_links: links });
+  return !linkError;
+}
 
 /**
  * Assigns field work or sends a re-investigation request:
@@ -82,10 +99,13 @@ export async function createFieldTaskAction(_prev: TaskFormState, formData: Form
   }
 
   const name = operators.find((o) => o.id === input.p_assignee_id)?.full_name ?? "the operator";
+  const sent = input.p_kind === "re_investigation" ? `Re-investigation sent to ${name}.` : `Task assigned to ${name}.`;
+  // D77: record which items came from the AI's suggestions (the task stands even when this fails).
+  const linked = taskId && items ? await linkSuggestions(supabase, taskId, parseLinkRefs(formData.get("mail_links_json"), items.length)) : true;
   // Back to the case (its Next step card now shows the task's progress), with a link to the new task.
   await setFlash(
-    input.p_kind === "re_investigation" ? `Re-investigation sent to ${name}.` : `Task assigned to ${name}.`,
-    "success",
+    linked ? sent : `${sent} The suggestions you ticked are on the task, but could not be marked as added.`,
+    linked ? "success" : "warning",
     taskId ? { action: { label: "View task", href: `/tasks/${taskId}` } } : {},
   );
   revalidatePath("/tasks", "layout");

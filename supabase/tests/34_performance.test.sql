@@ -10,7 +10,7 @@
 -- Seed data plus a small fixture; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(93);  -- +8: P2 tables with RLS policies (model_calls, assist_limits, assist_limit_config, name_match_verdicts, crosscheck_acknowledgements, case_judgements, report_drafts, report_photo_choices)
+select plan(95);  -- +8: P2 tables with RLS policies (model_calls, assist_limits, assist_limit_config, name_match_verdicts, crosscheck_acknowledgements, case_judgements, report_drafts, report_photo_choices); +2: D77 email_analysis_jobs, mail_field_suggestions
 
 -- ---------------------------------------------------------------------
 -- [1-10] Indexes

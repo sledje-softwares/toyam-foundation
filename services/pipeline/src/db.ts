@@ -1,6 +1,6 @@
 // Database gateway: everything the worker reads and writes, behind one interface so the stages can be
 // tested with an in-memory fake. The Supabase implementation uses the service-role key (server-side only).
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseLike } from './supabase-like.ts';
 import type {
   ActiveLabel, CategoryRow, Derivative, Evidence, FinalStatus, Job, LabelResult, NewOcrRow, OcrRow, RecordLabelsOutcome,
   Stage, SuggestionRow, TemplateRows,
@@ -11,6 +11,9 @@ export interface RunningJob { id: number; locked_by: string | null; locked_at: s
 export interface PipelineDb {
   claimJobs(stages: Stage[], limit: number, worker: string): Promise<Job[]>;
   completeJob(id: number, status: FinalStatus, error?: string | null): Promise<void>;
+  /** Hand back a claimed job that could not finish (deadline, shutdown): queued now, the attempt stays counted;
+   *  `failed` once max_attempts is reached (release_processing_job, 20261203000000). */
+  releaseJob(id: number, reason: string): Promise<'queued' | 'failed'>;
   listRunningJobs(): Promise<RunningJob[]>;
   enqueueReprocessing(evidenceIds: string[], stages: Stage[], pipelineVersion: string): Promise<number>;
 
@@ -37,14 +40,14 @@ export class DbError extends Error {
   }
 }
 
-type Res<T> = { data: T | null; error: { message?: string; code?: string } | null };
+type Res = { data: unknown; error: { message?: string; code?: string } | null };
 
-function must<T>(op: string, r: Res<T>): T {
+function must<T = unknown>(op: string, r: Res): T {
   if (r.error) throw new DbError(op, r.error);
   return r.data as T;
 }
 
-export function createSupabaseDb(sb: SupabaseClient): PipelineDb {
+export function createSupabaseDb(sb: SupabaseLike): PipelineDb {
   return {
     async claimJobs(stages, limit, worker) {
       const rows = must('claim_processing_jobs', await sb.rpc('claim_processing_jobs', { p_stages: stages, p_limit: limit, p_worker: worker }));
@@ -52,6 +55,10 @@ export function createSupabaseDb(sb: SupabaseClient): PipelineDb {
     },
     async completeJob(id, status, error = null) {
       must('complete_processing_job', await sb.rpc('complete_processing_job', { p_job_id: id, p_status: status, p_error: error }));
+    },
+    async releaseJob(id, reason) {
+      const r = must('release_processing_job', await sb.rpc('release_processing_job', { p_job_id: id, p_reason: reason.slice(0, 500) }));
+      return r === 'failed' ? 'failed' : 'queued';
     },
     async listRunningJobs() {
       const rows = must('processing_jobs', await sb.from('processing_jobs').select('id, locked_by, locked_at').eq('status', 'running').limit(1000));

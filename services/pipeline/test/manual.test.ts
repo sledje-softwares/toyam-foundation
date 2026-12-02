@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createManualModel, ManualTimeout, Aborted, assertOutsideRepo } from '../src/models.ts';
+import { createManualModel, ManualTimeout, Aborted, assertOutsideRepo } from '../src/manual-model.ts';
 import type { LabelRequest } from '../src/models.ts';
 
 const req = (over: Partial<LabelRequest> = {}): LabelRequest => ({

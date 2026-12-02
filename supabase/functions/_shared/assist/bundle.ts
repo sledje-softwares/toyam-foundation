@@ -2,8 +2,11 @@
 // string escaped and delimited. JSON lines inside <case_data>, then <judgement>. Files are short handles E1…En,
 // numbered by server_received_at then id, only files that can be cited (not withdrawn, not `not_relevant`).
 //
+// Statements (D75): a transcript that has an English translation is sent as `transcript_en` only (the original
+// Devanagari text stays in the database and on screen, it is not sent to the model).
+//
 // Budget: at most MAX_BUNDLE_CHARS. Over it, in this order: OCR excerpts of unmatched files are dropped, transcripts
-// are cut to 2 000, descriptions of routine files (no field match, no comments) are cut to 160; `truncated: true`.
+// (and translations) are cut to 2 000, descriptions of routine files (no field match, no comments) are cut to 160; `truncated: true`.
 // Still over: `too_large`.
 import { sha256Hex } from '../crosscheck/index.ts';
 import type { Finding } from '../crosscheck/index.ts';
@@ -17,6 +20,7 @@ export const REDACT_MARGIN = 64;
 export const CAP = {
   description: 600,
   transcript: 8_000,
+  transcriptEn: 12_000,
   transcriptTrimmed: 2_000,
   comment: 1_000,
   commentsPerFile: 20,
@@ -88,6 +92,7 @@ function render(input: BundleInput, handles: Map<string, Handle>, trim: Trim, re
     const routine = !matched && file.comments.length === 0;
     const desc = trim >= 3 && routine ? CAP.routineDescription : CAP.description;
     const transcript = trim >= 2 ? CAP.transcriptTrimmed : CAP.transcript;
+    const transcriptEn = trim >= 2 ? CAP.transcriptTrimmed : CAP.transcriptEn;
     const ocr = file.ocr && (matched || file.type === 'document') && !(trim >= 1 && !matched) ? r(file.ocr, CAP.ocr) : undefined;
     out.push(line({
       ref: handle,
@@ -97,7 +102,9 @@ function render(input: BundleInput, handles: Map<string, Handle>, trim: Trim, re
       received_at: file.receivedAt,
       task: r(file.taskTitle, CAP.task),
       description: r(file.description, desc),
-      transcript: r(file.transcript, transcript),
+      // D75: a statement not written in English goes to the model as its English translation only
+      transcript: file.transcriptEn ? undefined : r(file.transcript, transcript),
+      transcript_en: file.transcriptEn ? r(file.transcriptEn, transcriptEn) : undefined,
       comments: file.comments.length ? file.comments.slice(0, CAP.commentsPerFile).map((c) => r(c, CAP.comment)) : undefined,
       ocr,
       matched_fields: matched ? file.matchedKeys : undefined,

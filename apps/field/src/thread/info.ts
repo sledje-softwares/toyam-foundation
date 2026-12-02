@@ -1,4 +1,5 @@
-// What the field app shows about a file it can see (D54): active labels (category, description, transcript) and
+// What the field app shows about a file it can see (D54): active labels (category, description, transcript and its
+// English translation, D75) and
 // the file's comments. Pure mapping of the two extra reads in cache/fetch.ts; tested in ui-logic/fileInfo.test.ts.
 //
 // Rule 4: only category code / name, source, description and transcript are read (from v_field_evidence_labels,
@@ -14,6 +15,7 @@ export interface LabelRow {
     source?: string | null;
     description?: string | null;
     transcript?: string | null;
+    transcript_en?: string | null;
     category?: { code?: string | null; name?: string | null } | { code?: string | null; name?: string | null }[] | null;
   }[] | null;
 }
@@ -28,6 +30,7 @@ export interface FieldLabelViewRow {
   source?: string | null;
   description?: string | null;
   transcript?: string | null;
+  transcript_en?: string | null;
   category_code?: string | null;
   category_name?: string | null;
 }
@@ -38,7 +41,7 @@ export function labelRowsFromView(rows: readonly FieldLabelViewRow[]): LabelRow[
   for (const r of rows) {
     const k = String(r.evidence_id);
     const list = by.get(k) ?? [];
-    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
+    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, transcript_en: r.transcript_en ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
     by.set(k, list);
   }
   return [...by].map(([id, labels]) => ({ id, labels }));
@@ -68,7 +71,11 @@ export function labelsByEvidence(rows: readonly LabelRow[]): Map<string, FileLab
       if (!name) continue;
       const d = l.description?.trim();
       const t = cleanTranscript(l.transcript);
-      list.push({ code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null, ...(t ? { transcript: t } : {}) });
+      const te = t ? cleanTranscript(l.transcript_en) : null; // a translation only with its transcript (same row)
+      list.push({
+        code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null,
+        ...(t ? { transcript: t } : {}), ...(te ? { transcriptEn: te } : {}),
+      });
     }
     out.set(String(r.id), list);
   }
