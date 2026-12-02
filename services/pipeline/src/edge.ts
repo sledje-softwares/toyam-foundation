@@ -104,6 +104,8 @@ export interface RunnerDeps {
   waitUntil: (p: Promise<unknown>) => void;
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   now?: () => number;
+  /** aborted when the isolate is shutting down (beforeunload): running jobs are handed back at once */
+  signal?: AbortSignal;
 }
 
 export interface RunSummary { sources: SourceRun[]; ms: number; chained: boolean }
@@ -115,8 +117,8 @@ export interface RunSummary { sources: SourceRun[]; ms: number; chained: boolean
 export async function runPipeline(deps: RunnerDeps, startedAt: number): Promise<RunSummary> {
   const now = deps.now ?? Date.now;
   const deadline = startedAt + deps.edge.deadlineMs;
-  const ctrl = new AbortController();
-  const sources = await runSources(deps.sources, { deadline, signal: ctrl.signal, log: deps.log }, { minRoundMs: deps.edge.claimCutoffMs, now });
+  const signal = deps.signal ?? new AbortController().signal;
+  const sources = await runSources(deps.sources, { deadline, signal, log: deps.log }, { minRoundMs: deps.edge.claimCutoffMs, now });
   const worked = sources.reduce((s, r) => s + r.worked, 0);
   const outOfTime = deadline - now() <= deps.edge.claimCutoffMs;
   let chained = false;
