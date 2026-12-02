@@ -1,71 +1,59 @@
-// Polling loop (6.1, D38): claim jobs of the enabled stages up to the concurrency limit, run each stage
-// handler, complete the job. Idle polls back off; database errors back off too. On shutdown no new jobs are
-// claimed, running ones get a grace period and are then aborted and handed back (failed -> re-queued with
-// the database's back-off). Jobs left `running` by a crashed worker are handed back at start and when
-// older than `staleMinutes`.
+// Container polling loop (6.1, D38): repeatedly drains the evidence job source (evidence-source.ts, the same core the
+// edge function runs, D76) with no deadline; idle rounds and claim errors back off. On shutdown no new jobs are
+// claimed, running ones get a grace period and are then aborted and handed back (release_processing_job). Jobs left
+// `running` by a crashed worker are handed back at start (this worker id's own) and when older than `staleMinutes`.
 import type { PipelineDb } from './db.ts';
 import type { Logger } from './log.ts';
 import { errorText } from './log.ts';
-import type { Job, Stage, StageOutcome } from './types.ts';
+import { EvidenceJobSource } from './evidence-source.ts';
+import type { Handler, WorkerStats } from './evidence-source.ts';
+import type { Job, Stage } from './types.ts';
 
-export type Handler = (job: Job, signal: AbortSignal) => Promise<StageOutcome>;
+export type { Handler, WorkerStats } from './evidence-source.ts';
 
 export interface WorkerOptions {
   workerId: string;
   stages: Stage[];
   concurrency: number;
-  pollMs: number;                      // first idle wait
+  pollMs: number;                      // first idle wait (and the re-poll interval while jobs run)
   maxIdleMs: number;                   // idle back-off cap
   staleMinutes: number;
   shutdownGraceMs: number;
   /** test hooks */
-  sleep?:(ms: number, wake: Promise<void>) => Promise<void>;
+  sleep?: (ms: number, wake: Promise<void>) => Promise<void>;
   now?: () => number;
 }
 
-export interface WorkerStats {
-  workerId: string;
-  startedAt: string;
-  stages: Stage[];
-  inflight: number;
-  claimed: number;
-  done: number;
-  skipped: number;
-  failed: number;
-  lastPollAt: string | null;
-  lastPollOk: boolean;
-  stopping: boolean;
-}
-
 export class Worker {
-  db: PipelineDb;
-  handlers: Partial<Record<Stage, Handler>>;
   log: Logger;
   opts: WorkerOptions;
-  stats: WorkerStats;
-  running: Map<number, { job: Job; ctrl: AbortController; done: Promise<void> }>;
+  source: EvidenceJobSource;
   stopping: boolean;
+  ctrl: AbortController;
   loopDone: Promise<void> | null;
   wakeResolve: (() => void) | null;
   wake: Promise<void>;
-  lastStaleCheck: number;
 
   constructor(db: PipelineDb, handlers: Partial<Record<Stage, Handler>>, log: Logger, opts: WorkerOptions) {
-    this.db = db;
-    this.handlers = handlers;
     this.log = log;
     this.opts = opts;
-    const now = opts.now ?? Date.now;
-    this.stats = {
-      workerId: opts.workerId, startedAt: new Date(now()).toISOString(), stages: opts.stages.filter((s) => handlers[s]),
-      inflight: 0, claimed: 0, done: 0, skipped: 0, failed: 0, lastPollAt: null, lastPollOk: false, stopping: false,
-    };
-    this.running = new Map();
+    this.source = new EvidenceJobSource(db, handlers, {
+      workerId: opts.workerId, stages: opts.stages, concurrency: opts.concurrency, claimCutoffMs: 0, pollMs: opts.pollMs,
+      staleMinutes: opts.staleMinutes, recoverOwnAtStart: true, now: opts.now,
+    });
     this.stopping = false;
+    this.ctrl = new AbortController();
     this.loopDone = null;
     this.wakeResolve = null;
     this.wake = this.newWake();
-    this.lastStaleCheck = 0;
+  }
+
+  get stats(): WorkerStats {
+    return this.source.stats;
+  }
+
+  get running(): Map<number, { job: Job; ctrl: AbortController; done: Promise<void> }> {
+    return this.source.running;
   }
 
   newWake(): Promise<void> {
@@ -76,10 +64,6 @@ export class Worker {
     const r = this.wakeResolve;
     this.wake = this.newWake();
     r?.();
-  }
-
-  now(): number {
-    return (this.opts.now ?? Date.now)();
   }
 
   sleep(ms: number): Promise<void> {
@@ -95,128 +79,46 @@ export class Worker {
     return this.loopDone;
   }
 
-  /** Hand back jobs a previous run of this worker (same id) or a dead worker left running. */
-  async recoverStale(atStart: boolean): Promise<number> {
-    const rows = await this.db.listRunningJobs();
-    const cutoff = this.now() - this.opts.staleMinutes * 60_000;
-    let n = 0;
-    for (const r of rows) {
-      if (this.running.has(r.id)) continue;
-      const mine = atStart && r.locked_by === this.opts.workerId;
-      const old = r.locked_at !== null && Date.parse(r.locked_at) < cutoff;
-      if (!mine && !old) continue;
-      try {
-        await this.db.completeJob(r.id, 'failed', mine ? 'worker restarted while the job was running' : 'stale: no worker finished the job');
-        n++;
-      } catch (err) {
-        this.log.log('warn', 'stale_requeue_failed', { job_id: r.id, error: errorText(err) });
-      }
-    }
-    if (n) this.log.log('warn', 'stale_jobs_requeued', { count: n });
-    return n;
-  }
-
   async loop(): Promise<void> {
-    const stages = this.stats.stages;
-    if (stages.length === 0) {
+    if (this.stats.stages.length === 0) {
       this.log.log('error', 'no_stages_enabled', {});
       return;
     }
-    try {
-      await this.recoverStale(true);
-    } catch (err) {
-      this.log.log('warn', 'stale_check_failed', { error: errorText(err) });
-    }
-    this.lastStaleCheck = this.now();
     let idle = this.opts.pollMs;
     while (!this.stopping) {
-      if (this.now() - this.lastStaleCheck > 5 * 60_000) {
-        this.lastStaleCheck = this.now();
-        await this.recoverStale(false).catch((err) => this.log.log('warn', 'stale_check_failed', { error: errorText(err) }));
-      }
-      const free = this.opts.concurrency - this.running.size;
-      if (free <= 0) {
-        await this.sleep(this.opts.maxIdleMs);         // woken as soon as a job finishes
-        continue;
-      }
-      let jobs: Job[];
+      let worked = 0;
       try {
-        jobs = await this.db.claimJobs(stages, free, this.opts.workerId);
-        this.stats.lastPollAt = new Date(this.now()).toISOString();
-        this.stats.lastPollOk = true;
+        ({ worked } = await this.source.runOnce({ deadline: Infinity, signal: this.ctrl.signal, log: this.log }));
       } catch (err) {
-        this.stats.lastPollOk = false;
-        this.log.log('error', 'claim_failed', { error: errorText(err), retry_in_ms: idle });
-        await this.sleep(idle);
-        idle = Math.min(idle * 2, this.opts.maxIdleMs);
+        this.log.log('error', 'run_failed', { error: errorText(err) });
+      }
+      if (this.stopping) break;
+      if (worked > 0 && this.stats.lastPollOk) {
+        idle = this.opts.pollMs;
         continue;
       }
-      if (jobs.length === 0) {
-        await this.sleep(idle);
-        idle = Math.min(idle * 2, this.opts.maxIdleMs);
-        continue;
-      }
-      idle = this.opts.pollMs;
-      this.stats.claimed += jobs.length;
-      for (const job of jobs) this.launch(job);
+      await this.sleep(idle);                          // nothing to do, or the database refused: back off
+      idle = Math.min(idle * 2, this.opts.maxIdleMs);
     }
-  }
-
-  launch(job: Job): void {
-    const ctrl = new AbortController();
-    const done = this.run(job, ctrl.signal).finally(() => {
-      this.running.delete(job.id);
-      this.stats.inflight = this.running.size;
-      this.poke();
-    });
-    this.running.set(job.id, { job, ctrl, done });
-    this.stats.inflight = this.running.size;
-  }
-
-  async run(job: Job, signal: AbortSignal): Promise<void> {
-    const t0 = this.now();
-    const handler = this.handlers[job.stage];
-    let outcome: StageOutcome;
-    try {
-      outcome = handler ? await handler(job, signal) : { status: 'skipped', reason: `stage_not_handled_${job.stage}` };
-    } catch (err) {
-      outcome = { status: 'failed', reason: signal.aborted ? 'worker shutting down' : errorText(err) };
-    }
-    const reason = outcome.reason ? outcome.reason.slice(0, 500) : null;
-    try {
-      await this.db.completeJob(job.id, outcome.status, reason);
-    } catch (err) {
-      // the job stays `running`; the stale check hands it back later
-      this.log.log('error', 'complete_failed', { job_id: job.id, stage: job.stage, error: errorText(err) });
-      return;
-    }
-    this.stats[outcome.status]++;
-    const final = outcome.status !== 'failed' || job.attempts >= job.max_attempts;
-    this.log.log(outcome.status === 'failed' ? (final ? 'error' : 'warn') : 'info', 'job_finished', {
-      job_id: job.id, evidence_id: job.evidence_id, stage: job.stage, version: job.pipeline_version, status: outcome.status,
-      reason, attempt: job.attempts, final, ms: this.now() - t0,
-    });
   }
 
   /** Stop claiming; wait for running jobs up to the grace period, then abort them (they are handed back). */
   async stop(): Promise<void> {
     if (this.stopping) return this.loopDone ?? undefined;
     this.stopping = true;
-    this.stats.stopping = true;
+    this.source.stopClaiming();
     this.poke();
-    await this.loopDone;
-    const pending = [...this.running.values()].map((r) => r.done);
-    if (pending.length) {
-      this.log.log('info', 'draining', { running: pending.length, grace_ms: this.opts.shutdownGraceMs });
+    if (this.loopDone) {
       let timer: ReturnType<typeof setTimeout> | undefined;
       const graceOver = new Promise<'timeout'>((r) => { timer = setTimeout(() => r('timeout'), this.opts.shutdownGraceMs); });
-      const result = await Promise.race([Promise.all(pending).then(() => 'drained' as const), graceOver]);
+      if (this.running.size) this.log.log('info', 'draining', { running: this.running.size, grace_ms: this.opts.shutdownGraceMs });
+      const result = await Promise.race([this.loopDone.then(() => 'drained' as const), graceOver]);
       clearTimeout(timer);
       if (result === 'timeout') {
-        for (const r of this.running.values()) r.ctrl.abort();
-        await Promise.all([...this.running.values()].map((r) => r.done));
+        this.ctrl.abort(new Error('runner stopping'));
+        await this.loopDone;
       }
     }
-    this.log.log('info', 'stopped', { done: this.stats.done, skipped: this.stats.skipped, failed: this.stats.failed });
+    this.log.log('info', 'stopped', { done: this.stats.done, skipped: this.stats.skipped, failed: this.stats.failed, released: this.stats.released });
   }
 }

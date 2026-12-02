@@ -101,7 +101,9 @@ describe('worker loop', () => {
     assert.equal(db.claimCalls.length, claimsBefore, 'no claims after stop');
     const byId = Object.fromEntries(db.completed.map((c) => [c.id, c]));
     assert.equal(byId[1].status, 'done');
-    assert.deepEqual(byId[2], { id: 2, status: 'failed', error: 'worker shutting down' });
+    assert.equal(byId[2], undefined, 'the aborted job is not completed as failed (no back-off)');
+    assert.deepEqual(db.released, [{ id: 2, reason: 'runner stopping' }], 'it is handed back with release_processing_job');
+    assert.equal(w.stats.released, 1);
   });
 });
 

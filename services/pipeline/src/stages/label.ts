@@ -6,13 +6,16 @@
 // 1024 px copy, else the legacy 1600 px copy, else the original shrunk to `escalationEdge`, default 1024: D73) and is asked for a verbatim transcript.
 import { parseLabelAnswer, STATEMENT_CATEGORIES, TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, wantsTranscript } from '../../../labeller/src/prompt.ts';
 import type { LabelAnswer } from '../../../labeller/src/prompt.ts';
-import type { ImageInput } from '../../../labeller/src/providers.ts';
+import type { MediaInput } from '../../../labeller/src/providers.ts';
 import { costOf } from '../../../labeller/src/prices.ts';
 import type { PipelineDb } from '../db.ts';
 import type { ObjectStore } from '../storage.ts';
 import { getVerified } from '../storage.ts';
 import type { ImageResizer, PdfTools } from '../media.ts';
 import { isPdf, RESIZABLE_MIME } from '../media.ts';
+import { AS_IS_MIME, DEFAULT_AS_IS_MAX_BYTES, MAX_AS_IS_PX, imageDimensions, sniffImageMime, stripImageMetadata } from '../image-asis.ts';
+import { isDeadlineAbort } from '../job-source.ts';
+import { Buffer } from 'node:buffer';
 import type { LabelModel, LabelReply } from '../models.ts';
 import type { TemplateCache, TemplateContext } from '../template-context.ts';
 import type { Logger } from '../log.ts';
@@ -39,8 +42,15 @@ export interface LabelDeps {
   db: PipelineDb;
   store: ObjectStore;
   templates: TemplateCache;
-  resizer: ImageResizer;
+  /** null on the edge function (D76): copies are used as they are, an original without a copy is sent as is
+   *  (AS_IS_MIME, at most `asIsMaxBytes`, metadata removed) or skipped. */
+  resizer: ImageResizer | null;
   pdf: PdfTools;
+  /** D76: a PDF without a usable text layer and no page renderer goes to the model as a document block when the
+   *  model takes documents and the file is at most this size (0 = never). */
+  pdfDocumentMaxBytes?: number;
+  /** D76: largest original sent as is when there is no resizer (default 7.5 MB, ~10 MB base64). */
+  asIsMaxBytes?: number;
   log: Logger;
   primary: LabelModel;
   escalation: LabelModel | null;
@@ -59,14 +69,22 @@ export function isEscalationVersion(v: string): boolean {
 }
 
 export interface Input {
-  image: ImageInput | null;
+  image: MediaInput | null;
   instruction: string;
-  source: 'copy' | 'video_frame' | 'copy_1024' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
-  edge: number | null;                 // long edge of the image sent (null for text)
+  source: 'copy' | 'video_frame' | 'copy_1024' | 'copy_1600' | 'resized_original' | 'original' | 'pdf_text' | 'pdf_render' | 'pdf_document';
+  edge: number | null;                 // long edge of the image sent (null for text and documents)
 }
 
-/** `high`: the escalation model's input (D56): 1024 px copy, else the legacy 1600 px copy, else the original at `edge`, transcript asked for. */
-export interface InputOptions { high?: boolean; edge?: number }
+/**
+ * `high`: the escalation model's input (D56): 1024 px copy, else the legacy 1600 px copy, else the original at `edge`, transcript asked for.
+ * `documents`: the model reading this input takes PDF document blocks (D76).
+ */
+export interface InputOptions { high?: boolean; edge?: number; documents?: boolean }
+
+/** Instruction for a PDF sent as a document block (D76). */
+export const DOCUMENT_INSTRUCTION = 'This file is a PDF document (attached); label it with the same rules and answer format.';
+export const DOCUMENT_TRANSCRIBE_INSTRUCTION = 'This file is a PDF document (attached); label it with the same rules and answer format. '
+  + 'If it is a written or handwritten statement, letter, declaration or other prose, also give its full transcript.';
 
 /** Trim to `max` characters at a word boundary, collapsing runs of spaces and blank lines. */
 export function excerpt(text: string, max: number): string {
@@ -99,12 +117,15 @@ function withOcr(instruction: string, rows: OcrRow[], max: number): string {
   return safe ? `${instruction}\nText read from this file by OCR (excerpt, may contain errors):\n<ocr_text>\n${safe}\n</ocr_text>` : instruction;
 }
 
+type InputDeps = Pick<LabelDeps, 'db' | 'store' | 'resizer' | 'pdf' | 'maxOriginalBytes' | 'pdfTextChars' | 'ocrExcerptChars' | 'pdfDocumentMaxBytes' | 'asIsMaxBytes'>;
+
 /**
- * Choose what the model sees: the field app's 512 px copy, else the legacy 384 px copy, else the original shrunk here to 512, else PDF text / page 1.
- * With `high` (escalation): the 1024 px copy, else the legacy 1600 px copy, else the original (or PDF page 1) at `edge`; PDF text stays text.
+ * Choose what the model sees: the field app's 512 px copy, else the legacy 384 px copy, else the original shrunk here to 512
+ * (no resizer, D76: the original as is, metadata removed), else PDF text / page 1 rendered (no renderer, D76: the PDF as a
+ * document block). With `high` (escalation): the 1024 px copy, else the legacy 1600 px copy, else the original (or PDF page 1)
+ * at `edge`; PDF text stays text.
  */
-export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'resizer' | 'pdf' | 'maxOriginalBytes' | 'pdfTextChars' | 'ocrExcerptChars'>,
-                                   signal?: AbortSignal, opts: InputOptions = {}): Promise<Input | { skip: string }> {
+export async function prepareInput(ev: Evidence, deps: InputDeps, signal?: AbortSignal, opts: InputOptions = {}): Promise<Input | { skip: string }> {
   if (!ev.storage_path) return { skip: 'no_file' };
   if (ev.evidence_type === 'video') return prepareVideoInput(ev, deps, signal);
   const high = opts.high === true;
@@ -122,7 +143,7 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
   const copyWidth = idx >= 0 ? widths[idx] : widths[0];
   const copySource = !high ? 'copy' : copyWidth === HIGH_COPY_EDGE ? 'copy_1024' : 'copy_1600';
   const excerptChars = deps.ocrExcerptChars ?? 600;
-  if (isPdf(ev.mime_type)) {
+  if (pdf) {
     const text = ocr.filter((r) => r.engine === 'pdf_text_layer').map((r) => r.text).join('\n\n').trim();
     if (text.length >= MIN_PDF_TEXT) {
       return {
@@ -138,29 +159,69 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
         ].join('\n'),
       };
     }
+    const docMax = opts.documents ? (deps.pdfDocumentMaxBytes ?? 0) : 0;
+    // no renderer here and the file is too big to send as a document: do not even download it
+    if (deps.pdf.canRender === false && (docMax <= 0 || (ev.size_bytes ?? 0) > docMax)) {
+      return { skip: docMax > 0 ? 'pdf_too_large_for_document' : 'pdf_without_text_layer_no_renderer' };
+    }
     const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxOriginalBytes, signal });
-    const page = await deps.pdf.renderFirstPage(bytes, edge);
-    if (!page) return { skip: 'pdf_without_text_layer_no_renderer' };
-    const long = Math.max(page.width, page.height);
-    return { image: { base64: b64(page.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'pdf_render', edge: long };
+    const page = deps.pdf.canRender === false ? null : await deps.pdf.renderFirstPage(bytes, edge);
+    if (page) {
+      const long = Math.max(page.width, page.height);
+      return { image: { base64: b64(page.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'pdf_render', edge: long };
+    }
+    if (docMax <= 0) return { skip: 'pdf_without_text_layer_no_renderer' };
+    if (bytes.byteLength > docMax) return { skip: 'pdf_too_large_for_document' };
+    // D76: the provider reads every page (text + page image); scans need no renderer here
+    return {
+      image: { kind: 'document', base64: b64(bytes), mimeType: 'application/pdf' },
+      instruction: withOcr(high ? DOCUMENT_TRANSCRIBE_INSTRUCTION : DOCUMENT_INSTRUCTION, ocr, excerptChars),
+      source: 'pdf_document',
+      edge: null,
+    };
   }
   if (copy) {
     // copies sit next to the field files (R2 today; D53 adds a backend column when evidence moves)
     const bytes = await getVerified(deps.store, 'r2', copy.storage_path, copy.sha256, { maxBytes: high ? 8_000_000 : 2_000_000, signal });
     const long = Math.max(copy.pixel_width ?? copyWidth, copy.pixel_height ?? 0) || copyWidth;
-    if (high && edge < long) {
+    if (high && edge < long && deps.resizer) {
       // a smaller escalation edge (cost lever): shrink the stored copy instead of fetching the original
       const small = await deps.resizer.toJpeg(bytes, edge);
       const e2 = Math.max(small.width, small.height);
       return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: e2 }, instruction: withOcr(base, ocr, excerptChars), source: copySource, edge: e2 };
     }
+    // no resizer (edge function, D76): the copy as it is
     return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: copySource, edge: long };
   }
-  if (!RESIZABLE_MIME.has((ev.mime_type ?? '').toLowerCase())) return { skip: 'unsupported_image_type' };
+  const mime = (ev.mime_type ?? '').toLowerCase();
+  if (!deps.resizer) return originalAsIs(ev, mime, deps, base, ocr, excerptChars, signal);
+  if (!RESIZABLE_MIME.has(mime)) return { skip: 'unsupported_image_type' };
   const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxOriginalBytes, signal });
   const small = await deps.resizer.toJpeg(bytes, edge);
   const long = Math.max(small.width, small.height);
   return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'resized_original', edge: long };
+}
+
+/**
+ * D76 (no resizer): the original goes to the model as it is when the provider takes its type (jpeg, png, gif, webp:
+ * checked on the bytes, not only the recorded type), it is at most `asIsMaxBytes` and 8000 px a side; EXIF (GPS),
+ * XMP, IPTC and text chunks are removed first (image-asis.ts). The provider downsizes large images itself.
+ */
+async function originalAsIs(ev: Evidence, mime: string, deps: InputDeps, base: string, ocr: OcrRow[], excerptChars: number,
+                            signal?: AbortSignal): Promise<Input | { skip: string }> {
+  if (!AS_IS_MIME.has(mime)) return { skip: 'unsupported_image_type' };
+  const max = Math.min(deps.asIsMaxBytes ?? DEFAULT_AS_IS_MAX_BYTES, deps.maxOriginalBytes);
+  if ((ev.size_bytes ?? 0) > max) return { skip: 'original_too_large_no_resizer' };
+  const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path as string, ev.sha256, { maxBytes: max, signal });
+  const sniffed = sniffImageMime(bytes);
+  if (!sniffed) return { skip: 'unsupported_image_type' };
+  const dims = imageDimensions(bytes);
+  if (!dims || dims.width < 1 || dims.height < 1) return { skip: 'unreadable_image' };
+  if (Math.max(dims.width, dims.height) > MAX_AS_IS_PX) return { skip: 'original_too_large_px_no_resizer' };
+  const clean = stripImageMetadata(bytes);
+  if (!clean) return { skip: 'unreadable_image' };
+  const long = Math.max(dims.width, dims.height);
+  return { image: { base64: b64(clean), mimeType: sniffed, longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'original', edge: long };
 }
 
 /** Short-lived note for the user turn: the image is one frame of a video (D74). File name and duration only when known. */
@@ -244,13 +305,14 @@ export function createLabelStage(deps: LabelDeps) {
     const v = job.pipeline_version;
     const queuedEscalation = isEscalationVersion(v);
     const high: InputOptions = { high: true, edge: escalationEdge };
-    const [ctx, input] = await Promise.all([deps.templates.get(ev.template_id), prepareInput(ev, deps, signal, queuedEscalation ? high : {})]);
+    const queuedModel = deps.escalation ?? deps.primary;
+    const inputOpts: InputOptions = queuedEscalation ? { ...high, documents: queuedModel.documents === true } : { documents: deps.primary.documents === true };
+    const [ctx, input] = await Promise.all([deps.templates.get(ev.template_id), prepareInput(ev, deps, signal, inputOpts)]);
     if ('skip' in input) return { status: 'skipped', reason: input.skip };
 
     // a queued escalation (the immediate one failed earlier): the escalation model only, at high resolution
     if (queuedEscalation) {
-      const model = deps.escalation ?? deps.primary;
-      const { reply, answer } = await ask(model, 'escalation', job, ev, ctx, input, v, signal, 'queued');
+      const { reply, answer } = await ask(queuedModel, 'escalation', job, ev, ctx, input, v, signal, 'queued');
       if (!answer.ok) return { status: 'failed', reason: `unusable_answer: ${answer.error ?? ''}`.slice(0, 300) };
       const out = await deps.db.recordLlmLabels(ev.id, toResult(answer, reply.model, v, true));
       deps.log.log('info', 'labels_recorded', {
@@ -265,7 +327,9 @@ export function createLabelStage(deps: LabelDeps) {
     // PDFs with a text layer are not escalated for a transcript: their text is already stored (pdf_text_layer OCR)
     const statement = input.source !== 'pdf_text' && input.source !== 'video_frame' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
     const reason: EscalationReason | null = !first.answer.ok ? 'unusable' : top < deps.threshold ? 'low_confidence' : statement ? 'statement' : null;
-    const wantEscalation = deps.escalation !== null && reason !== null;
+    // a PDF sent as a document can only be escalated to a model that reads documents
+    const escalationReads = input.source !== 'pdf_document' || deps.escalation?.documents === true;
+    const wantEscalation = deps.escalation !== null && reason !== null && escalationReads;
 
     if (!wantEscalation) {
       if (!first.answer.ok) return { status: 'failed', reason: `unusable_answer: ${first.answer.error ?? ''}`.slice(0, 300) };
@@ -278,14 +342,21 @@ export function createLabelStage(deps: LabelDeps) {
     let second: { reply: LabelReply; answer: LabelAnswer } | null = null;
     try {
       // the high-resolution input; if none can be prepared, the first model's input is used
-      const hi = input.source === 'pdf_text' || input.source === 'video_frame' ? input : await prepareInput(ev, deps, signal, high);
-      second = await ask(deps.escalation as LabelModel, 'escalation', job, ev, ctx, 'skip' in hi ? input : hi, escVersion, signal, reason ?? undefined);
+      const esc = deps.escalation as LabelModel;
+      const hi = input.source === 'pdf_text' || input.source === 'video_frame' ? input
+        : await prepareInput(ev, deps, signal, { ...high, documents: esc.documents === true });
+      second = await ask(esc, 'escalation', job, ev, ctx, 'skip' in hi ? input : hi, escVersion, signal, reason ?? undefined);
     } catch (err) {
-      if (!first.answer.ok || signal?.aborted) throw err;
+      // a shutdown hands the whole job back; the runner's deadline (D76) keeps the first answer like any other
+      // escalation failure: the escalation then gets a fresh run of its own, with the whole time budget
+      const deadline = isDeadlineAbort(signal);
+      if (!first.answer.ok || (signal?.aborted && !deadline)) throw err;
       // keep the first answer now; the escalation is retried later as its own job (normal back-off)
       await deps.db.recordLlmLabels(ev.id, toResult(first.answer, first.reply.model, v, false));
       const queued = await deps.db.enqueueReprocessing([ev.id], ['label'], escVersion);
-      deps.log.log('warn', 'escalation_deferred', { job_id: job.id, evidence_id: ev.id, version: escVersion, queued, error: errorText(err) });
+      deps.log.log('warn', 'escalation_deferred', {
+        job_id: job.id, evidence_id: ev.id, version: escVersion, queued, error: deadline ? 'deadline' : errorText(err),
+      });
       return { status: 'done', reason: 'escalation_deferred' };
     }
     if (!second.answer.ok) {

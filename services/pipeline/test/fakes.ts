@@ -83,6 +83,12 @@ export class FakeDb implements PipelineDb {
   async completeJob(id: number, status: FinalStatus, error: string | null = null) {
     this.completed.push({ id, status, error });
   }
+  released: Array<{ id: number; reason: string }> = [];
+  releaseAnswer: 'queued' | 'failed' = 'queued';
+  async releaseJob(id: number, reason: string) {
+    this.released.push({ id, reason });
+    return this.releaseAnswer;
+  }
   async listRunningJobs() { return this.runningJobs; }
   async enqueueReprocessing(ids: string[], stages: Stage[], version: string) {
     this.enqueued.push({ ids, stages, version });
