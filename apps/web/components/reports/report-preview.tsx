@@ -17,7 +17,7 @@ type SectionRef = { key: string; title: string; fields: { key: string }[] };
 
 /**
  * The report PDF as Generate would write it now, built in this browser (7.7, D51) from prepare_report_preview (any
- * case status; nothing is stored or recorded), the 384 px / 1600 px photo copies from the file cache and the writers
+ * case status; nothing is stored or recorded), the photo copies from the file cache (512 px first for a preview) and the writers
  * in the worker. Progress shows the real stages (values → images x/y → PDF). Shown from a blob: URL in an iframe
  * without `sandbox` (Chrome refuses its PDF viewer in a sandboxed frame; the PDF is our own output, made from bytes,
  * and pdfmake fetches nothing). Phones get "Download PDF" first (inline PDF viewers are poor there); the frame is

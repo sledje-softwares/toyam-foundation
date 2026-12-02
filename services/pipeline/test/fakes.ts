@@ -144,7 +144,7 @@ export class FakeResizer implements ImageResizer {
   async toJpeg(_bytes: Uint8Array, longEdge: number) {
     this.calls++;
     this.edges.push(longEdge);
-    return { bytes: new TextEncoder().encode(longEdge === 384 ? 'small-jpeg' : `jpeg-${longEdge}`), width: longEdge, height: Math.round(longEdge * 0.75) };
+    return { bytes: new TextEncoder().encode(longEdge === 512 ? 'small-jpeg' : `jpeg-${longEdge}`), width: longEdge, height: Math.round(longEdge * 0.75) };
   }
 }
 

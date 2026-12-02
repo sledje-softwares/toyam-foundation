@@ -1,0 +1,25 @@
+// Local Expo module (autolinked from apps/field/modules): video compression (D74) with androidx.media3 Transformer,
+// metadata and poster frames with Android's MediaMetadataRetriever / MediaExtractor.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'in.toyaminvestigation.field'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.toyammedia"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // 1.9.0: the app already resolves media3-common / -container / -muxer 1.9.0 (through expo-camera), and Media3
+  // modules must share one version. Needs minSdk 23 (app: 24) and compileSdk >= 35 (app: 37).
+  implementation 'androidx.media3:media3-common:1.9.0'
+  implementation 'androidx.media3:media3-effect:1.9.0'
+  implementation 'androidx.media3:media3-transformer:1.9.0'
+}

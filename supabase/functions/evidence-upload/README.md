@@ -44,16 +44,19 @@ Order of checks, all made **with the caller's JWT** (no service-role key, rule 4
   `storage_path`. `post_thread_message()` skips a file already stored on the case (no 23505), like the
   late / drain path, and still stores the message.
 
-## Shrunk copies of photos (`derivatives`, D51)
+## Shrunk copies of photos (`derivatives`, D51, D73)
 
-The app makes two JPEG copies of every image it sends (1600 px for reports, 384 px for labelling), uploads
+The app makes two JPEG copies of every image it sends (long edge 1024 px for viewers and vehicle / scene
+photos in reports, 512 px for labelling and thumbnails; D73; the original itself is at most 2048 px and is
+what reports use for document photos). APKs before D73 made 1600 px and 384 px copies; those widths are
+still accepted. It uploads
 them **after** the original is stored and `post_thread_message()` has succeeded, and records each with
 `record_device_derivative()`. Copies are a rebuildable cache, not evidence; the server never decodes images.
 They travel in their own request (`files` is `[]` or absent; mixing is a 400):
 
 ```
 { "task_id": uuid, "case_id": uuid, "files": [],
-  "derivatives": [ { "original_sha256": 64 hex, "width": 384 | 1600, "sha256": 64 hex (of the copy), "size": bytes } ] }   up to 60,
+  "derivatives": [ { "original_sha256": 64 hex, "width": 512 | 1024 (384 | 1600 from older APKs), "sha256": 64 hex (of the copy), "size": bytes } ] }   up to 60,
                                                                                    at most 30 distinct originals, one entry per (original, width)
 ```
 
@@ -67,8 +70,8 @@ handle copies).
 ```json
 { "ok": true, "case_id": "…", "files": [],
   "derivatives": [
-    { "original_sha256": "…", "width": 1600, "sha256": "…", "status": "upload",
-      "storage_path": "derived/{case_id}/{original_sha256}/w1600-{copy_sha256}.jpg", "method": "PUT",
+    { "original_sha256": "…", "width": 1024, "sha256": "…", "status": "upload",
+      "storage_path": "derived/{case_id}/{original_sha256}/w1024-{copy_sha256}.jpg", "method": "PUT",
       "url": "https://…", "headers": { "content-type": "image/jpeg", "x-amz-content-sha256": "<copy hash>" }, "expires_in": 600 },
     { "…": "…", "status": "already_stored", "storage_path": "…" },
     { "…": "…", "status": "skipped" } ] }
@@ -78,11 +81,22 @@ handle copies).
   Then call `record_device_derivative(case_id, original_sha256, width, storage_path, sha256, size_bytes,
   pixel_width, pixel_height)` (`recorded: false` = already recorded, fine).
 - `already_stored`: the copy of that width is already recorded: nothing to do.
-- `skipped`: the original is not usable here (not the caller's photo, a document, withdrawn): drop the copy.
+- `skipped`: the original is not usable here (not the caller's photo or video, a document, withdrawn), or the
+  width is one that original does not take (a video takes only 512): drop the copy.
 - The key contains the copy's own hash, so a re-upload with different bytes gets another key and can never
   overwrite a recorded copy.
 - Image JPEG only, at most 3 MB per copy (`MAX_DERIVATIVE_BYTES`; 413 `file_too_large`). Closed window or no
   access: 403 `upload_window_closed` / `forbidden`; the app drops its copies silently.
+
+### Video poster frames (D74)
+
+The app transcodes a video to ≤ 720p MP4 and makes **one** poster frame of it: a JPEG, long edge ≤ 512 px. It travels
+exactly like a photo's copy, as a `derivatives` entry with `width: 512` and the **video's** SHA-256 as
+`original_sha256`, signed under the same key scheme (`derived/{case_id}/{video_sha256}/w512-{frame_sha256}.jpg`,
+`image/jpeg`, 3 MB cap), then recorded with `record_device_derivative(…, width 512, …)`. Any other width for a video is
+`skipped`. `device_derivative_target` lists the caller's usable videos next to their photos: each entry of `originals`
+is either a plain list of recorded widths (a photo; the answer before D74) or `{ "evidence_type": "photo" | "video",
+"widths": [...] }` (`copyRule` in `_shared/evidence-upload/logic.ts`; any other type or shape is `skipped`).
 
 ## Errors `{ok:false, error:{code, message, field?}}`
 

@@ -21,9 +21,9 @@ function setup(primary: Array<string | Error>) {
   };
   db.evidence.set('e1', evidence());
   store.put('r2', 'cases/case1/tasks/t1/orig.jpg', 'original');
-  const bytes = new TextEncoder().encode('copy-384');
-  db.derivatives.set('e1', { evidence_id: 'e1', width: 384, storage_path: `derived/case1/${sha('original')}/w384-${sha(bytes)}.jpg`, sha256: sha(bytes), pixel_width: 384, pixel_height: 288 });
-  store.put('r2', `derived/case1/${sha('original')}/w384-${sha(bytes)}.jpg`, bytes);
+  const bytes = new TextEncoder().encode('copy-512');
+  db.derivatives.set('e1', { evidence_id: 'e1', width: 512, storage_path: `derived/case1/${sha('original')}/w512-${sha(bytes)}.jpg`, sha256: sha(bytes), pixel_width: 512, pixel_height: 288 });
+  store.put('r2', `derived/case1/${sha('original')}/w512-${sha(bytes)}.jpg`, bytes);
   return { db, model, run: createLabelStage(deps), deps };
 }
 

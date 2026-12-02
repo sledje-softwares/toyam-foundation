@@ -32,7 +32,7 @@ async function call(supabase: Awaited<ReturnType<typeof createClient>>, body: Vi
 
 /**
  * Short-lived links for evidence rows and/or email attachments, batched 50 per call (calls run in parallel).
- * Keys of `links` / `errors` are `linkKey(kind, id)`. `variant` (evidence only) asks for the 384 / 1600 px copy;
+ * Keys of `links` / `errors` are `linkKey(kind, id)`. `variant` (evidence only) asks for a copy (512 / 1024 px, D73);
  * each link says which variant was served and the SHA-256 of its bytes.
  */
 export async function getFileLinks(req: {

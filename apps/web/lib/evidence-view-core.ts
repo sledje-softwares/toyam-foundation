@@ -4,9 +4,13 @@
  */
 export type FileKind = "evidence" | "attachment";
 export type Disposition = "inline" | "attachment";
-/** Which bytes of an evidence file: the original, or the field app's 384 px / 1600 px JPEG copy (D51). */
-export type Variant = "original" | "w384" | "w1600";
-export const VARIANTS: readonly Variant[] = ["original", "w384", "w1600"];
+/**
+ * Which bytes of an evidence file: the original, or a JPEG copy the field app made, by long edge (D51, D73: 512 / 1024 px;
+ * older APKs 384 / 1600 px). evidence-view serves a stand-in width (w512 ↔ w384, w1024 ↔ w1600), then the original,
+ * when the asked-for copy is not recorded; the reply names what was served.
+ */
+export type Variant = "original" | "w384" | "w512" | "w1024" | "w1600";
+export const VARIANTS: readonly Variant[] = ["original", "w384", "w512", "w1024", "w1600"];
 export const isVariant = (v: unknown): v is Variant => typeof v === "string" && (VARIANTS as readonly string[]).includes(v);
 
 export type FileLink = {

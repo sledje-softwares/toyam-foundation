@@ -10,7 +10,8 @@ export type ItemState = 'queued' | 'uploading' | 'stored' | 'processed' | 'seen'
 export type HeldReason =
   | 'upload_window_closed' // D43 late-upload rule refused the file (single-file message)
   | 'rejected' // other server refusal (invalid input, duplicate, ...) — kept for the office / logs
-  | 'drain_text'; // remote sign-out: text-only messages are not drained
+  | 'drain_text' // remote sign-out: text-only messages are not drained
+  | 'video'; // D74: a video that cannot be sent (too long even compressed, or not readable); `OutboxVideo.problem` says why
 
 export type CaptureSource = 'camera' | 'gallery' | 'share';
 export type EvidenceType = 'photo' | 'video' | 'audio' | 'document';
@@ -25,7 +26,7 @@ export interface Gps {
 /** One OCR line in the documented evidence_ocr shape (docs/10): pixel box of the image that was read. */
 export interface OcrBlock {
   text: string;
-  /** [x, y, w, h] in the 1600 px copy's pixels. */
+  /** [x, y, w, h] in pixels of the upright image that was read (the original, `OutboxOcr.source_width` long edge). */
   bbox: [number, number, number, number];
   conf: number | null;
   /** Reading-order index. */
@@ -33,7 +34,7 @@ export interface OcrBlock {
 }
 
 /**
- * Text read on the phone from the 1600 px copy (ML Kit, Latin + Devanagari) with a short description,
+ * Text read on the phone from the original photo (D73; ML Kit, Latin + Devanagari) with a short description,
  * waiting for record_device_ocr(). Text is sent as read (D55: no masking before the report step).
  * Best effort and invisible to the operator, like the copies.
  */
@@ -43,20 +44,30 @@ export interface OutboxOcr {
   text: string;
   blocks: OcrBlock[];
   mean_confidence: number | null;
-  /** "<tag or Photo/Document>; text read from the 1600 px copy: ..." (<= 200 characters). */
+  /** "<tag or Photo/Document>; text read from the photo: ..." (<= 200 characters). */
   description: string;
-  source_width: 1600;
+  /**
+   * Long edge in pixels of the upright image that was read (D73: the original, at most 2048 px for
+   * photos the app compressed; a small picked image keeps its own size). Integer 256..8192. Results
+   * saved by older app versions carry 1600 (they read the 1600 px copy).
+   */
+  source_width: number;
   /** Failed tries; dropped after MAX_COPY_ATTEMPTS like a copy. */
   attempts: number;
 }
 
+/** Copy widths (long edge, px) made since D73: 1024 for reports and the phone viewer, 512 for labelling and thumbnails. */
+export type CopyWidth = 512 | 1024;
+/** Copy widths made before D73; still in outbox items saved by an older app version (the server accepts them). */
+export type LegacyCopyWidth = 384 | 1600;
+
 /**
- * A shrunk JPEG copy of an image (D51): 1600 px for reports, 384 px for labelling. A rebuildable cache,
+ * A shrunk JPEG copy of an image (D51, D73): 1024 px for reports, 512 px for labelling. A rebuildable cache,
  * not evidence: no EXIF / GPS, shown to the operator only as thread thumbnails (src/thread), dropped silently when it cannot be made or
  * uploaded (the report then uses the original). Present on the file only while it still has to be sent.
  */
 export interface OutboxCopy {
-  width: 384 | 1600;
+  width: CopyWidth | LegacyCopyWidth;
   /** file:// URI inside the outbox sandbox. */
   local_path: string;
   /** SHA-256 hex of the copy's own bytes. */
@@ -68,6 +79,41 @@ export interface OutboxCopy {
   storage_path: string | null;
   /** Failed tries; the copy is dropped after MAX_COPY_ATTEMPTS. */
   attempts: number;
+}
+
+/**
+ * D74: what is sent with a video in post_thread_message (`media` key of the file object), because compressing drops the
+ * container metadata. width / height / duration_ms are of the uploaded file, upright; the original_* fields describe the
+ * file as it was picked (its SHA-256 computed on the phone).
+ */
+export interface MediaInfo {
+  duration_ms: number;
+  width: number;
+  height: number;
+  /** The source's creation time (ISO), null when it has none. */
+  recorded_at: string | null;
+  original_sha256: string;
+  original_size_bytes: number;
+  original_mime: string;
+  /** false = the picked file is uploaded byte for byte. */
+  transcoded: boolean;
+}
+
+/**
+ * D74: a video's preparation on the phone. While `stage` is 'pending' the file fields (local_path, sha256, size, mime,
+ * ext) describe the video as picked and the message waits; once 'ready' they describe the file to upload (the
+ * compressed MP4 or the picked file kept as is). Absent on items saved before D74 or without the media module: sent as
+ * picked, without `media` or a frame.
+ */
+export interface OutboxVideo {
+  stage: 'pending' | 'ready';
+  media: MediaInfo | null;
+  /** The poster frame (512 px JPEG) was made; it waits in `copies` until recorded and is in the thread cache. */
+  frame: boolean;
+  /** Failed preparations (no space, transcode errors). */
+  attempts: number;
+  /** Set when the video cannot be sent (the item is held, reason 'video'); shown to the operator as is. */
+  problem: string | null;
 }
 
 /** A copy is tried this many times (each failure counts) before it is dropped silently. */
@@ -101,7 +147,9 @@ export interface OutboxFile {
    * to send (read failed, not a photo, already recorded or dropped), object = to record.
    */
   ocr?: OutboxOcr | null;
-  /** Shrunk copies still to send (images only); absent on items saved before copies existed. */
+  /** D74: videos only (see OutboxVideo). */
+  video?: OutboxVideo;
+  /** Shrunk copies still to send (photos; a video's poster frame); absent on items saved before copies existed. */
   copies?: OutboxCopy[];
   /** Set once the PUT to R2 succeeded; a stored file is never uploaded again. */
   storage_path: string | null;

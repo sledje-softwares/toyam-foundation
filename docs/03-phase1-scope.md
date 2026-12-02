@@ -106,7 +106,7 @@ AI-drafted narrative sections; transcription of statements; portal automation; b
 | S6 | Insurers write to both the Gmail and `gi@toyaminvestigation.in`; the firm replies from `gi@` | Intake reads one mailbox; firm's own addresses are internal (Q15). A domain exists (Q14) |
 | S7 | Reports use the firm's reference (`TIVPL_ILGIC_10/2026`), "Compiled by", status (Repudiate / insurer discretion) and repudiation ground | Template fields; case reference format is Q13 |
 | S8 | Variants differ within one insurer (OD vs THEFT) | Template key includes a variant |
-| S9 | CCTV and videos are shared as Google Drive links in reports | Video category; large files via R2; links allowed in text fields |
+| S9 | CCTV and videos are shared as Google Drive links in reports | Video category; large files via R2; links allowed in text fields. D74: videos are also compressed on the phone, shown with a poster frame and length, and labelled from the frame; they are not placed in report photo sections |
 
 ## Workload sizing
 

@@ -3,7 +3,7 @@
 //
 //   POST /functions/v1/evidence-view   Authorization: Bearer <signed-in user's access token>
 //   body { evidence_ids?: uuid[], attachment_ids?: uuid[], disposition?: 'inline' | 'attachment',
-//          variant?: 'original' | 'w384' | 'w1600' }
+//          variant?: 'original' | 'w384' | 'w512' | 'w1024' | 'w1600' }
 //
 // Rows are read and Storage links signed with the caller's own JWT (RLS and storage.objects policies
 // decide); no service-role key is used. The R2 secret signs GET URLs only and is never returned or
@@ -40,13 +40,13 @@ function gateway(authHeader: string): Gateway {
       const { data, error } = await caller.from('email_attachments').select('id, filename, mime_type, storage_path, sha256, size_bytes').in('id', ids);
       return { data, error };
     },
-    async selectDerivatives(evidenceIds, width) {
+    async selectDerivatives(evidenceIds, widths) {
       // Caller's client: RLS (p_derivatives_staff_r) decides; the key is checked again in the handler.
       const { data, error } = await caller
         .from('evidence_derivatives')
         .select('evidence_id, width, storage_path, sha256, size_bytes, pixel_width')
         .in('evidence_id', evidenceIds)
-        .eq('width', width);
+        .in('width', widths);
       return { data, error };
     },
     async signStorage(bucket, path, seconds, downloadName) {

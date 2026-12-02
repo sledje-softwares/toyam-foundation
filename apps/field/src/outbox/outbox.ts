@@ -7,6 +7,7 @@ import { type PostMessage, type Server, ServerError, type Transport } from './se
 import { assertTransition, tickRank } from './stateMachine';
 import type { Store } from './store';
 import { type HeldReason, isPending, MAX_COPY_ATTEMPTS, type NewItem, type OutboxCopy, type OutboxFile, type OutboxItem, type OutboxOcr } from './types';
+import { MAX_VIDEO_ATTEMPTS, VIDEO_TEXT, VideoPrepError, type VideoResult } from '../capture/video';
 
 export type OutboxMode = 'normal' | 'drain';
 
@@ -31,6 +32,8 @@ export interface OutboxSnapshot {
   last_prompt_at: string | null;
   /** Earliest time the engine will retry by itself (null = not waiting on backoff). */
   next_retry_at: string | null;
+  /** D74: videos being compressed now, by file id: progress 0..1. */
+  compressing: Readonly<Record<string, number>>;
 }
 
 export interface OutboxDeps {
@@ -50,11 +53,16 @@ export interface OutboxDeps {
    */
   makeCopies?: (file: OutboxFile) => Promise<OutboxCopy[]>;
   /**
-   * Gap 35: read the text of a photo's 1600 px copy on the phone (ML Kit) and describe it (never
-   * throws; null = nothing to send). Runs after the copies are made, off the send path; left out =
-   * no device OCR.
+   * Gap 35: read the text of a photo on the phone (ML Kit; the original since D73) and describe it
+   * (never throws; null = nothing to send). Runs after the copies are made, off the send path; the
+   * original is kept in the sandbox until it is read. Left out = no device OCR.
    */
   readOcr?: (file: OutboxFile, item: OutboxItem) => Promise<OutboxOcr | null>;
+  /**
+   * D74: check a picked video, compress it when needed and make its poster frame (src/capture/video.ts `prepareVideo`).
+   * `attempt` = earlier failed tries. Throws to be tried again later. Left out = videos go as picked (no media, no frame).
+   */
+  prepareVideo?: (file: OutboxFile, attempt: number, onProgress: (p: number) => void) => Promise<VideoResult>;
   /** Wake-up timer for backoff; returns a cancel function. */
   schedule?: (ms: number, fn: () => void) => () => void;
   log?: (msg: string) => void;
@@ -65,18 +73,24 @@ const META_SUCCESS = 'last_success_at';
 const META_PROMPT = 'last_prompt_at';
 
 export class Outbox {
-  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr'>> & {
+  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr' | 'prepareVideo'>> & {
     deviceId: string | null;
     makeCopies?: OutboxDeps['makeCopies'];
     readOcr?: OutboxDeps['readOcr'];
+    prepareVideo?: OutboxDeps['prepareVideo'];
   };
   private items = new Map<string, OutboxItem>();
   /** Copy-making per message (one at a time, in enqueue order); sending the message waits for its job. */
   private copyJobs = new Map<string, Promise<void>>();
   private copyChain: Promise<void> = Promise.resolve();
-  /** Device OCR per file id (one at a time); its copies wait for it (OCR reads the 1600 px copy). */
+  /** Device OCR per file id (one at a time). It reads the original, which stays until then (D73). */
   private ocrJobs = new Map<string, Promise<void>>();
   private ocrChain: Promise<void> = Promise.resolve();
+  /** D74: video preparation per file id (one at a time, own chain: photos and other messages never wait for it). */
+  private videoJobs = new Map<string, Promise<void>>();
+  private videoChain: Promise<void> = Promise.resolve();
+  private compressing = new Map<string, number>();
+  private videoRetry: (() => void) | null = null;
   private listeners = new Set<() => void>();
   private eventListeners = new Set<(e: OutboxEvent) => void>();
   private running: Promise<void> | null = null;
@@ -127,8 +141,10 @@ export class Outbox {
     this.batch = { ...emptyBatch(), oldest_queued_at: this.oldestQueued() };
     // the app was closed before the copies of these photos were made: make them now (originals still exist)
     for (const it of this.items.values()) if (it.state === 'queued' || it.state === 'held') this.startCopies(it);
-    // and the photos whose 1600 px copy is still on the phone but was not read yet
+    // and the photos not read yet (their original is kept on the phone until it is read)
     for (const it of this.items.values()) for (const f of it.files) this.startOcr(f);
+    // D74: videos not compressed yet start again from the picked file (a half output is overwritten, never sent)
+    for (const it of this.items.values()) this.startVideos(it);
     this.changed();
   }
 
@@ -156,6 +172,7 @@ export class Outbox {
         last_success_at: this.lastSuccessAt,
         last_prompt_at: this.lastPromptAt,
         next_retry_at: this.nextRetryAt === null ? null : new Date(this.nextRetryAt).toISOString(),
+        compressing: Object.fromEntries(this.compressing),
       };
     }
     return this.snap;
@@ -173,7 +190,14 @@ export class Outbox {
       caption: input.caption?.trim() || null,
       category_code: input.category_code ?? null,
       reply_to: input.reply_to ?? null,
-      files: input.files.map((f) => ({ ...f, id: this.d.uuid(), storage_path: null, bytes_sent: 0 })),
+      files: input.files.map((f) => ({
+        ...f,
+        id: this.d.uuid(),
+        storage_path: null,
+        bytes_sent: 0,
+        // D74: a video waits for its check / compression and frame before it is uploaded
+        ...(f.evidence_type === 'video' && this.d.prepareVideo ? { video: { stage: 'pending' as const, media: null, frame: false, attempts: 0, problem: null } } : {}),
+      })),
       state: 'queued',
       created_at: this.d.now().toISOString(),
       attempts: 0,
@@ -186,6 +210,7 @@ export class Outbox {
     };
     await this.save(item);
     this.startCopies(item);
+    this.startVideos(item);
     if (this.batch.oldest_queued_at === null) this.batch.oldest_queued_at = item.created_at;
     this.reportDirty = true;
     this.changed();
@@ -230,13 +255,22 @@ export class Outbox {
   }
 
   /**
-   * Gap 35: read the photo's 1600 px copy in the background once it exists. The message is not kept
-   * waiting; the copies wait (the 1600 px file must stay until it is read). Best effort.
+   * Gap 35 (D73): the photo's text is still to be read from its original, so the original must stay in
+   * the sandbox after the message is stored. Read once its copies are made (`copies` set), never in
+   * drain mode. A photo of an older app version whose original is already gone just fails to read.
+   */
+  private ocrWaitsForOriginal(f: OutboxFile): boolean {
+    return !!this.d.readOcr && this.mode !== 'drain' && f.evidence_type === 'photo' && f.copies !== undefined && f.ocr === undefined;
+  }
+
+  /**
+   * Gap 35: read the photo's original in the background once its copies are made. Neither the message
+   * nor the copies wait; the original is deleted after the read when the message is already stored
+   * (else by the send, as usual). Best effort.
    */
   private startOcr(f: OutboxFile): void {
     const read = this.d.readOcr;
-    if (!read || this.mode === 'drain' || f.ocr !== undefined || this.ocrJobs.has(f.id)) return;
-    if (f.evidence_type !== 'photo' || !f.copies?.some((c) => c.width === 1600)) return;
+    if (!read || !this.ocrWaitsForOriginal(f) || this.ocrJobs.has(f.id)) return;
     const job: Promise<void> = this.ocrChain
       .then(async () => {
         const at = this.findFile(f.id);
@@ -251,6 +285,8 @@ export class Outbox {
         if (!live) return;
         live.f.ocr = result;
         await this.save(live.it);
+        // stored meanwhile: the send kept the original for this read; a pending message's send deletes it
+        if (!isPending(live.it)) await this.d.removeFile(live.f.local_path).catch(() => {});
       })
       .catch(() => {})
       .finally(() => {
@@ -260,6 +296,132 @@ export class Outbox {
       });
     this.ocrChain = job;
     this.ocrJobs.set(f.id, job);
+  }
+
+  // ------------------------------------------------------------------ videos (D74)
+
+  /** A video still to check / compress: its message waits (other messages do not). */
+  private videoPending(f: OutboxFile): boolean {
+    return f.video?.stage === 'pending' && !f.video.problem;
+  }
+
+  /** Start the preparation of the item's pending videos (one video at a time, in order). */
+  private startVideos(item: OutboxItem): void {
+    const prep = this.d.prepareVideo;
+    if (!prep) return;
+    for (const f of item.files) {
+      if (!this.videoPending(f) || this.videoJobs.has(f.id)) continue;
+      const id = f.id;
+      const job: Promise<void> = this.videoChain
+        .then(() => this.prepareOne(id, prep))
+        .catch((e: unknown) => this.d.log(`outbox video ${id}: ${e instanceof Error ? e.message : String(e)}`))
+        .finally(() => {
+          if (this.videoJobs.get(id) === job) this.videoJobs.delete(id);
+          this.changed();
+          void this.run(); // the message can go now
+        });
+      this.videoChain = job;
+      this.videoJobs.set(id, job);
+    }
+  }
+
+  private async prepareOne(fileId: string, prep: NonNullable<OutboxDeps['prepareVideo']>): Promise<void> {
+    const at = this.findFile(fileId);
+    if (!at || !this.videoPending(at.f)) return; // removed, wiped or done meanwhile
+    this.compressing.set(fileId, 0);
+    this.changed();
+    let res: VideoResult | null = null;
+    let err: unknown = null;
+    try {
+      res = await prep(at.f, at.f.video!.attempts, (p) => {
+        if (!this.compressing.has(fileId)) return;
+        this.compressing.set(fileId, p);
+        this.changed();
+      });
+    } catch (e) {
+      err = e;
+    } finally {
+      this.compressing.delete(fileId);
+    }
+    const live = this.findFile(fileId);
+    if (!live || !this.videoPending(live.f)) {
+      // removed from the phone (or wiped) while it was compressing: drop what was made
+      if (res?.kind === 'ready') {
+        if (res.transcoded) await this.d.removeFile(res.upload.local_path).catch(() => {});
+        await this.dropCopyFiles(res.frame ? [res.frame] : []);
+      }
+      return;
+    }
+    const { it, f } = live;
+    const v = f.video!;
+    if (res === null) {
+      const noSpace = err instanceof VideoPrepError && err.message === 'no_space';
+      this.d.log(`outbox video ${fileId}: ${err instanceof Error ? err.message : String(err)}`);
+      if (!noSpace) v.attempts += 1;
+      if (v.attempts >= MAX_VIDEO_ATTEMPTS) {
+        await this.setAsideVideo(it, f, VIDEO_TEXT.unusable);
+        return;
+      }
+      await this.save(it);
+      this.scheduleVideoRetry(noSpace ? 5 * 60_000 : backoffDelay(v.attempts, this.d.random));
+      return;
+    }
+    if (res.kind === 'refused') {
+      await this.setAsideVideo(it, f, res.message);
+      return;
+    }
+    const picked = f.local_path;
+    if (res.transcoded) {
+      f.local_path = res.upload.local_path;
+      f.sha256 = res.upload.sha256;
+      f.size_bytes = res.upload.size_bytes;
+      f.mime_type = res.upload.mime_type;
+      f.ext = res.upload.ext;
+    }
+    f.video = { stage: 'ready', media: res.media, frame: res.frame !== null, attempts: v.attempts, problem: null };
+    f.copies = res.frame ? [res.frame] : [];
+    await this.save(it);
+    if (res.transcoded && picked !== f.local_path) await this.d.removeFile(picked).catch(() => {});
+    this.reportDirty = true;
+  }
+
+  /**
+   * A video that cannot be sent: it waits on the phone with the reason (held, 'video') until the operator removes it.
+   * The rest of its message goes on its own.
+   */
+  private async setAsideVideo(it: OutboxItem, f: OutboxFile, message: string): Promise<void> {
+    f.video = { ...(f.video ?? { stage: 'pending', media: null, frame: false, attempts: 0 }), problem: message };
+    if (it.files.length <= 1) {
+      await this.hold(it, 'video', 'video_refused');
+      return;
+    }
+    it.files = it.files.filter((x) => x !== f);
+    await this.save(it);
+    const alone: OutboxItem = {
+      ...it,
+      client_message_id: this.d.uuid(),
+      caption: null,
+      files: [f],
+      state: 'held',
+      attempts: 0,
+      last_error: 'video_refused',
+      held_reason: 'video',
+      message_id: null,
+      stored_at: null,
+      split_from: null,
+    };
+    await this.save(alone);
+    this.reportDirty = true;
+    this.changed();
+  }
+
+  /** Failed preparations are tried again later (and on the next start or "Send now"). */
+  private scheduleVideoRetry(ms: number): void {
+    this.videoRetry?.();
+    this.videoRetry = this.d.schedule(ms, () => {
+      this.videoRetry = null;
+      for (const it of this.items.values()) this.startVideos(it);
+    });
   }
 
   private findFile(fileId: string): { it: OutboxItem; f: OutboxFile } | undefined {
@@ -272,7 +434,7 @@ export class Outbox {
 
   /** Copies or device OCR of a sent photo still to go (invisible to the operator). */
   private hasSideWork(f: OutboxFile): boolean {
-    return (f.copies?.length ?? 0) > 0 || !!f.ocr || this.ocrJobs.has(f.id);
+    return (f.copies?.length ?? 0) > 0 || !!f.ocr || this.ocrJobs.has(f.id) || this.ocrWaitsForOriginal(f);
   }
 
   private async dropCopyFiles(copies: readonly OutboxCopy[] | undefined): Promise<void> {
@@ -291,8 +453,10 @@ export class Outbox {
   /** "Send now": reset the backoff, give held items of the case (or all) another try, run. */
   async sendNow(caseId?: string): Promise<void> {
     for (const it of this.items.values()) {
-      if (it.state === 'held' && (!caseId || it.case_id === caseId)) await this.requeue(it);
+      // a set-aside video (D74) would only be refused again: it waits until the operator removes it
+      if (it.state === 'held' && it.held_reason !== 'video' && (!caseId || it.case_id === caseId)) await this.requeue(it);
     }
+    for (const it of this.items.values()) this.startVideos(it);
     this.resetBackoff();
     this.changed();
     await this.run();
@@ -304,7 +468,7 @@ export class Outbox {
    */
   async retryHeld(caseId: string, newTaskId: string): Promise<void> {
     for (const it of this.items.values()) {
-      if (it.state !== 'held' || it.case_id !== caseId || it.held_reason === 'drain_text') continue;
+      if (it.state !== 'held' || it.case_id !== caseId || it.held_reason === 'drain_text' || it.held_reason === 'video') continue;
       it.task_id = newTaskId;
       for (const f of it.files) {
         f.storage_path = null;
@@ -382,6 +546,9 @@ export class Outbox {
       }
     }
     this.items.clear();
+    this.compressing.clear();
+    this.videoRetry?.();
+    this.videoRetry = null;
     await this.d.store.clear();
     this.batch = emptyBatch();
     this.lastSuccessAt = null;
@@ -395,7 +562,7 @@ export class Outbox {
   /** Resolves once no copy job, device OCR job or sending pass is left (tests, background task). */
   async whenIdle(): Promise<void> {
     for (let i = 0; i < 100; i++) {
-      const jobs = [...this.copyJobs.values(), ...this.ocrJobs.values(), ...(this.running ? [this.running] : [])];
+      const jobs = [...this.copyJobs.values(), ...this.ocrJobs.values(), ...this.videoJobs.values(), ...(this.running ? [this.running] : [])];
       if (jobs.length === 0) return;
       await Promise.all(jobs);
     }
@@ -464,7 +631,10 @@ export class Outbox {
       it.stored_at = this.d.now().toISOString();
       it.last_error = null;
       await this.save(it);
-      for (const f of it.files) await this.d.removeFile(f.local_path).catch(() => {});
+      for (const f of it.files) {
+        if (this.ocrWaitsForOriginal(f)) continue; // device OCR reads the original; deleted after the read
+        await this.d.removeFile(f.local_path).catch(() => {});
+      }
       this.failures = 0;
       this.nextRetryAt = null;
       this.lastSuccessAt = it.stored_at;
@@ -484,7 +654,7 @@ export class Outbox {
 
   /**
    * A stored message's photo that still has copies (or then its device OCR) to send; none in drain
-   * mode. A photo whose 1600 px copy is still being read waits.
+   * mode. Copies do not wait for the read (it uses the original); the text goes after the copies.
    */
   private nextCopyWork(): { it: OutboxItem; f: OutboxFile } | undefined {
     if (this.mode === 'drain') return undefined;
@@ -494,7 +664,6 @@ export class Outbox {
     for (const it of this.items.values()) {
       if (it.state !== 'stored' && it.state !== 'processed' && it.state !== 'seen') continue;
       for (const f of it.files) {
-        if (this.ocrJobs.has(f.id)) continue;
         const work = (copiesOk && (f.copies?.length ?? 0) > 0) || (!!server.recordOcr && !!f.ocr);
         if (work && (!best || it.created_at < best.it.created_at)) best = { it, f };
       }
@@ -793,7 +962,8 @@ export class Outbox {
   private nextQueued(): OutboxItem | undefined {
     let best: OutboxItem | undefined;
     for (const it of this.items.values()) {
-      if (it.state === 'queued' && (!best || it.created_at < best.created_at)) best = it;
+      // a message with a video still compressing waits; the others go meanwhile (D74)
+      if (it.state === 'queued' && !it.files.some((f) => this.videoPending(f)) && (!best || it.created_at < best.created_at)) best = it;
     }
     return best;
   }
@@ -847,6 +1017,8 @@ export function toPostMessage(it: OutboxItem): PostMessage {
       category_code: it.category_code,
       ...(f.device_info ? { device_info: cleanDeviceInfo(f.device_info) } : {}),
       ...(f.exif ? { exif: f.exif } : {}),
+      // D74: duration, upright size, creation time and the picked file's hash / size / type (videos only)
+      ...(f.evidence_type === 'video' && f.video?.media ? { media: f.video.media } : {}),
       // device OCR goes separately through record_device_ocr (checked), never in p_items
     })),
   };

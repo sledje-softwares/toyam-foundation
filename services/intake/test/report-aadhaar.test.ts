@@ -161,7 +161,33 @@ describe('scaling', () => {
     assert.deepEqual(ocrSpace(row(1600), [], 'original', { width: 1200, height: 900 }), { width: 1200, height: 900 });
     assert.deepEqual(ocrSpace(row(null), derivs, 'original', { width: 800, height: 600 }), { width: 800, height: 600 });
     assert.equal(ocrSpace(row(null), derivs, 'copy1600', { width: 1600, height: 900 }), null);
-    assert.equal(ocrSpace(row(640), derivs, 'copy1600', { width: 1600, height: 900 }), null);
+    assert.equal(ocrSpace(row(null), derivs, 'copy1024', { width: 1024, height: 576 }), null);
+    // a source width that is no recorded copy: the embedded image scaled to that long edge
+    assert.deepEqual(ocrSpace(row(640), derivs, 'copy1600', { width: 1600, height: 900 }), { width: 640, height: 360 });
+    for (const bad of [0, -5, Number.NaN]) assert.equal(ocrSpace(row(bad), derivs, 'copy1600', { width: 1600, height: 900 }), null);
+  });
+
+  it('ocrSpace (D73): OCR of the original (source_width = its long edge) on the original or a copy', () => {
+    const row = (source_width: number | null): OcrRowLike => ({ evidence_id: 'e', source_width });
+    const d73 = [{ width: 1024, pixel_width: 1024, pixel_height: 768 }, { width: 512, pixel_width: 512, pixel_height: 384 }];
+    // the original embedded (a document): its own pixels
+    assert.deepEqual(ocrSpace(row(2048), d73, 'original', { width: 2048, height: 1536 }), { width: 2048, height: 1536 });
+    // the 1024 px copy embedded: OCR space is twice its size, so boxes scale by 0.5
+    const space = ocrSpace(row(2048), d73, 'copy1024', { width: 1024, height: 768 });
+    assert.deepEqual(space, { width: 2048, height: 1536 });
+    assert.deepEqual(scaleBoxes([{ x: 400, y: 600, w: 700, h: 60 }], space!, { width: 1024, height: 768 }), [{ x: 200, y: 300, w: 350, h: 30 }]);
+    // portrait original
+    assert.deepEqual(ocrSpace(row(2048), [], 'copy512', { width: 384, height: 512 }), { width: 1536, height: 2048 });
+    // an original exactly 1024 px long: the 1024 copy is that image
+    assert.deepEqual(ocrSpace(row(1024), d73, 'copy512', { width: 512, height: 384 }), { width: 1024, height: 768 });
+  });
+
+  it('ocrSpace: OCR of an old APK\'s 1600 px copy with a 1024 px copy embedded scales by 0.64', () => {
+    const row: OcrRowLike = { evidence_id: 'e', source_width: 1600 };
+    const img = { width: 1024, height: 768 };
+    const space = ocrSpace(row, [{ width: 1024, pixel_width: 1024, pixel_height: 768 }], 'copy1024', img);
+    assert.deepEqual(space, { width: 1600, height: 1200 });
+    assert.deepEqual(scaleBoxes([{ x: 400, y: 600, w: 700, h: 50 }], space!, img), [{ x: 256, y: 384, w: 448, h: 32 }]);
   });
 });
 
@@ -186,6 +212,20 @@ describe('maskPhoto (one photo)', () => {
     assert.deepEqual(r.warnings, []);
     assert.notEqual(r.image, IMG);
     assert.equal(seen[0].length, 1);
+  });
+
+  it('D73: device OCR of a 2048 px original, 1024 px copy embedded: boxes at half size', async () => {
+    const seen: Box[][] = [];
+    const img: ReportImage = { bytes: JPEG, mime: 'image/jpeg', width: 1024, height: 768 };
+    const row = rowWith({ source_width: 2048, blocks: [{ text: '2345 6789 0123', bbox: [400, 600, 700, 60] }] });
+    const r = await maskPhoto(img, { rows: [row], kind: 'copy1024', label: LABEL }, painter(seen));
+    assert.equal(r.masked, 1);
+    assert.deepEqual(r.warnings, []);
+    const [full] = findAadhaar(readBlocks(row.blocks))[0].boxes;
+    assert.deepEqual(seen[0], scaleBoxes([full], { width: 2048, height: 1536 }, { width: 1024, height: 768 }));
+    const box = seen[0][0];
+    // the number starts at x 400 / y 600 in OCR space: about x 200 / y 300 on the copy (padding widens it a little)
+    assert.ok(box.x > 150 && box.x < 200 && box.y > 290 && box.y < 300 && box.y + box.h > 330, JSON.stringify(box));
   });
 
   it('nothing found on an ordinary photo: no pixel work, no warning', async () => {

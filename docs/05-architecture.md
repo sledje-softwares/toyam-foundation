@@ -39,7 +39,7 @@ Status: **confirmed** — D10–D13 (Supabase Mumbai on free tiers, web app on C
 | Intake parser | Supabase Edge Function | Rule-based per template; AI fallback only (D26) |
 | Evidence files | Cloudflare R2, key `cases/{case}/tasks/{task}/{sha256}.{ext}` or `cases/{case}/files/{sha256}.{ext}` | No egress fees |
 | On-device OCR | Google ML Kit text recognition (Latin + Devanagari) | Free; result sent with the file |
-| Image labelling and field matching | Small vision model behind one adapter (`services/labeller`): API (Haiku / Gemini Flash-Lite / GPT nano class) or open-weight Qwen3-VL on a GPU; chosen by bake-off (D34). One call per image returns labels, matched report fields and an optional description (D35) | One image per call at ~384 px with a cached per-template prompt; ≈ $7–15 a month at 90k images; data-sharing approval Q21 |
+| Image labelling and field matching | Small vision model behind one adapter (`services/labeller`): API (Haiku / Gemini Flash-Lite / GPT nano class) or open-weight Qwen3-VL on a GPU; chosen by bake-off (D34). One call per image returns labels, matched report fields and an optional description (D35) | One image per call at ~512 px (D73) with a cached per-template prompt; ≈ $7–15 a month at 90k images; data-sharing approval Q21 |
 | Server OCR | Dedicated open-source OCR model (PaddleOCR family) on a fixed-cost CPU worker | After labelling, only where `ocr_wanted()` (D34) |
 | Push | Firebase Cloud Messaging | Free |
 | Report generation | Word template filling (insurer layout) + PDF conversion | Output option per template (D22) |

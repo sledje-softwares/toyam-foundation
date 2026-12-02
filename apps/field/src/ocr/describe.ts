@@ -1,8 +1,8 @@
-// Short description of a photo, built on the phone from the operator's tag and the OCR of the 1600 px
-// copy (no model; the test phone is a low-end Galaxy F12). Stored once per file (evidence_ocr.summary)
+// Short description of a photo, built on the phone from the operator's tag and the OCR of the original
+// photo (D73; no model; the test phone is a low-end Galaxy F12). Stored once per file (evidence_ocr.summary)
 // and shown to staff for the original and both copies (they show the same picture).
 //
-//   "<category name if tagged, else Photo / Document>; text read from the 1600 px copy: <line> · <line> · <line>"
+//   "<category name if tagged, else Photo / Document>; text read from the photo: <line> · <line> · <line>"
 //   "<…>; no text read"
 // At most DESCRIPTION_MAX characters. Text is quoted as read (D55: no masking before the report step).
 
@@ -46,5 +46,5 @@ export function describePhoto(input: { categoryName: string | null; lines: reado
     if (quoted.length === MAX_LINES) break;
   }
   if (quoted.length === 0) return `${kind}; no text read`;
-  return clip(`${kind}; text read from the 1600 px copy: ${quoted.join(' · ')}`, DESCRIPTION_MAX);
+  return clip(`${kind}; text read from the photo: ${quoted.join(' · ')}`, DESCRIPTION_MAX);
 }

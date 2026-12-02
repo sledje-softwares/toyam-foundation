@@ -102,6 +102,11 @@ export interface PreparedFile {
   sha256?: string | null;
   size_bytes: number | null;
   derivatives?: PreparedDerivative[] | null;
+  /**
+   * The photo's evidence category reads text (`evidence_categories.needs_ocr`: RC, DL, FIR, statements …). Such a
+   * photo is printed from the original (D73). Missing = false (prepare before D73).
+   */
+  category_needs_ocr?: boolean | null;
 }
 export interface PreparedPhoto extends PreparedFile {
   evidence_id: string;
@@ -180,6 +185,13 @@ export function caseFacts(p: PreparedReport, generatedAt: string): CaseFacts {
 // Which file to embed for a photo
 // ---------------------------------------------------------------------------------------------
 export type Store = 'r2' | 'supabase';
+/** A device copy by its long edge (512 / 1024 since D73; 384 / 1600 from older APKs), or the original. */
+export type SourceKind = 'copy384' | 'copy512' | 'copy1024' | 'copy1600' | 'original';
+/** Long edge of a copy kind; null for the original. */
+export function copyWidth(kind: SourceKind): 384 | 512 | 1024 | 1600 | null {
+  return kind === 'copy384' ? 384 : kind === 'copy512' ? 512 : kind === 'copy1024' ? 1024 : kind === 'copy1600' ? 1600 : null;
+}
+const COPY_KIND: Record<number, SourceKind> = { 384: 'copy384', 512: 'copy512', 1024: 'copy1024', 1600: 'copy1600' };
 export interface ImageSource {
   store: Store;
   path: string;
@@ -188,47 +200,64 @@ export interface ImageSource {
   /** Pixel size recorded for a device copy (saves reading the JPEG header). */
   width?: number;
   height?: number;
-  kind: 'copy384' | 'copy1600' | 'original';
+  kind: SourceKind;
 }
 
 /** Types that can be embedded in both PDF (Chrome) and Word. */
 export const EMBEDDABLE = new Set(['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png']);
 
 const R2_ORIGINAL = /^cases\/[0-9a-f-]{36}\/(tasks\/[0-9a-f-]{36}|files)\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/;
-const R2_COPY = /^derived\/[0-9a-f-]{36}\/[0-9a-f]{64}\/w(384|1600)\.jpg$/;
+/** Keys of device copies (private.derivative_path): derived/{case}/{original sha}/w{width}-{copy sha}.jpg. */
+const R2_COPY = /^derived\/[0-9a-f-]{36}\/[0-9a-f]{64}\/w(384|512|1024|1600)-[0-9a-f]{64}\.jpg$/;
 const safeStoragePath = (p: string) => p.length > 0 && p.length <= 1024 && !p.startsWith('/') && !p.split('/').includes('..');
 
 export type SourcePlan = { sources: ImageSource[]; skip: null } | { sources: []; skip: string };
 
+/** Copy widths tried, in order: report photos at 1024 px (1600 from older APKs); previews from the small copies. */
+const GENERATE_COPIES = [1024, 1600];
+const DOCUMENT_COPIES = [1600, 1024];
+const PREVIEW_COPIES = [512, 384, 1024, 1600];
+
 /**
- * Candidates in order of preference. Generate: the 1600 px device copy, then the original.
- * Preview: the 384 px copy, the 1600 px copy, then the original. Device copies are JPEGs on R2
- * (`derived/{case}/{sha}/w{width}.jpg`); originals are used only when their recorded type is JPEG /
- * PNG (or unknown: the bytes are sniffed) and they are at most MAX_IMAGE_BYTES.
+ * Candidates in order of preference (D73):
+ * - generate, photo of a text-bearing category (`category_needs_ocr`: RC, DL, FIR, statements …): the original
+ *   (≤ 2048 px from the field app, so it stays legible), then the 1600 px, then the 1024 px copy;
+ * - generate, any other photo: the 1024 px copy, the 1600 px copy, then the original;
+ * - preview: the 512, 384, 1024, 1600 px copies, then the original (documents too: a preview is for layout).
+ * Device copies are JPEGs on R2 (`derived/{case}/{sha}/w{width}-{copy sha}.jpg`, whose width must equal the row's);
+ * originals are used only when their recorded type is JPEG / PNG (or unknown: the bytes are sniffed) and they are at
+ * most MAX_IMAGE_BYTES.
  */
 export function imageSources(f: PreparedFile, mode: Mode): SourcePlan {
-  const out: ImageSource[] = [];
+  // D74: a video's only copy is its 512 px poster frame. Videos (and audio) never go into photo sections; prepare
+  // lists photos only, and this keeps a frame from being embedded if a non-photo row ever reaches here.
+  if (f.evidence_type === 'video' || f.evidence_type === 'audio') return { sources: [], skip: `${f.evidence_type} files cannot be placed in a report` };
+  const doc = mode === 'generate' && f.category_needs_ocr === true;
   const copies = f.derivatives ?? [];
-  const widths = mode === 'preview' ? [384, 1600] : [1600];
+  const widths = mode === 'preview' ? PREVIEW_COPIES : doc ? DOCUMENT_COPIES : GENERATE_COPIES;
+  const copySources: ImageSource[] = [];
   for (const w of widths) {
     const d = copies.find((x) => x.width === w);
-    if (d && R2_COPY.test(d.storage_path) && (d.size_bytes ?? 0) <= MAX_IMAGE_BYTES) {
-      out.push({
-        store: 'r2', path: d.storage_path, size: d.size_bytes ?? null, kind: w === 384 ? 'copy384' : 'copy1600',
+    const m = d && typeof d.storage_path === 'string' ? R2_COPY.exec(d.storage_path) : null;
+    if (d && m && Number(m[1]) === w && (d.size_bytes ?? 0) <= MAX_IMAGE_BYTES) {
+      copySources.push({
+        store: 'r2', path: d.storage_path, size: d.size_bytes ?? null, kind: COPY_KIND[w],
         ...(d.pixel_width && d.pixel_height ? { width: d.pixel_width, height: d.pixel_height } : {}),
       });
     }
   }
   const mime = (f.mime_type ?? '').toLowerCase().split(';')[0].trim();
   let skip: string | null = null;
+  let original: ImageSource | null = null;
   if (!f.storage_path) skip = 'no file is stored';
   else if (mime && !EMBEDDABLE.has(mime)) skip = `${mime.replace(/^image\//, '').toUpperCase()} images cannot be placed in a report`;
   else if (f.size_bytes !== null && f.size_bytes > MAX_IMAGE_BYTES) skip = `the file is larger than ${MAX_IMAGE_BYTES / MB} MB`;
   else if (f.storage_backend === 'r2' && R2_ORIGINAL.test(f.storage_path)) {
-    out.push({ store: 'r2', path: f.storage_path, size: f.size_bytes, kind: 'original' });
+    original = { store: 'r2', path: f.storage_path, size: f.size_bytes, kind: 'original' };
   } else if (f.storage_backend === 'supabase' && safeStoragePath(f.storage_path)) {
-    out.push({ store: 'supabase', path: f.storage_path, size: f.size_bytes, kind: 'original' });
+    original = { store: 'supabase', path: f.storage_path, size: f.size_bytes, kind: 'original' };
   } else skip = 'the file cannot be read';
+  const out = original ? (doc ? [original, ...copySources] : [...copySources, original]) : copySources;
   return out.length ? { sources: out, skip: null } : { sources: [], skip: skip ?? 'the file cannot be read' };
 }
 

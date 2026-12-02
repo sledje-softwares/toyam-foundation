@@ -3,7 +3,7 @@
 import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { newUuid } from '../outbox/runtime';
-import { adoptIntoSandbox, removeSandboxFile } from '../outbox/transport';
+import { adoptIntoSandbox, freeDiskBytes, removeSandboxFile } from '../outbox/transport';
 import type { CaptureSource, Gps } from '../outbox/types';
 import { needsCompression, nextPass, PASSES, resizeFor } from './compress';
 import { cleanExif, pickCaptureTime } from './exif';
@@ -11,6 +11,9 @@ import { SELF_TEST_BYTES, SELF_TEST_SHA256, sha256OfFile, type FileDigester } fr
 import type { ScannedPage } from '../scan/native';
 import { originalName, sandboxName, scanName, type PreparedFile } from './item';
 import { checkFile, evidenceTypeFor, extFor, mimeOf } from './limits';
+import { screenVideo } from './video';
+import { videoEngine } from '../media/native';
+import { LOW_STORAGE_BLOCK_BYTES } from '../outbox/selectors';
 
 /** Native streaming digest over the file on disk (lower-case hex). */
 export const nativeDigest: FileDigester = (uri) => new File(uri).digest('SHA-256');
@@ -148,6 +151,7 @@ export interface Picked {
 /** Gallery and document files: accepted like camera files (D18), origin kept in capture_source. */
 export async function preparePicked(p: Picked, source: CaptureSource = 'gallery'): Promise<PreparedFile> {
   const mime = mimeOf(p.mimeType, p.name);
+  if (videoEngine && evidenceTypeFor(mime) === 'video') return prepareVideoPick(p, source, mime);
   const size = p.size ?? new File(p.uri).size;
   const pre = checkFile(mime, Math.max(size, 1));
   if (!pre.ok && pre.reason === 'unsupported') throw new CaptureError(pre.message);
@@ -158,6 +162,54 @@ export async function preparePicked(p: Picked, source: CaptureSource = 'gallery'
     // picker copies live in the app cache; delete them once the sandbox copy exists
     tempUris: c.temp ? [c.uri, p.uri] : [p.uri],
   });
+}
+
+/**
+ * D74: a picked / shared video goes into the sandbox as it is (up to 2 GB); the outbox compresses it before upload.
+ * Refused here, at once, when it can never be sent (too long even compressed) or the phone has no room to compress it.
+ */
+async function prepareVideoPick(p: Picked, source: CaptureSource, mime: string): Promise<PreparedFile> {
+  const engine = videoEngine!;
+  const ext = extFor(mime);
+  if (!ext) throw new CaptureError('This type of file cannot be sent. Send photos or PDF documents.');
+  const size = p.size ?? new File(p.uri).size;
+  const pre = checkFile(mime, size, true);
+  if (!pre.ok) throw new CaptureError(pre.message);
+  let probe;
+  try {
+    probe = await engine.probe(p.uri);
+  } catch {
+    throw new CaptureError('This video could not be read. Try another copy of the video.');
+  }
+  // our own picker / inbox copies are moved, not copied (no second 2 GB on the phone)
+  const movable = p.uri.startsWith(Paths.cache.uri) || (p.uri.startsWith(Paths.document.uri) && p.uri.includes('/share-inbox/'));
+  const screen = screenVideo(probe, size, mime, await freeDiskBytes(), LOW_STORAGE_BLOCK_BYTES, movable ? 0 : size);
+  if (!screen.ok) throw new CaptureError(screen.message);
+  await ensureDigestWorks();
+  const local = await adoptIntoSandbox(p.uri, sandboxName(newUuid(), ext), movable);
+  try {
+    const real = new File(local).size;
+    const check = checkFile(mime, real, true);
+    if (!check.ok) throw new CaptureError(check.message);
+    const sha256 = await sha256OfFile(local, nativeDigest); // the file as picked = media.original_sha256
+    const capturedAt = pickCaptureTime(null, p.lastModified ?? null, Date.now(), new Date().getTimezoneOffset());
+    return {
+      local_path: local,
+      sha256,
+      size_bytes: real,
+      mime_type: mime,
+      ext,
+      evidence_type: 'video',
+      device_captured_at: capturedAt,
+      gps: null,
+      capture_source: source,
+      original_filename: originalName(source, p.name ?? null, capturedAt, ext),
+      checklist_item_id: null,
+    };
+  } catch (e) {
+    await removeSandboxFile(local);
+    throw e;
+  }
 }
 
 /** A picked / shot file the operator removed before Send. */

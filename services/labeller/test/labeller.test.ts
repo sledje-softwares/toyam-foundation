@@ -18,7 +18,7 @@ const categories = parseYaml(readFileSync(new URL('../../../config/templates/_ca
 const codes = new Set(categories.map((c) => c.code));
 const template = parseYaml(readFileSync(new URL('../../../config/templates/igi-motor-od.yaml', import.meta.url), 'utf8')) as LabelTemplate;
 const fieldKeys = templateFieldKeys(template);
-const image: ImageInput = { base64: 'AAAA', mimeType: 'image/jpeg', longEdge: 384 };
+const image: ImageInput = { base64: 'AAAA', mimeType: 'image/jpeg', longEdge: 512 };
 
 describe('prompt', () => {
   test('lists every category with its description, and the answer format', () => {
@@ -317,7 +317,7 @@ describe('scoring', () => {
   });
 
   test('markdown report has no file names', () => {
-    const md = renderMarkdown([s], { date: '2026-11-14', setup: 'single: one image per call at 384px', promptVersion: 'label-v1', marks: DEFAULT_PASS_MARKS });
+    const md = renderMarkdown([s], { date: '2026-11-14', setup: 'single: one image per call at 512px', promptVersion: 'label-v1', marks: DEFAULT_PASS_MARKS });
     assert.ok(md.includes('| test/model | 5 | 1 | 60.0% | 50.0% | 66.7% | 33.3% | 33.3% | 75.0% | 1 | 25.0% |'));
     assert.ok(md.includes('| estimate | job_card | 1 |'));
     assert.ok(!md.includes('.jpg'));

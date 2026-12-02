@@ -136,7 +136,7 @@ export function CachedImage({
 }
 
 /**
- * "Preview": the 1600 px copy (or an inline-safe original) in a dialog, from the cache. The original stays one click
+ * "Preview": the 1024 px copy (1600 px from older APKs, or an inline-safe original) in a dialog, from the cache. The original stays one click
  * away through the same-origin /files/... redirect (fresh short link each time).
  */
 export function PreviewButton({ file, name }: { file: CachedFile; name: string }) {

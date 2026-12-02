@@ -1,4 +1,4 @@
-// Reading evidence bytes: Cloudflare R2 (field files and their 384 / 1600 px copies, presigned GET with the
+// Reading evidence bytes: Cloudflare R2 (field files and their 512 / 1024 px copies (legacy 384 / 1600), presigned GET with the
 // read-only token) and Supabase Storage (insurer attachments, bucket email-raw). Every read is size-capped
 // and, where the database knows the hash, checked against it (evidence is immutable, D13).
 import { createHash } from 'node:crypto';

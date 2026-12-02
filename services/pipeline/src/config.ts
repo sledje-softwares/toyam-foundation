@@ -37,7 +37,7 @@ export interface Config {
     manualTimeoutMs: number;
     pdfTextChars: number;
     ocrExcerptChars: number;
-    escalationEdge: number;            // D56: long edge of the escalation image without a 1600 px copy
+    escalationEdge: number;            // D56: long edge of the escalation image without a stored 1024 / 1600 px copy
     escalationMaxTokens: number;       // room for a transcript (and adaptive thinking)
     transcribeCategories: string[];    // categories always escalated for a transcript
     manualEscalation: boolean;         // manual mode: escalation requests (high-res image) as well
@@ -182,8 +182,8 @@ export function loadConfig(env: Record<string, string | undefined>): { config: C
       manualTimeoutMs: num(env, 'LABEL_MANUAL_TIMEOUT_S', 1800, 5, 86_400, errors) * 1000,
       pdfTextChars: num(env, 'LABEL_PDF_TEXT_CHARS', 4000, 200, 50_000, errors),
       ocrExcerptChars: num(env, 'LABEL_OCR_EXCERPT_CHARS', 600, 0, 5000, errors),
-      // D56: Sonnet 5.5 takes up to 2576 px (3.75 MP); 1600 matches the field app's large copy
-      escalationEdge: num(env, 'LABEL_ESCALATION_EDGE', 1600, 384, 2576, errors),
+      // D56: Sonnet 5.5 takes up to 2576 px (3.75 MP); 1024 matches the field app's large copy (D73)
+      escalationEdge: num(env, 'LABEL_ESCALATION_EDGE', 1024, 512, 2576, errors),
       escalationMaxTokens: num(env, 'LABEL_ESCALATION_MAX_TOKENS', 16000, 1024, 64000, errors),
       transcribeCategories,
       manualEscalation: manualEscRaw !== 'off',

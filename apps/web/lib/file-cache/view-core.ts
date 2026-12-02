@@ -13,9 +13,14 @@ export type CachedFile = {
   /** The original's type (copies are always image/jpeg). */
   mime: string | null;
   original: { sha256: string | null; size: number | null };
-  w384: { sha256: string; size: number | null; width: number | null } | null;
-  w1600: { sha256: string; size: number | null; width: number | null } | null;
+  /** The field app's copies by long edge: 512 / 1024 px since D73, 384 / 1600 px from older APKs. */
+  w384: CopyInfo | null;
+  w512: CopyInfo | null;
+  w1024: CopyInfo | null;
+  w1600: CopyInfo | null;
 };
+type CopyInfo = { sha256: string; size: number | null; width: number | null };
+type CopyVariant = "w384" | "w512" | "w1024" | "w1600";
 
 /**
  * Built from the page's own evidence select (under RLS), which adds
@@ -42,6 +47,8 @@ export function toCachedFile(row: {
     mime: row.mime_type,
     original: { sha256: isSha256(row.sha256) ? row.sha256 : null, size: row.size_bytes ?? null },
     w384: copy(384),
+    w512: copy(512),
+    w1024: copy(1024),
     w1600: copy(1600),
   };
 }
@@ -51,14 +58,20 @@ export const THUMB_ORIGINAL_MAX_BYTES = 15 * 1024 * 1024;
 
 export type Source = { variant: Variant; expectedSha256: string | null };
 
+/** Copies tried in order (D73): thumbnails from the small copies first, previews / viewers from the large ones. */
+const THUMB_COPIES: readonly CopyVariant[] = ["w512", "w384", "w1024", "w1600"];
+const PREVIEW_COPIES: readonly CopyVariant[] = ["w1024", "w1600"];
+
 /**
- * Thumbnail: the 384 px copy, else the 1600 px copy, else the original when the browser can show it inline and it is not
- * huge. Preview: the 1600 px copy, else the original (inline-safe images only). null = no in-page image (placeholder;
- * the file opens through /files/...).
+ * Thumbnail: the 512 px copy (384 px from older APKs), else a large copy, else the original when the browser can show it
+ * inline and it is not huge. Preview: the 1024 px copy (1600 px from older APKs), else the original (inline-safe images
+ * only). null = no in-page image (placeholder; the file opens through /files/...).
  */
 export function chooseSource(f: CachedFile, purpose: "thumb" | "preview"): Source | null {
-  const copies = purpose === "thumb" ? [f.w384 && { variant: "w384" as const, c: f.w384 }, f.w1600 && { variant: "w1600" as const, c: f.w1600 }] : [f.w1600 && { variant: "w1600" as const, c: f.w1600 }];
-  for (const x of copies) if (x) return { variant: x.variant, expectedSha256: x.c.sha256 };
+  for (const v of purpose === "thumb" ? THUMB_COPIES : PREVIEW_COPIES) {
+    const c = f[v];
+    if (c) return { variant: v, expectedSha256: c.sha256 };
+  }
   if (!hasThumbnail(f.mime)) return null;
   if (purpose === "thumb" && (f.original.size ?? 0) > THUMB_ORIGINAL_MAX_BYTES) return null;
   return { variant: "original", expectedSha256: f.original.sha256 };

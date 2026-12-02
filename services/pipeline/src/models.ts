@@ -16,7 +16,7 @@ export interface LabelRequest {
   /** For the manual stand-in only: what a human needs to answer (no personal data beyond the image / text). */
   meta: {
     evidence_id: string; template_id: string | null; pipeline_version: string; categories: string[]; fields: string[];
-    /** primary (~384 px) or escalation (high resolution, transcript asked for: D56) */
+    /** primary (~512 px) or escalation (high resolution, transcript asked for: D56) */
     role?: 'primary' | 'escalation';
     input_source?: string;
     image_edge?: number | null;
@@ -67,8 +67,8 @@ export function createApiModel(ref: ModelRef, apiKey: string, opts: {
 // <dir>/prompts/<sha12>.txt          system prompt (one per template version; same text the model gets)
 // <dir>/requests/<id>.json           what to answer: evidence id, template, allowed codes / field keys,
 //                                    instruction, prompt file, image file
-// <dir>/requests/<id>.jpg | .txt     the image the model would see (~384 px; for an escalation request, id
-//                                    ending in +esc, the 1600 px copy or the original at LABEL_ESCALATION_EDGE,
+// <dir>/requests/<id>.jpg | .txt     the image the model would see (~512 px; for an escalation request, id
+//                                    ending in +esc, the 1024 px copy, the legacy 1600 px copy or the original at LABEL_ESCALATION_EDGE,
 //                                    and the instruction asks for a transcript), or the PDF text
 // <dir>/answers/<id>.json            THE ANSWER (written by the person / agent): the model's JSON answer,
 //                                    optionally with "model": "provider/model-id" naming who answered

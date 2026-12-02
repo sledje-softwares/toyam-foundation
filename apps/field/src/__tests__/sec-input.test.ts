@@ -216,9 +216,9 @@ describe('corrupt persisted rows', () => {
 
 describe('device OCR text limits', () => {
   const engineWith = (text: string): OcrEngine => ({
-    version: 'v', recognize: async () => ({ width: 1600, height: 1200, latin: { blocks: [{ lines: [{ text, frame: { left: 0, top: 0, width: 100, height: 20 }, confidence: 0.9 }] }] } }),
+    version: 'v', recognize: async () => ({ width: 2048, height: 1536, latin: { blocks: [{ lines: [{ text, frame: { left: 0, top: 0, width: 100, height: 20 }, confidence: 0.9 }] }] } }),
   });
-  const file = { evidence_type: 'photo', copies: [{ width: 1600, local_path: 'file:///x.jpg' }] } as never;
+  const file = { evidence_type: 'photo', mime_type: 'image/jpeg', local_path: 'file:///x.jpg' } as never;
   it('output is capped at the record_device_ocr limits', async () => {
     const r = await readPhoto(engineWith('ab '.repeat(50_000)), file, null);
     expect(r!.text.length).toBeLessThanOrEqual(OCR_MAX_TEXT);

@@ -8,7 +8,7 @@ import { threadOutboxLabel } from '../ui-logic/threadMenu';
 import {
   applyLocalReads, chipLabel, confirmDelivery, confirmedIds, deliveryItems, DELIVERED_KEEP_MS, emptyDelivery, fileKind, gridLayout,
   LABEL, mergeThread, newlyStored, outboxFileStates, pendingStatus, readMark, restoreDelivery, rowFallbackText, rowMeta, serverTick,
-  stableOrder, STATUS, trackDelivery, type MergeInput, type ServerFile,
+  stableOrder, STATUS, trackDelivery, type MergeInput, type ServerFile, videoTile, isTile, chipCompressing, videoProblem,
 } from './model';
 
 const NOW = new Date('2026-11-19T12:00:00Z');
@@ -28,7 +28,7 @@ const msg = (id: string, over: Partial<Msg> = {}): Msg => ({
 });
 const sfile = (id: string, messageId: string, over: Partial<ServerFile> = {}): ServerFile => ({
   id, message_id: messageId, evidence_type: 'photo', mime_type: 'image/jpeg', size_bytes: 1000, original_filename: `${id}.jpg`,
-  sha256: `sha-${id}`, copies: [384, 1600], processing: 'pending', ...over,
+  sha256: `sha-${id}`, copies: [512, 1024], processing: 'pending', ...over,
 });
 const base = (over: Partial<MergeInput> = {}): MergeInput => ({
   server: [], files: [], outbox: [], me: ME, staffLastReadAt: null, send: { online: true, paused: false, next_retry_at: null }, now: NOW, ...over,
@@ -165,13 +165,20 @@ describe('mergeThread', () => {
   });
 
   it('the phone keeps its local copies as sources on the server row while they exist', () => {
-    const f = file('x', { copies: [{ width: 384, local_path: 'file:///outbox/copy-x-w384.jpg', sha256: 'c', size_bytes: 1, pixel_width: 384, pixel_height: 288, storage_path: null, attempts: 0 }] });
+    const f = file('x', { copies: [{ width: 512, local_path: 'file:///outbox/copy-x-w512.jpg', sha256: 'c', size_bytes: 1, pixel_width: 512, pixel_height: 384, storage_path: null, attempts: 0 }] });
     const rows = mergeThread(base({
       outbox: [item('cm', { state: 'stored', message_id: 'm9' }, [f])],
       server: [msg('m9', { sender_id: ME, kind: 'media', client_message_id: 'cm' })],
       files: [sfile('ev', 'm9', { sha256: 'sha-x' })],
     }));
-    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w384: 'file:///outbox/copy-x-w384.jpg', w1600: null });
+    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w512: 'file:///outbox/copy-x-w512.jpg', w1024: null });
+  });
+
+  it('copies of an item saved by an app before D73 (384 / 1600) serve the same slots', () => {
+    const copy = (w: number) => ({ width: w as 384 | 1600, local_path: `file:///outbox/copy-x-w${w}.jpg`, sha256: 'c', size_bytes: 1, pixel_width: w, pixel_height: w, storage_path: null, attempts: 0 });
+    const f = file('x', { copies: [copy(1600), copy(384)] });
+    const rows = mergeThread(base({ outbox: [item('cm', { state: 'stored', message_id: 'm9' }, [f])] }));
+    expect(rows[0]!.images[0]!.local).toEqual({ original: null, w512: 'file:///outbox/copy-x-w384.jpg', w1024: 'file:///outbox/copy-x-w1600.jpg' });
   });
 
   it('pending items show local files with per-file state; originals only while pending', () => {
@@ -393,5 +400,81 @@ describe('stableOrder (no jumps)', () => {
     expect(stableOrder(once, k('s1', 'o2', 'c1', 'n3'))).toEqual(once);
     expect(stableOrder(['s1', 'gone', 'c1'], k('s1', 'c1'))).toEqual(['s1', 'c1']);
     expect(stableOrder(['s1'], k('s0', 's1'))).toEqual(['s0', 's1']);
+  });
+});
+
+describe('video tiles (D74)', () => {
+  const vfile = (id: string, over: Partial<OutboxFile> = {}): OutboxFile => file(id, {
+    local_path: `file:///outbox/${id}.mp4`, mime_type: 'video/mp4', ext: 'mp4', evidence_type: 'video', ...over,
+  });
+  const readyVideo = (frame: boolean, duration = 83_000): Partial<OutboxFile> => ({
+    video: {
+      stage: 'ready', frame, attempts: 0, problem: null,
+      media: { duration_ms: duration, width: 1280, height: 720, recorded_at: null, original_sha256: 'a'.repeat(64), original_size_bytes: 9, original_mime: 'video/mp4', transcoded: true },
+    },
+    copies: frame ? [{ width: 512, local_path: 'file:///outbox/copy-v-w512.jpg', sha256: 'f'.repeat(64), size_bytes: 1, pixel_width: 512, pixel_height: 288, storage_path: null, attempts: 0 }] : [],
+  });
+
+  it('a video with its frame is a tile next to the photos (message order); without one it stays a chip', () => {
+    const it0 = item('m1', {}, [file('p1'), vfile('v1', readyVideo(true)), vfile('v2', readyVideo(false)), file('p2')]);
+    const [row] = mergeThread(base({ outbox: [it0] }));
+    expect(row!.tiles.map((f) => f.key)).toEqual(['sha-p1', 'sha-v1', 'sha-p2']);
+    expect(row!.images.map((f) => f.key)).toEqual(['sha-p1', 'sha-p2']); // the viewer gets photos only
+    expect(row!.others.map((f) => f.key)).toEqual(['sha-v2']);
+    const v = row!.tiles[1]!;
+    expect(v).toMatchObject({ kind: 'video', frame: true, durationMs: 83_000, local: { w512: 'file:///outbox/copy-v-w512.jpg', original: 'file:///outbox/v1.mp4' } });
+    expect(videoTile(v)).toEqual({ duration: '1:23' });
+    expect(isTile(row!.others[0]!)).toBe(false);
+  });
+
+  it('server videos: a tile once the 512 px frame is recorded, duration from media_info; old videos stay chips', () => {
+    const m = msg('s1', { kind: 'media', sender_id: 'office' });
+    const rows = mergeThread(base({
+      server: [m],
+      files: [
+        sfile('v1', 's1', { evidence_type: 'video', mime_type: 'video/mp4', copies: [512], duration_ms: 3_723_000 }),
+        sfile('v2', 's1', { evidence_type: 'video', mime_type: 'video/mp4', copies: [] }),
+      ],
+    }));
+    expect(rows[0]!.tiles).toHaveLength(1);
+    expect(rows[0]!.tiles[0]).toMatchObject({ kind: 'video', frame: true, durationMs: 3_723_000 });
+    expect(videoTile(rows[0]!.tiles[0]!)).toEqual({ duration: '1:02:03' });
+    expect(rows[0]!.others[0]).toMatchObject({ kind: 'video', frame: false, durationMs: null });
+    expect(videoTile(rows[0]!.others[0]!)).toEqual({ duration: null }); // pill hidden
+  });
+
+  it('an own video known on both sides keeps the phone frame and duration until the server has them', () => {
+    const f = vfile('v1', { ...readyVideo(true), storage_path: 'x' });
+    const it0 = item('c1', { state: 'stored', message_id: 's1' }, [f]);
+    const rows = mergeThread(base({
+      server: [msg('s1', { kind: 'media', sender_id: ME, client_message_id: 'c1' })],
+      files: [sfile('e1', 's1', { evidence_type: 'video', mime_type: 'video/mp4', sha256: 'sha-v1', copies: [] })],
+      outbox: [it0],
+    }));
+    expect(rows[0]!.tiles[0]).toMatchObject({ evidenceId: 'e1', frame: true, durationMs: 83_000 });
+  });
+
+  it('while compressing: chip "Compressing 45 %", row "Compressing video 45 %"', () => {
+    const f = vfile('v1', { video: { stage: 'pending', media: null, frame: false, attempts: 0, problem: null } });
+    const it0 = item('m1', {}, [f]);
+    const [row] = mergeThread(base({ outbox: [it0], compressing: { v1: 0.45 } }));
+    expect(row!.tiles).toEqual([]);
+    expect(row!.others[0]!.compressing).toBe(0.45);
+    expect(chipCompressing(row!.others[0]!)).toBe('Compressing 45 %');
+    expect(row!.label).toBe('Compressing video 45 %');
+    const [later] = mergeThread(base({ outbox: [it0] }));
+    expect(chipCompressing(later!.others[0]!)).toBeNull();
+    expect(later!.label).toBe(LABEL.saved);
+  });
+
+  it('a set-aside video says why, without Retry', () => {
+    const f = vfile('v1', { video: { stage: 'pending', media: null, frame: false, attempts: 3, problem: 'This video is too long to send.' } });
+    const it0 = item('m1', { state: 'held', held_reason: 'video' }, [f]);
+    const [row] = mergeThread(base({ outbox: [it0] }));
+    expect(row!.status).toBe('This video is too long to send.');
+    expect(row!.label).toBe(LABEL.videoHeld);
+    expect(row!.retry).toBe(false);
+    expect(videoProblem(it0)).toBe('This video is too long to send.');
+    expect(clockSheetView(it0, NOW).body).toBe('This video is too long to send.');
   });
 });

@@ -11,7 +11,7 @@ import { getFileLinks, isVariant, linkErrorMessage, linkKey } from "@/lib/eviden
 import { LINK_BATCH, type LinkInfo } from "./core";
 import { parseIdList } from "./view-core";
 
-/** Links for up to 50 evidence ids in one variant (`w384`, `w1600` or `original`). Keys are the lower-cased ids. */
+/** Links for up to 50 evidence ids in one variant (`w512`, `w1024`, `w384`, `w1600` or `original`). Keys are the lower-cased ids. */
 export async function fileCacheLinks(ids: unknown, variant: unknown): Promise<Record<string, LinkInfo>> {
   await requireRole(STAFF_ROLES);
   const list = parseIdList(ids, LINK_BATCH);

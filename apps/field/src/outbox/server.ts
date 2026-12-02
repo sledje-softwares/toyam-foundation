@@ -1,7 +1,7 @@
 // Server calls the outbox needs, behind interfaces so the engine is tested with fakes.
 // Real implementations: signedInServer.ts (JWT, post_thread_message / report_outbox_status) and
 // drainServer.ts (field-drain edge function after remote sign-out).
-import type { OcrBlock } from './types';
+import type { CopyWidth, LegacyCopyWidth, MediaInfo, OcrBlock } from './types';
 
 /**
  * transient     network, 5xx, timeouts: retry with backoff
@@ -60,6 +60,8 @@ export interface PostItem {
   category_code: string | null;
   device_info?: Record<string, unknown>;
   exif?: Record<string, unknown>;
+  /** D74: videos only — duration, upright size, creation time and the picked file's hash / size / type. */
+  media?: MediaInfo;
 }
 
 export interface PostMessage {
@@ -85,7 +87,7 @@ export interface DerivativePresignRequest {
   case_id: string;
   task_id: string;
   original_sha256: string;
-  copies: { width: 384 | 1600; sha256: string; size_bytes: number }[];
+  copies: { width: CopyWidth | LegacyCopyWidth; sha256: string; size_bytes: number }[];
 }
 
 export interface DerivativePresign {
@@ -99,7 +101,7 @@ export interface DerivativePresign {
 export interface DerivativeRecord {
   case_id: string;
   original_sha256: string;
-  width: 384 | 1600;
+  width: CopyWidth | LegacyCopyWidth;
   storage_path: string;
   sha256: string;
   size_bytes: number;
@@ -107,11 +109,14 @@ export interface DerivativeRecord {
   pixel_height: number;
 }
 
-/** record_device_ocr (20261119600000): the OCR of one photo's 1600 px copy. */
+/**
+ * record_device_ocr (20261119600000, D73 20261201000000): the OCR of one photo. `source_width` = long
+ * edge in px of the upright image read (the original since D73); blocks are in its pixels.
+ */
 export interface OcrRecord {
   case_id: string;
   original_sha256: string;
-  source_width: 1600;
+  source_width: number;
   engine_version: string;
   lang: string | null;
   text: string;

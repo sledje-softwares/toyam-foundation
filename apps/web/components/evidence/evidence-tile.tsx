@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { fileHref } from "@/lib/evidence-view-core";
 import { formatRelativeDay } from "@/lib/format";
-import { CAPTURE_LABELS, fileTypeTag, isDimmed, primaryLabel, type EvidenceItem } from "@/lib/evidence-item";
+import { CAPTURE_LABELS, fileTypeTag, formatClipDuration, isDimmed, primaryLabel, videoLabel, type EvidenceItem } from "@/lib/evidence-item";
+import { chooseSource } from "@/lib/file-cache/view-core";
 import { flowSpan, isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
 import { useRovingFocus } from "@/components/ui";
 import { CachedImage } from "./cached-image";
@@ -13,15 +14,62 @@ import { Icon, SOURCE_ICONS, TILE_BUTTON } from "./icons";
 // Thumbnail
 // ---------------------------------------------------------------------
 /** What a thumbnail needs: the cached file (null for notes / no stored file) and enough to draw a type tag. */
-export type ThumbFile = Pick<EvidenceItem, "file" | "name" | "mime" | "type"> & { noteText?: string | null };
+export type ThumbFile = Pick<EvidenceItem, "file" | "name" | "mime" | "type" | "media"> & { noteText?: string | null };
+
+/** A video whose phone sent a poster frame (D74: its 512 px copy). Without one the thumbnail stays a type tag. */
+export function hasVideoFrame(f: Pick<ThumbFile, "type" | "file">): boolean {
+  return f.type === "video" && Boolean(f.file && chooseSource(f.file, "thumb"));
+}
 
 /**
- * The file's 384 px copy (cover), else a type tag ("PDF", "MP4") or the note's text. Purely visual and decorative
- * (alt=""): wrap it in a button / link that names the file. Usable on its own, e.g. 64 px attachments in the thread:
- *
- *   <button onClick={open} aria-label={`View ${name}`}><EvidenceThumb file={f} className="size-16 rounded-md" /></button>
+ * Over a video's frame: a play glyph in a dark translucent circle, centred, and the clip's length bottom-right on a dark
+ * pill ("1:23"; hidden when unknown). Decorative: the control around the thumbnail names the clip (videoLabel).
+ * `compact` for thumbnails under ~4 rem (thread attachments, list rows).
  */
-export function EvidenceThumb({ file: f, className = "size-16 rounded-md", fit = "cover" }: { file: ThumbFile; className?: string; fit?: "cover" | "contain" }) {
+function VideoOverlay({ durationMs, compact }: { durationMs: number | null | undefined; compact: boolean }) {
+  const duration = formatClipDuration(durationMs);
+  return (
+    <span aria-hidden="true" className="pointer-events-none absolute inset-0">
+      <span className="absolute inset-0 flex items-center justify-center">
+        <span className={`flex items-center justify-center rounded-full bg-black/55 text-white ring-1 ring-white/25 ${compact ? "size-6" : "size-10"}`}>
+          <svg viewBox="0 0 24 24" className={compact ? "ml-px size-3" : "ml-0.5 size-5"} fill="currentColor" focusable="false">
+            <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" />
+          </svg>
+        </span>
+      </span>
+      {duration && (
+        <span
+          className={`absolute rounded bg-black/70 font-medium tabular-nums leading-none text-white ${
+            compact ? "right-0.5 bottom-0.5 px-1 py-0.5 text-[10px]" : "right-1.5 bottom-1.5 px-1.5 py-1 text-[11px]"
+          }`}
+        >
+          {duration}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The file's 512 px copy (384 px from older APKs; cover), else a type tag ("PDF", "MP4") or the note's text. A video with a
+ * poster frame (D74) shows the frame with a play glyph and its length (VideoOverlay); without one, the type tag as before.
+ * Purely visual and decorative (alt=""): wrap it in a button / link that names the file (for a video, add videoLabel:
+ * "Video, 1 min 23 s"). Usable on its own, e.g. 64 px attachments in the thread:
+ *
+ *   <button onClick={open} aria-label={`View ${name}`}><EvidenceThumb file={f} className="size-16 rounded-md" compact /></button>
+ */
+export function EvidenceThumb({
+  file: f,
+  className = "size-16 rounded-md",
+  fit = "cover",
+  compact = false,
+}: {
+  file: ThumbFile;
+  className?: string;
+  fit?: "cover" | "contain";
+  /** Small thumbnail (under ~4 rem): a smaller play glyph and duration pill. */
+  compact?: boolean;
+}) {
   const tag = fileTypeTag(f.mime, f.type, f.name);
   const fallback = (
     <span aria-hidden="true" className="flex flex-col items-center gap-0.5 text-text-muted">
@@ -29,17 +77,20 @@ export function EvidenceThumb({ file: f, className = "size-16 rounded-md", fit =
       <span className="text-[10px] font-semibold tracking-wide">{tag}</span>
     </span>
   );
+  const frame = hasVideoFrame(f);
   return (
-    <span className={`relative flex items-center justify-center overflow-hidden bg-slate-100 ${className}`}>
+    <span className={`relative flex items-center justify-center overflow-hidden ${frame ? "bg-slate-800" : "bg-slate-100"} ${className}`}>
       {f.type === "note" && f.noteText ? (
         <span aria-hidden="true" className="line-clamp-4 p-2 text-left text-xs italic leading-snug text-text-muted">
           “{f.noteText}”
         </span>
       ) : f.file ? (
-        <CachedImage file={f.file} purpose="thumb" alt="" placeholder={fallback} className={`size-full ${fit === "cover" ? "object-cover" : "object-contain"}`} />
+        // A video's frame loads over a dark ground (no type tag behind the play glyph while it loads).
+        <CachedImage file={f.file} purpose="thumb" alt="" placeholder={frame ? null : fallback} className={`size-full ${fit === "cover" ? "object-cover" : "object-contain"}`} />
       ) : (
         fallback
       )}
+      {frame && <VideoOverlay durationMs={f.media?.durationMs} compact={compact} />}
     </span>
   );
 }
@@ -168,6 +219,7 @@ export function EvidenceTile({
 }) {
   const label = primaryLabel(f.labels);
   const chips = tileChips(f, { inSetAsideGroup, showMatch });
+  const video = videoLabel(f);
   const dim = isDimmed(f) && !inSetAsideGroup;
   const openBtn = (
     <button
@@ -176,7 +228,7 @@ export function EvidenceTile({
       onClick={onOpen}
       aria-haspopup="dialog"
       className="absolute inset-0 z-0 rounded-md focus-visible:outline-offset-[-2px]"
-      aria-label={`View ${f.name}${label ? `, ${label.name}` : ""}${stack ? `, ${stack} similar ${stack === 1 ? "file" : "files"}` : ""}`}
+      aria-label={`View ${f.name}${video ? `, ${video.toLowerCase()}` : ""}${label ? `, ${label.name}` : ""}${stack ? `, ${stack} similar ${stack === 1 ? "file" : "files"}` : ""}`}
     />
   );
   const stackBtn =
@@ -200,7 +252,7 @@ export function EvidenceTile({
     return (
       <article className={`${frame} flex min-h-14 items-center gap-3 px-2 py-1.5`}>
         {openBtn}
-        <EvidenceThumb file={f} className="pointer-events-none size-11 shrink-0 rounded" />
+        <EvidenceThumb file={f} className="pointer-events-none size-11 shrink-0 rounded" compact />
         <span className="pointer-events-none flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-sm" title={f.name}>

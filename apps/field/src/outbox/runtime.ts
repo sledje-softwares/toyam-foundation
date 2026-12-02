@@ -10,12 +10,14 @@ import { openSqliteStore } from './sqliteStore';
 import { fileTransport, freeDiskBytes, removeSandboxFile } from './transport';
 import { makeCopies } from '../capture/copies';
 import { copyEngine } from '../capture/copiesNative';
-import { lowStorage } from './selectors';
+import { LOW_STORAGE_BLOCK_BYTES, lowStorage } from './selectors';
+import { prepareVideo } from '../capture/video';
+import { videoEngine } from '../media/native';
 import { cachedCategoryName } from '../capture/useCaptureContext';
 import { readPhoto } from '../ocr/read';
 import { ocrEngine } from '../ocr/native';
 import { seedFile } from '../thread/fileStore';
-import { cacheKey } from '../thread/sources';
+import { cacheKey, copyVariant } from '../thread/sources';
 
 export const randomBytes = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
 export const newUuid = (): string => uuidV4(randomBytes(16));
@@ -43,14 +45,26 @@ export function getOutbox(): Promise<Outbox> {
           }
           const copies = await makeCopies(copyEngine, f, f.id);
           // the thread shows the photo from these copies, before and after the outbox deletes them (gap 6/7)
-          for (const c of copies) await seedFile(cacheKey(f.sha256, c.width === 384 ? 'w384' : 'w1600'), c.local_path);
+          for (const c of copies) {
+            const variant = copyVariant(c.width);
+            if (variant) await seedFile(cacheKey(f.sha256, variant), c.local_path);
+          }
           return copies;
         },
-        // gap 35: text of the 1600 px copy + a short description, read on the phone (best effort)
+        // gap 35: text of the original photo (D73) + a short description, read on the phone (best effort)
         readOcr: async (f, it) => {
           if (!ocrEngine) return null;
           return readPhoto(ocrEngine, f, await cachedCategoryName(it.case_id, it.category_code));
         },
+        // D74: compress picked / shared videos and make their poster frame (module toyam-media; none = sent as picked)
+        prepareVideo: videoEngine
+          ? async (f, attempt, onProgress) => {
+              const res = await prepareVideo(videoEngine!, f, f.id, { attempt, reserveBytes: LOW_STORAGE_BLOCK_BYTES, nowMs: Date.now(), onProgress });
+              // the thread shows the video's frame as a tile from this cache slot (same as a photo's 512 px copy)
+              if (res.kind === 'ready' && res.frame) await seedFile(cacheKey(res.upload.sha256, 'w512'), res.frame.local_path);
+              return res;
+            }
+          : undefined,
         log: (m) => console.log(m),
       });
       await outbox.init();

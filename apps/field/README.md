@@ -36,7 +36,12 @@ Environment (`apps/field/.env`, gitignored):
 ## Native modules of our own
 
 `modules/toyam-ocr` — local Expo module (autolinked from `modules/`, no config plugin): ML Kit text recognition with the
-bundled Latin and Devanagari models (device OCR of the 1600 px photo copies, docs/11 "Device OCR and description").
+bundled Latin and Devanagari models (device OCR of the original photos since D73, upright via EXIF; docs/11 "Device OCR and description").
+
+`modules/toyam-media` — local Expo module (D74 videos): androidx.media3 Transformer 1.9.0 compresses picked / shared videos
+to MP4 (H.264 + AAC, short edge ≤ 720, ~2.5 Mbit/s, ≤ 30 fps) and `MediaMetadataRetriever` gives metadata and the poster
+frame. Decisions in `src/capture/video.ts`; engine wiring in `src/outbox/outbox.ts` ("Videos (D74)" in `src/outbox/README.md`);
+API in `modules/toyam-media/README.md`. Without the module (older build) videos go as picked (300 MB cap, chip only).
 
 Share target (5.6): `expo-share-intent` (config plugin in `app.json` adds the Android `SEND` / `SEND_MULTIPLE`
 intent filters at prebuild), handled in `src/ui/ShareIntake.tsx`, `src/share/`, `app/share.tsx` (docs/11 "Share to Toyam").

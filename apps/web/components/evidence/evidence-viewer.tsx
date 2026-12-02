@@ -9,6 +9,7 @@ import {
   CAPTURE_LABELS,
   cardStates,
   fileTypeTag,
+  formatClipDuration,
   labelOrigin,
   labelPercent,
   servedLabel,
@@ -59,8 +60,8 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 type Ready = { variant: Variant; naturalWidth: number; naturalHeight: number };
 
 /**
- * The image area: the 1600 px copy (or an inline-safe original) over a blurred 384 px placeholder. Click (or z / +)
- * toggles fit ⇄ 100 %; at 100 % drag or scroll to pan, and the point clicked stays under the pointer.
+ * The image area: the 1024 px copy (1600 px from older APKs, or an inline-safe original) over a blurred 512 px
+ * placeholder. Click (or z / +) toggles fit ⇄ 100 %; at 100 % drag or scroll to pan, and the point clicked stays under the pointer.
  */
 function Stage({ f, zoomed, setZoomed, onReady, ready }: { f: EvidenceItem; zoomed: boolean; setZoomed: (z: boolean) => void; onReady: (r: Ready) => void; ready: Ready | null }) {
   const stage = useRef<HTMLDivElement>(null);
@@ -227,6 +228,9 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
     ["Received", formatDmyHm(f.server_received_at)],
     ...(f.taskTitle ? ([["Task", f.taskTitle]] as [string, React.ReactNode][]) : []),
     ["Type", [f.mime, fileSize(size)].filter(Boolean).join(" · ") || "—"],
+    ...(f.type === "video" && formatClipDuration(f.media?.durationMs)
+      ? ([["Length", formatClipDuration(f.media?.durationMs)]] as [string, React.ReactNode][])
+      : []),
     ...(ready ? ([["Showing", servedLabel(ready.variant, ready.variant === "original" ? null : ready.naturalWidth)]] as [string, React.ReactNode][]) : []),
   ];
   return (
@@ -356,7 +360,7 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
 }
 
 /**
- * Evidence viewer: a large card (a bottom sheet on phones) with the image at 1600 px (zoomable), every label with who set
+ * Evidence viewer: a large card (a bottom sheet on phones) with the image at 1024 px (zoomable), every label with who set
  * it, the AI description, transcript, OCR text, comments and the file facts, plus View / Download original.
  * ← / → (or the arrows) move through `items`; Esc closes; focus is trapped by the dialog and returns to the opener.
  *

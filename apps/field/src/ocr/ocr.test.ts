@@ -4,12 +4,12 @@ import type { OutboxFile } from '../outbox/types';
 import { mergeReadings, overlap, type NativeLine, type NativeOcrResult } from './blocks';
 import { DESCRIPTION_MAX, describePhoto, guessKind, meaningful } from './describe';
 import { maskAadhaar } from './mask';
-import { OCR_MAX_BLOCKS, type OcrEngine, readPhoto } from './read';
+import { OCR_MAX_BLOCKS, type OcrEngine, readPhoto, sourceEdge } from './read';
 
 const line = (text: string, left: number, top: number, width = 200, height = 30, confidence: number | null = 0.9): NativeLine => ({
   text, frame: { left, top, width, height }, confidence,
 });
-const result = (latin: NativeLine[], devanagari: NativeLine[] = [], w = 1600, h = 1200): NativeOcrResult => ({
+const result = (latin: NativeLine[], devanagari: NativeLine[] = [], w = 2048, h = 1536): NativeOcrResult => ({
   width: w, height: h, latin: { blocks: [{ lines: latin }] }, devanagari: { blocks: [{ lines: devanagari }] },
 });
 
@@ -73,7 +73,7 @@ describe('mergeReadings (block mapping)', () => {
   });
 
   it('no text: empty text, no blocks, null confidence and language; missing confidences ignored', () => {
-    const none = mergeReadings({ width: 1600, height: 1200, latin: { blocks: [] } });
+    const none = mergeReadings({ width: 2048, height: 1536, latin: { blocks: [] } });
     expect(none).toMatchObject({ text: '', blocks: [], mean_confidence: null, lang: null, coverage: 0 });
     expect(mergeReadings(result([line('abc', 0, 0, 10, 10, null)])).mean_confidence).toBeNull();
   });
@@ -87,11 +87,11 @@ describe('mergeReadings (block mapping)', () => {
 describe('describePhoto', () => {
   it('uses the operator tag and the first three meaningful lines', () => {
     expect(describePhoto({ categoryName: 'Registration certificate', lines: ['MH 12 AB 3456', '~~', 'Owner R KUMAR', 'Valid 2030', 'Fuel PETROL'], coverage: 0.3 }))
-      .toBe('Registration certificate; text read from the 1600 px copy: MH 12 AB 3456 · Owner R KUMAR · Valid 2030');
+      .toBe('Registration certificate; text read from the photo: MH 12 AB 3456 · Owner R KUMAR · Valid 2030');
   });
 
   it('guesses Photo / Document from text density without a tag', () => {
-    expect(describePhoto({ categoryName: null, lines: ['MH12AB3456'], coverage: 0.01 })).toBe('Photo; text read from the 1600 px copy: MH12AB3456');
+    expect(describePhoto({ categoryName: null, lines: ['MH12AB3456'], coverage: 0.01 })).toBe('Photo; text read from the photo: MH12AB3456');
     expect(describePhoto({ categoryName: null, lines: ['Tax invoice'], coverage: 0.2 })).toMatch(/^Document; /);
     expect(guessKind(Array(8).fill('line of some text'), 0.05)).toBe('Document');
     expect(guessKind(['a'], 0)).toBe('Photo');
@@ -110,7 +110,7 @@ describe('describePhoto', () => {
 
   it('keeps Aadhaar-like numbers as read (D55) and drops duplicates / noise', () => {
     expect(describePhoto({ categoryName: 'ID card', lines: ['2345 6789 0123', '2345 6789 0123', '|||'], coverage: 0.1 }))
-      .toBe('ID card; text read from the 1600 px copy: 2345 6789 0123');
+      .toBe('ID card; text read from the photo: 2345 6789 0123');
     expect(meaningful('ab')).toBe(false);
     expect(meaningful('रजिस्ट्रेशन')).toBe(true);
   });
@@ -122,8 +122,8 @@ describe('readPhoto (the read step)', () => {
     evidence_type: 'photo', device_captured_at: '2026-11-19T10:00:00Z', gps: null, capture_source: 'camera',
     original_filename: null, checklist_item_id: null, storage_path: null, bytes_sent: 0,
     copies: [
-      { width: 1600, local_path: 'file:///o/copy-f1-w1600.jpg', sha256: 'b'.repeat(64), size_bytes: 1, pixel_width: 1600, pixel_height: 1200, storage_path: null, attempts: 0 },
-      { width: 384, local_path: 'file:///o/copy-f1-w384.jpg', sha256: 'c'.repeat(64), size_bytes: 1, pixel_width: 384, pixel_height: 288, storage_path: null, attempts: 0 },
+      { width: 1024, local_path: 'file:///o/copy-f1-w1024.jpg', sha256: 'b'.repeat(64), size_bytes: 1, pixel_width: 1024, pixel_height: 768, storage_path: null, attempts: 0 },
+      { width: 512, local_path: 'file:///o/copy-f1-w512.jpg', sha256: 'c'.repeat(64), size_bytes: 1, pixel_width: 512, pixel_height: 384, storage_path: null, attempts: 0 },
     ],
     ...over,
   });
@@ -136,25 +136,49 @@ describe('readPhoto (the read step)', () => {
     },
   });
 
-  it('reads the 1600 px copy and returns the result as read with its description', async () => {
+  it('reads the original (D73) and returns the result as read, source_width = its long edge', async () => {
     const seen: string[] = [];
-    const o = await readPhoto(engine(result([line('Aadhaar 2345 6789 0123', 10, 10)]), seen), file(), 'ID card');
-    expect(seen).toEqual(['file:///o/copy-f1-w1600.jpg']);
+    const o = await readPhoto(engine(result([line('Aadhaar 2345 6789 0123', 10, 10)], [], 2048, 1536), seen), file(), 'ID card');
+    expect(seen).toEqual(['file:///o/f1.jpg']);
     expect(o).toMatchObject({
-      engine_version: 'mlkit-test', lang: 'latin', text: 'Aadhaar 2345 6789 0123', source_width: 1600, attempts: 0,
-      description: 'ID card; text read from the 1600 px copy: Aadhaar 2345 6789 0123',
+      engine_version: 'mlkit-test', lang: 'latin', text: 'Aadhaar 2345 6789 0123', source_width: 2048, attempts: 0,
+      description: 'ID card; text read from the photo: Aadhaar 2345 6789 0123',
     });
+    expect(o!.blocks[0]!.bbox).toEqual([10, 10, 200, 30]); // pixels of the image read, unscaled
   });
 
-  it('nothing for videos, photos without a 1600 px copy, or a failing engine', async () => {
+  it('portrait (EXIF rotation applied by ML Kit): source_width is the upright long edge, i.e. the height', async () => {
+    const o = await readPhoto(engine(result([line('MH 12', 100, 1800)], [], 1536, 2048)), file(), null);
+    expect(o).toMatchObject({ source_width: 2048 });
+    expect(o!.blocks[0]!.bbox).toEqual([100, 1800, 200, 30]);
+  });
+
+  it('a small picked image kept byte for byte is read at its own size (under 1024 is fine)', async () => {
+    const o = await readPhoto(engine(result([line('Bill', 5, 5)], [], 800, 600)), file({ copies: [] }), null);
+    expect(o).toMatchObject({ source_width: 800, text: 'Bill' });
+  });
+
+  it('nothing for videos, other image types, a failing engine, or an image outside 256..8192 px', async () => {
     expect(await readPhoto(engine(result([])), file({ evidence_type: 'video' }), null)).toBeNull();
-    expect(await readPhoto(engine(result([])), file({ copies: [] }), null)).toBeNull();
+    expect(await readPhoto(engine(result([])), file({ mime_type: 'image/gif' }), null)).toBeNull();
     expect(await readPhoto(engine(new Error('decode failed')), file(), null)).toBeNull();
+    expect(await readPhoto(engine(result([line('x y z', 0, 0)], [], 200, 150)), file(), null)).toBeNull();
+    expect(await readPhoto(engine(result([line('x y z', 0, 0)], [], 9000, 100)), file(), null)).toBeNull();
+  });
+
+  it('sourceEdge: rounded long edge within 256..8192, else null', () => {
+    expect(sourceEdge({ width: 2048, height: 1536 })).toBe(2048);
+    expect(sourceEdge({ width: 1536.4, height: 2047.6 })).toBe(2048);
+    expect(sourceEdge({ width: 256, height: 10 })).toBe(256);
+    expect(sourceEdge({ width: 8192, height: 8192 })).toBe(8192);
+    expect(sourceEdge({ width: 255, height: 200 })).toBeNull();
+    expect(sourceEdge({ width: 8193, height: 1 })).toBeNull();
+    expect(sourceEdge({ width: Number.NaN, height: 0 })).toBeNull();
   });
 
   it('keeps within the server limits', async () => {
     const many = Array.from({ length: OCR_MAX_BLOCKS + 10 }, (_, i) => line(`line ${i}`, 0, i * 40));
-    const o = await readPhoto(engine(result(many, [], 1600, 100_000)), file(), null);
+    const o = await readPhoto(engine(result(many, [], 2048, 8000)), file(), null);
     expect(o!.blocks).toHaveLength(OCR_MAX_BLOCKS);
   });
 });

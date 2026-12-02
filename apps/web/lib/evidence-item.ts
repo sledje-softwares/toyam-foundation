@@ -60,7 +60,62 @@ export type EvidenceItem = {
   staffOnly?: boolean;
   taskTitle?: string | null;
   noteText?: string | null;
+  /** D74: what the phone recorded about a video (evidence.media_info); null / missing = unknown (older APKs, other types). */
+  media?: VideoMedia | null;
 };
+
+// ---------------------------------------------------------------------
+// Videos (D74)
+// ---------------------------------------------------------------------
+/** The parts of `evidence.media_info` the office shows. */
+export type VideoMedia = { durationMs: number | null };
+
+/** Longest duration taken at face value (24 h); anything longer or not a finite positive number is "unknown". */
+const MAX_DURATION_MS = 24 * 3600 * 1000;
+
+/**
+ * `evidence.media_info` (jsonb, D74: `{duration_ms, width, height, recorded_at, original_sha256, …}`), read defensively:
+ * missing, malformed or a non-object value → null; a bad duration → `durationMs: null` (the tile hides it).
+ */
+export function parseVideoMedia(raw: unknown): VideoMedia | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  const d = (raw as Record<string, unknown>).duration_ms;
+  const ms = typeof d === "number" ? d : typeof d === "string" && /^\d+(\.\d+)?$/.test(d.trim()) ? Number(d) : NaN;
+  return { durationMs: Number.isFinite(ms) && ms > 0 && ms <= MAX_DURATION_MS ? Math.round(ms) : null };
+}
+
+const wholeSeconds = (ms: number) => Math.max(1, Math.round(ms / 1000));
+
+/** "0:07", "1:23", "1:02:03" for a clip's length; null when unknown. A clip under a second shows as "0:01". */
+export function formatClipDuration(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  const t = wholeSeconds(ms);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const sec = String(t % 60).padStart(2, "0");
+  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${sec}` : `${m}:${sec}`;
+}
+
+/** Spoken form for screen readers: "7 s", "1 min 23 s", "2 min", "1 h 2 min 3 s"; null when unknown. */
+export function spokenClipDuration(ms: number | null | undefined): string | null {
+  if (ms == null || !Number.isFinite(ms) || ms <= 0) return null;
+  const t = wholeSeconds(ms);
+  const parts: string[] = [];
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const s = t % 60;
+  if (h) parts.push(`${h} h`);
+  if (m) parts.push(`${m} min`);
+  if (s) parts.push(`${s} s`);
+  return parts.join(" ");
+}
+
+/** "Video, 1 min 23 s" (or "Video" when the length is unknown); null for other types. */
+export function videoLabel(f: { type: string; media?: VideoMedia | null }): string | null {
+  if (f.type !== "video") return null;
+  const d = spokenClipDuration(f.media?.durationMs);
+  return d ? `Video, ${d}` : "Video";
+}
 
 // ---------------------------------------------------------------------
 // Labels
@@ -170,9 +225,9 @@ export const CAPTURE_LABELS: Record<Enums<"capture_source">, string> = {
 // Viewer image
 // ---------------------------------------------------------------------
 /**
- * What the viewer loads: the 1600 px copy, else the original when the browser can show it (chooseSource "preview"); the
- * 384 px copy is the blurred placeholder while it loads (only when it is a different variant). main null = no in-page
- * image: the viewer shows a file card with View / Download original.
+ * What the viewer loads: the 1024 px copy (1600 px from older APKs), else the original when the browser can show it
+ * (chooseSource "preview"); the 512 px (or 384 px) copy is the blurred placeholder while it loads (only when it is a
+ * different variant). main null = no in-page image: the viewer shows a file card with View / Download original.
  */
 export function viewerSources(file: CachedFile | null): { main: Source | null; placeholder: Source | null } {
   if (!file) return { main: null, placeholder: null };
@@ -183,8 +238,8 @@ export function viewerSources(file: CachedFile | null): { main: Source | null; p
 
 /** What the image on screen is, after the reply said which bytes were served (a file without copies serves the original). */
 export function servedLabel(variant: Variant | null, width?: number | null): string {
-  if (variant === "w1600") return width ? `Copy, ${width} px wide` : "1600 px copy";
-  if (variant === "w384") return "384 px copy";
+  if (variant === "w1024" || variant === "w1600") return width ? `Copy, ${width} px wide` : `${variant.slice(1)} px copy`;
+  if (variant === "w384" || variant === "w512") return `${variant.slice(1)} px copy`;
   if (variant === "original") return "Original";
   return "";
 }

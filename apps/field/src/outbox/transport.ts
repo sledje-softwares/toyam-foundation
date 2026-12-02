@@ -30,11 +30,15 @@ export const fileTransport: Transport = {
   },
 };
 
-/** Copy a captured / shared file into the sandbox; returns the new URI. */
-export async function adoptIntoSandbox(sourceUri: string, name: string): Promise<string> {
+/**
+ * Copy a captured / shared file into the sandbox; returns the new URI. `move` (our own temp / inbox copies only, e.g. a
+ * 2 GB video, D74) moves it instead, so the phone never holds the bytes twice.
+ */
+export async function adoptIntoSandbox(sourceUri: string, name: string, move = false): Promise<string> {
   await FS.makeDirectoryAsync(OUTBOX_DIR, { intermediates: true }).catch(() => {});
   const to = `${OUTBOX_DIR}${name}`;
-  await FS.copyAsync({ from: sourceUri, to });
+  if (move) await FS.moveAsync({ from: sourceUri, to });
+  else await FS.copyAsync({ from: sourceUri, to });
   return to;
 }
 

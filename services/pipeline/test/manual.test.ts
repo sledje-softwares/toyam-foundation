@@ -10,7 +10,7 @@ const req = (over: Partial<LabelRequest> = {}): LabelRequest => ({
   requestId: 'e1.v1',
   system: 'SYSTEM PROMPT',
   instruction: 'Label this image.',
-  image: { base64: Buffer.from('jpeg-bytes').toString('base64'), mimeType: 'image/jpeg', longEdge: 384 },
+  image: { base64: Buffer.from('jpeg-bytes').toString('base64'), mimeType: 'image/jpeg', longEdge: 512 },
   meta: { evidence_id: 'e1', template_id: 'tpl1', pipeline_version: 'v1', categories: ['vehicle_photo'], fields: ['reg_number'] },
   ...over,
 });

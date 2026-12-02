@@ -6,19 +6,23 @@ import {
   cardStates,
   confidenceLevel,
   fileTypeTag,
+  formatClipDuration,
   groupByPrimaryLabel,
   isDimmed,
   isMissingColumn,
   itemDescription,
   labelOrigin,
   labelPercent,
+  parseVideoMedia,
   primaryLabel,
   servedLabel,
   shortHash,
   sortLabels,
+  spokenClipDuration,
   stepIndex,
   transcriptParagraphs,
   viewerKeyAction,
+  videoLabel,
   viewerSources,
   zoomScroll,
   UNLABELLED_GROUP,
@@ -54,6 +58,8 @@ const file = (over: Partial<CachedFile> = {}): CachedFile => ({
   mime: "image/jpeg",
   original: { sha256: SHA("a"), size: 2_000_000 },
   w384: { sha256: SHA("b"), size: 30_000, width: 384 },
+  w512: null,
+  w1024: null,
   w1600: { sha256: SHA("c"), size: 300_000, width: 1600 },
   ...over,
 });
@@ -131,7 +137,18 @@ describe("fileTypeTag", () => {
 });
 
 describe("viewerSources (variant fallback)", () => {
-  it("loads the 1600 px copy with the 384 px copy as placeholder", () => {
+  it("D73: loads the 1024 px copy with the 512 px copy as placeholder", () => {
+    const d73 = file({ w384: null, w1600: null, w512: { sha256: SHA("d"), size: 60_000, width: 512 }, w1024: { sha256: SHA("e"), size: 200_000, width: 1024 } });
+    const s = viewerSources(d73);
+    expect(s.main).toEqual({ variant: "w1024", expectedSha256: SHA("e") });
+    expect(s.placeholder).toEqual({ variant: "w512", expectedSha256: SHA("d") });
+    // only the large copy: it is also the thumb, so no placeholder
+    expect(viewerSources(file({ w384: null, w1600: null, w1024: { sha256: SHA("e"), size: 1, width: 1024 } }))).toEqual({
+      main: { variant: "w1024", expectedSha256: SHA("e") },
+      placeholder: null,
+    });
+  });
+  it("pre-D73: loads the 1600 px copy with the 384 px copy as placeholder", () => {
     const s = viewerSources(file());
     expect(s.main).toEqual({ variant: "w1600", expectedSha256: SHA("c") });
     expect(s.placeholder).toEqual({ variant: "w384", expectedSha256: SHA("b") });
@@ -154,6 +171,10 @@ describe("viewerSources (variant fallback)", () => {
   it("servedLabel follows what the reply served", () => {
     expect(servedLabel("w1600", 1600)).toBe("Copy, 1600 px wide");
     expect(servedLabel("w1600")).toBe("1600 px copy");
+    expect(servedLabel("w1024", 1024)).toBe("Copy, 1024 px wide");
+    expect(servedLabel("w1024")).toBe("1024 px copy");
+    expect(servedLabel("w512")).toBe("512 px copy");
+    expect(servedLabel("w384")).toBe("384 px copy");
     expect(servedLabel("original")).toBe("Original");
     expect(servedLabel(null)).toBe("");
   });
@@ -251,3 +272,35 @@ describe("isMissingColumn", () => {
     expect(isMissingColumn(null, "transcript")).toBe(false);
   });
 });
+
+describe("videos (D74)", () => {
+  it("parseVideoMedia reads duration_ms defensively", () => {
+    expect(parseVideoMedia({ duration_ms: 83_400, width: 1280, height: 720, recorded_at: null, transcoded: true })).toEqual({ durationMs: 83_400 });
+    expect(parseVideoMedia({ duration_ms: "7000" })).toEqual({ durationMs: 7000 });
+    for (const bad of [0, -5, Number.NaN, Infinity, "7s", null, undefined, 25 * 3600 * 1000]) {
+      expect(parseVideoMedia({ duration_ms: bad })).toEqual({ durationMs: null });
+    }
+    for (const raw of [null, undefined, "x", 5, [1, 2]]) expect(parseVideoMedia(raw)).toBeNull();
+  });
+  it("formats the clip length for the pill and for screen readers", () => {
+    expect(formatClipDuration(83_400)).toBe("1:23");
+    expect(formatClipDuration(7_000)).toBe("0:07");
+    expect(formatClipDuration(300)).toBe("0:01");
+    expect(formatClipDuration(3_723_000)).toBe("1:02:03");
+    expect(formatClipDuration(600_000)).toBe("10:00");
+    expect(formatClipDuration(null)).toBeNull();
+    expect(formatClipDuration(0)).toBeNull();
+    expect(spokenClipDuration(83_400)).toBe("1 min 23 s");
+    expect(spokenClipDuration(7_000)).toBe("7 s");
+    expect(spokenClipDuration(120_000)).toBe("2 min");
+    expect(spokenClipDuration(3_723_000)).toBe("1 h 2 min 3 s");
+    expect(spokenClipDuration(undefined)).toBeNull();
+  });
+  it("videoLabel names videos only, with the length when known", () => {
+    expect(videoLabel({ type: "video", media: { durationMs: 83_000 } })).toBe("Video, 1 min 23 s");
+    expect(videoLabel({ type: "video", media: { durationMs: null } })).toBe("Video");
+    expect(videoLabel({ type: "video" })).toBe("Video");
+    expect(videoLabel({ type: "photo", media: { durationMs: 5000 } })).toBeNull();
+  });
+});
+

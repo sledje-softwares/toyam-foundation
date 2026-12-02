@@ -1,6 +1,7 @@
 // ML Kit result → the documented evidence_ocr shape (docs/10 "Contracts"):
 //   blocks: [{ text, bbox: [x, y, w, h], conf: 0-1 | null, line: n }]   one entry per text line, in the
-//   pixel coordinates of the image that was read (the 1600 px copy), reading order, `line` = index.
+//   pixel coordinates of the upright image that was read (the original photo since D73, EXIF orientation
+//   applied by ML Kit), reading order, `line` = index.
 // Pure; the native module (modules/toyam-ocr) returns `NativeOcrResult`.
 import type { OcrBlock } from '../outbox/types';
 
@@ -24,6 +25,7 @@ export interface NativeText {
 
 /** What ToyamOcr.recognize() resolves to: one result per script model that ran. */
 export interface NativeOcrResult {
+  /** Pixel size of the upright image ML Kit read (the frames are in these pixels). */
   width: number;
   height: number;
   latin?: NativeText | null;

@@ -36,7 +36,7 @@ Android app for field operators. It should feel like the chat app they already u
 ## Sending
 
 1. Operator captures or selects files; optional caption; optional one-tap category chip (from the checklist's categories).
-2. App compresses photos (~0.5–1 MB), computes SHA-256, reads GPS (camera only), keeps EXIF. In the background it makes the 1600 px / 384 px copies (D51) and reads the text of every photo from the 1600 px copy with ML Kit (see "Device OCR and description").
+2. App compresses photos (~0.5–1 MB), computes SHA-256, reads GPS (camera only), keeps EXIF. In the background it makes the 1024 px / 512 px copies (D51, sizes D73) and reads the text of every photo from the original with ML Kit (see "Device OCR and description").
 3. Message is stored locally (app sandbox) with a new `client_message_id` → shown with 🕓.
 4. When online (WorkManager job): presigned upload to R2 for each file (edge function `evidence-upload`, contract in its README: checks `can_upload_evidence_at(task, device_captured_at)` with the operator's JWT; PUT bound to `x-amz-content-sha256` and the file size; `already_stored` skips the PUT), then `post_thread_message()` with the items. Retries reuse the same `client_message_id`, so nothing is duplicated; a file already stored is skipped.
 
@@ -57,16 +57,17 @@ Ticks only move forward. The bubble's meta line shows **"{N} files"** (from 2 fi
 
 Every message with files shows them, own messages and office messages posted to the field alike (RLS: a field user reads only evidence of their own cases' visible messages, never staff-only ones; rule 4, D32).
 
-- **Images:** a grid of square thumbnails (1 large; 2 or 4 as 2 across; 3, 5, 6 as 3 across). With more than 6 images the 6th tile shows **"+N"** (N = images not shown, the covered tile included). Thumbnails use the **384 px copy** and decode at tile size (`resizeMethod="resize"`); the server's full-size original is never loaded for a tile (only a small original ≤ 1.5 MB when there is no copy, e.g. an office photo; otherwise a placeholder tile that opens the viewer).
-- **Documents, audio, video:** a chip with an icon, the file name and size ("bill.pdf · 1.2 MB"). Duration is not stored, so it is not shown.
-- **Viewer:** tap a tile → full screen, black, swipe between the message's images ("2 of 7"), pinch to zoom (1–4×), drag to pan while zoomed, double-tap to toggle 2.5×. It uses the **1600 px copy** (or a small original ≤ 15 MB without copies), the thumbnail as a last resort. Gestures are React Native's own PanResponder: no native gesture library, so no rebuild. Below the photo: its **details and comments** panel (see "File details and comments"); **Hide** gives the photo the whole screen, a bar **"Details and comments (n)"** brings it back.
+- **Images:** a grid of square thumbnails (1 large; 2 or 4 as 2 across; 3, 5, 6 as 3 across). With more than 6 images the 6th tile shows **"+N"** (N = images not shown, the covered tile included). Thumbnails use the **512 px copy** (a legacy 384 px copy if that is all there is) and decode at tile size (`resizeMethod="resize"`); the server's full-size original is never loaded for a tile (only a small original ≤ 1.5 MB when there is no copy, e.g. an office photo; otherwise a placeholder tile that opens the viewer).
+- **Documents, audio:** a chip with an icon, the file name and size ("bill.pdf · 1.2 MB").
+- **Videos (D74):** a video the office / phone has a poster frame for shows as a thumbnail (the 512 px frame) with a play glyph and its length ("1:23", from `evidence.media_info.duration_ms`); without a frame (insurer email videos, older APKs) it stays a chip as above. Tapping opens the video as before.
+- **Viewer:** tap a tile → full screen, black, swipe between the message's images ("2 of 7"), pinch to zoom (1–4×), drag to pan while zoomed, double-tap to toggle 2.5×. It uses the **1024 px copy** (legacy 1600 px copy, or a small original ≤ 15 MB without copies), the thumbnail as a last resort. Gestures are React Native's own PanResponder: no native gesture library, so no rebuild. Below the photo: its **details and comments** panel (see "File details and comments"); **Hide** gives the photo the whole screen, a bar **"Details and comments (n)"** brings it back.
 - **One bubble, state in place (user feedback 2026-11-19):** a sent message appears at once at the bottom and never disappears or jumps. Its state text changes in place next to the tick: **"Saved on this phone"** 🕓 → **"Sending {k} of {n} files"** 🕓 (per-file progress on the thumbnails) → **"Sent"** ✓ → **"Processed"** ✓✓ → **"Seen by the office"** blue ✓✓; held: **"Waiting for the office"**. The text shows on items still on the phone and on the newest own message; older messages keep the tick only.
-- **While on the phone:** the bubble shows the phone's own files (the 384 px copy as soon as it is made, the original before that) and a state per file: 🕓 waiting, **"{p}%"** with a bar while sending, ✓ sent, ⏸ waiting for the office (held). When something is in the way, a line under the caption says why (gap 30), never "failed": **"Waiting for network"**, **"No connection to the server — will retry"**, **"Upload refused — will retry"** (R2 / function answered an error; the engine retries with backoff), **"Checking your sign-in — will retry"**, **"Waiting to send · next try in {m} min"** (backing off), held: **"Waiting for the office — they can see these files"**; with a **Retry** button (send now: resets the backoff, retries held files) while online. Tap the bubble → the 🕓 sheet (spec 2), which repeats the reason; **Outbox** is also in the thread's ⋮ menu.
+- **While on the phone:** the bubble shows the phone's own files (the 512 px copy as soon as it is made, the original before that) and a state per file: 🕓 waiting, **"{p}%"** with a bar while sending, ✓ sent, ⏸ waiting for the office (held). When something is in the way, a line under the caption says why (gap 30), never "failed": **"Waiting for network"**, **"No connection to the server — will retry"**, **"Upload refused — will retry"** (R2 / function answered an error; the engine retries with backoff), **"Checking your sign-in — will retry"**, **"Waiting to send · next try in {m} min"** (backing off), held: **"Waiting for the office — they can see these files"**; with a **Retry** button (send now: resets the backoff, retries held files) while online. Tap the bubble → the 🕓 sheet (spec 2), which repeats the reason; **Outbox** is also in the thread's ⋮ menu.
 - **Hand-over without a gap (gap 6):** a row is keyed by `client_message_id`, so the outbox item and the server message it becomes are one row (deduplicated when both are present) with the same tiles (tiles are keyed by the file's SHA-256, equal on the phone and the server; the phone's copies stay the image source while they exist). When an item of the open case is stored (✓) the thread is fetched again after ~1 s. Stored items the outbox drops are kept **app-wide** (`OutboxProvider`, persisted in the read cache as `delivered_items`) until a thread fetch has their server message with all files (`trackDelivery` / `confirmDelivery`), so the bubble also survives leaving the thread, coming back from the case list and an app restart; kept at most 7 days. Items removed from the phone, or replaced by the late-upload split, are not kept. Rows already on screen keep their order (`stableOrder`), so a hand-over never moves a bubble; new rows go where time order puts them.
 - **Restart while sending:** the outbox puts an item cut off mid-upload back to "Saved on this phone"; files already on R2 keep their ✓.
 - **Already on the case (rule 6):** `post_thread_message` skips a file whose SHA-256 the case already holds and keeps the message. The bubble still shows that file, from the earlier copy, marked **"Already sent earlier"**; a message whose every file was a duplicate (and is no longer known to the phone) reads **"Files already sent earlier"** instead of an empty bubble.
 - **Refresh:** while the thread is open and online it is fetched every 45 s and when the app comes back to the foreground (new office messages, ✓✓ after labelling, blue ✓✓).
-- **Image cache:** `cacheDirectory/thread-files/<sha256>-<w384|w1600|original>.img`, filled from the phone's own copies when they are made (before the outbox deletes them) and from `evidence-view` downloads whose bytes match the SHA-256 the function reports. Capped at 200 MB (oldest first, trimmed at start-up), cleared on sign-out and on the drain wipe; the OS may clear it too (everything can be fetched again). Files already seen and files still on the phone show offline. Links come from **`evidence-view`** with the operator's JWT (`variant: w384 | w1600`, ≤ 50 ids per call, batched; a failed key is not asked for again for 2 minutes). Field users read the copy rows of evidence they can see through `p_derivatives_field_r` (migration `20261119810000_field_thread_files.sql`); before that migration the function served them originals, so thumbnails of server-only photos stay placeholders on a project without it.
+- **Image cache:** `cacheDirectory/thread-files/<sha256>-<w512|w1024|original>.img` (named by what was asked for; old `-w384` / `-w1600` files are read as a fallback), filled from the phone's own copies when they are made (before the outbox deletes them) and from `evidence-view` downloads whose bytes match the SHA-256 the function reports. Capped at 200 MB (oldest first, trimmed at start-up), cleared on sign-out and on the drain wipe; the OS may clear it too (everything can be fetched again). Files already seen and files still on the phone show offline. Links come from **`evidence-view`** with the operator's JWT (`variant: w512 | w1024`, fallback w512 ↔ w384, w1024 ↔ w1600, then the original; ≤ 50 ids per call, batched; a failed key is not asked for again for 2 minutes). Field users read the copy rows of evidence they can see through `p_derivatives_field_r` (migration `20261119810000_field_thread_files.sql`); before that migration the function served them originals, so thumbnails of server-only photos stay placeholders on a project without it.
 - **Long threads:** the thread is an inverted, virtualised list (newest at the bottom; only rows near the screen are mounted) and the viewer keeps only the visible page and its neighbours.
 - **Unread badge (gap 9):** the server never counted own messages, but the app never marked a thread read, so the badge only grew. Now the thread calls `mark_thread_read(case_id)` before every fetch while it is open online, and remembers on the phone the newest message it showed (also offline): a cached case-list row whose last message is not newer shows no badge (`applyLocalReads`).
 
@@ -130,6 +131,17 @@ Principle: the phone is a safe place for files. Nothing the operator captured is
 
 Accepted only for files captured (device clock) before `profiles.deactivated_at`, within the operator's hold on the task, within 7 days of deactivation; text-only messages are not drained. Every presign and file is audited.
 
+## Videos (D74, 2026-12-01)
+
+Compression is done **on the phone only**, in the outbox, before the upload (`src/capture/video.ts`, engine `src/media/native.ts`, local Expo module `modules/toyam-media` with Media3 Transformer / effect 1.9.0 in its Gradle file; same version as the media3 libraries expo-camera brings).
+
+- **Pick / share limits:** a video may be up to **2 GB** (larger: "This video is larger than 2 GB and cannot be sent. Trim it and try again."). The uploaded file must fit the server's 300 MB cap: a clip whose compressed size would pass it is refused at once with its longest length ("about N minutes at most"); not enough free space to compress is refused with "Not enough space on the phone…".
+- **Compression:** MP4 H.264 + AAC, short edge ≤ 720 px (never enlarged, upright), ~2.5 Mbit/s, ≤ 30 fps. A video already MP4 / H.264, short edge ≤ 720, ≤ 3 Mbit/s and ≤ 300 MB is kept as it is. One video at a time; photos and other messages never wait for it, the message with the video does.
+- **Progress:** the video's chip shows "Compressing 45 %" (the message line "Compressing video 45 %"). The work restarts from the picked file after an app restart.
+- **Failures:** no free space: retried every 5 minutes. Other errors: back-off, 3 tries; then the picked file is sent as it is if it is a video type the server takes and ≤ 300 MB, else the video is set aside: its message is held (reason `video`) and the Outbox shows why; the other files of a message go on alone.
+- **What goes up:** the compressed file (its SHA-256 is the evidence hash), a `media` object (duration, upright size, recorded time, hash / size / type of the file as picked, whether it was compressed) and one poster frame from the middle (JPEG, long edge ≤ 512, recorded as the 512 px copy). The frame is what the AI labels (docs/10).
+- **Without the module** (older build): videos go as picked, with no frame and no media, as before.
+
 ## Share to Toyam (5.6)
 
 "Toyam Field" appears in Android's share sheet for photos, videos, audio and PDFs (one file or several).
@@ -144,7 +156,7 @@ Accepted only for files captured (device clock) before `profiles.deactivated_at`
 
 - **Receiving:** the sender's `content://` URI is used (a MediaStore file path is usually unreadable without storage
   permission, which the app does not ask for). Type and size are checked first with the same caps as `evidence-upload`
-  (image 20 MB, PDF 25 MB, audio 50 MB, video 300 MB; at most 100 files per share); accepted files are copied into the
+  (image 20 MB, PDF 25 MB, audio 50 MB, video 2 GB before compression (D74; 300 MB goes up); at most 100 files per share); accepted files are copied into the
   share inbox at once, because the sender's read grant ends with the share. Refused files are listed under "Not added"
   with the composer's wording. Shared text / links are refused ("Only photos, videos, audio and PDF files…").
 - **Signed out:** the files wait in the inbox; after sign-in the share screen opens by itself. A remote sign-out drain
@@ -156,7 +168,7 @@ Accepted only for files captured (device clock) before `profiles.deactivated_at`
   silently.
 - **Same path as gallery picks (D18):** each file goes through `preparePicked(…, 'share')` (compression, sandbox copy,
   size check, SHA-256 of the sandbox copy — rule 3), into the chosen case's composer draft; caption and category chip
-  are set there; Send = outbox (offline queue, ✓ / ✓✓, 1600 / 384 px copies, device OCR). No mark and no block;
+  are set there; Send = outbox (offline queue, ✓ / ✓✓, 1024 / 512 px copies, device OCR). No mark and no block;
   `capture_source = 'share'` (existing enum value) records the origin for audit only. No EXIF is read from shared
   files (the capture time is the time they were added).
 - **Many files (gap 5):** the composer's file list is at most ~4 rows tall and scrolls, with a count line
@@ -167,8 +179,8 @@ Accepted only for files captured (device clock) before `profiles.deactivated_at`
 
 ## Device OCR and description (gap 35)
 
-User decision 2026-11-19: OCR runs **on the operator's phone** on the **1600 px copy** of every photo, and its text
-is stored with the image together with a **short description** that applies to the original and both copies. No
+User decision 2026-11-19: OCR runs **on the operator's phone** on the **original** of every photo (D73; earlier builds read the 1600 px copy), and its text
+is stored with the image together with a **short description** that applies to the original and both copies. The original is kept until it is read, so OCR sees the full ≤ 2048 px image; ML Kit applies the EXIF rotation, so boxes are in upright pixels. No
 generative model (the test phone is a low-end Galaxy F12): the description is built from the operator's tag and the
 OCR text.
 
@@ -187,21 +199,19 @@ OCR text.
   PDF's text layer is read on the server, `text_extract`). Both script models run on each photo; the Latin reading is
   the base and a Devanagari-model line containing Devanagari script replaces the Latin lines it overlaps.
 - **When:** after the photo's copies are made, in the background, one photo at a time. Sending the message is not
-  delayed (✓ as before); the copies of that photo wait until it is read (the 1600 px file must still exist), then the
+  delayed (✓ as before); the copies of that photo wait until it is read (the original must still exist), then the
   text goes. Order per photo: original PUT → `post_thread_message` → both copies → `record_device_ocr`.
 - **Stored on the phone:** the result is kept on the file in the outbox store (`OutboxFile.ocr`, item JSON in SQLite),
-  so it survives restarts and works offline; after a restart a photo whose 1600 px copy was not read yet is read then.
+  so it survives restarts and works offline; after a restart a photo whose original was not read yet is read then.
 - **Best effort:** a failed read, a refusal (no longer on the case, withdrawn, bad input) or 6 failed sends drop the
   text silently; transient errors share the outbox backoff; an expired session pauses like for files. OCR never holds a
-  message and is never shown to the operator (no ticks, counts or sign-out checks). Low storage: copies are not made, so
-  nothing is read. Battery: one read is ~1–2 s of CPU on a low-end phone and only runs while the app (or its background
+  message and is never shown to the operator (no ticks, counts or sign-out checks). Low storage: OCR runs on any photo whose copy step has finished, even if the copies were skipped (D73: it reads the original, not a copy). Battery: one read is ~1–2 s of CPU on a low-end phone and only runs while the app (or its background
   job) runs; no separate battery check yet. Drain mode (remote sign-out): neither read nor sent.
-- **Blocks:** one per text line, `{text, bbox:[x,y,w,h], conf, line}` in the **1600 px copy's pixels** (its size is
-  `evidence_derivatives.pixel_width/height` for width 1600), reading order, `conf` = ML Kit line confidence.
+- **Blocks:** one per text line, `{text, bbox:[x,y,w,h], conf, line}` in the **upright pixels of the image read** (the original; the long edge is sent as `source_width`), reading order, `conf` = ML Kit line confidence.
   `mean_confidence` = average line confidence weighted by text length. `lang` = `latin`, `devanagari` or
   `latin+devanagari`. Limits as in the RPC: text 20 000 characters, 2 000 blocks.
 - **Description** (≤ 200 characters): `<operator's category name if tagged, else Photo / Document>; text read from the
-  1600 px copy: <first 3 meaningful lines joined with " · ">`, or `<…>; no text read`. "Document" when text lines cover
+  photo: <first 3 meaningful lines joined with " · ">`, or `<…>; no text read`. "Document" when text lines cover
   ≥ 12 % of the image or there are ≥ 8 lines with ≥ 120 characters. A meaningful line has ≥ 3 letters / digits and is
   mostly letters / digits. The tag name comes from the case's cached chips.
 - **Privacy (D55, 2026-11-27):** the text, every block and the description are sent and stored **as read** (no Aadhaar
@@ -258,5 +268,5 @@ New task, request (re-investigation), office reply, case reassigned. Tokens in `
 
 ## Build notes
 
-- Expo with a custom development build (share intent handling and ML Kit need native modules). ML Kit lives in the local Expo module `modules/toyam-ocr` (autolinked; no config plugin needed).
+- Expo with a custom development build (share intent handling and ML Kit need native modules). ML Kit lives in the local Expo module `modules/toyam-ocr` (autolinked; no config plugin needed). Video compression and poster frames live in `modules/toyam-media` (autolinked; its `build.gradle` adds `androidx.media3:media3-transformer`, `-effect`, `-common` 1.9.0; first Gradle build not yet run, see its README).
 - Test on the operators' actual phones early (Android versions and OEM share sheets differ).

@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui";
-import { EvidenceThumb } from "@/components/evidence/evidence-tile";
+import { EvidenceThumb, hasVideoFrame } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { Icon } from "@/components/evidence/icons";
 import { formatDateTime, ROLE_LABELS } from "@/lib/format";
 import { TASK_KIND_LABELS } from "@/lib/cases";
 import { taskChipIds } from "@/lib/case-page";
-import type { EvidenceItem } from "@/lib/evidence-item";
+import { videoLabel, type EvidenceItem } from "@/lib/evidence-item";
 import type { Enums } from "@/lib/database.types";
 
 /** A file posted with a message: the same shape the evidence viewer opens. */
@@ -49,6 +49,9 @@ function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) =>
     <ul className="mt-2 flex flex-wrap gap-2" aria-label={`${files.length} ${files.length === 1 ? "file" : "files"}`}>
       {files.map((f) => {
         const comments = f.comments.length;
+        const video = videoLabel(f);
+        // A video frame carries its length bottom-right: the comment count moves to the top corner.
+        const countAt = hasVideoFrame(f) ? "top-0.5" : "bottom-0.5";
         return (
           <li key={f.id}>
             <button
@@ -57,14 +60,15 @@ function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) =>
               title={f.withdrawn ? `${f.name} (withdrawn)` : f.name}
               className={`group relative block size-16 overflow-hidden rounded-lg border border-slate-200 transition-colors hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${f.withdrawn ? "opacity-50" : ""}`}
             >
-              <EvidenceThumb file={f} className="size-full" />
+              <EvidenceThumb file={f} className="size-full" compact />
               <span className="sr-only">
                 Open {f.name}
+                {video ? `, ${video.toLowerCase()}` : ""}
                 {f.withdrawn ? " (withdrawn)" : ""}
                 {comments > 0 ? `, ${comments} operator ${comments === 1 ? "comment" : "comments"}` : ""}
               </span>
               {comments > 0 && (
-                <span aria-hidden="true" className="absolute right-0.5 bottom-0.5 flex items-center gap-0.5 rounded-full bg-surface/90 px-1 text-[10px] font-medium text-text">
+                <span aria-hidden="true" className={`absolute right-0.5 ${countAt} flex items-center gap-0.5 rounded-full bg-surface/90 px-1 text-[10px] font-medium text-text`}>
                   <Icon name="comment" className="size-3" />
                   {comments}
                 </span>

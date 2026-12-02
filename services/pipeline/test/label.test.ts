@@ -34,29 +34,86 @@ function withCopy1600(db: FakeDb, store: FakeStore) {
 
 const STATEMENT_TEXT = 'मैं राम कुमार, गाड़ी का मालिक हूँ।\n\nOn 12 Nov the car was hit at [illegible] chowk.';
 
-function withCopy(db: FakeDb, store: FakeStore) {
-  const bytes = new TextEncoder().encode('copy-384');
-  db.derivatives.set('e1', { evidence_id: 'e1', width: 384, storage_path: `derived/case1/${sha('original')}/w384-${sha(bytes)}.jpg`, sha256: sha(bytes), pixel_width: 384, pixel_height: 288 });
-  store.put('r2', `derived/case1/${sha('original')}/w384-${sha(bytes)}.jpg`, bytes);
+function withCopy(db: FakeDb, store: FakeStore, width = 512) {
+  const bytes = new TextEncoder().encode(`copy-${width}`);
+  const path = `derived/case1/${sha('original')}/w${width}-${sha(bytes)}.jpg`;
+  db.derivatives.set(`e1:${width}`, { evidence_id: 'e1', width, storage_path: path, sha256: sha(bytes), pixel_width: width, pixel_height: Math.round(width * 0.75) });
+  store.put('r2', path, bytes);
 }
 
 describe('label stage: input', () => {
-  test('uses the 384 px copy when the field app made one (no resizing on the server)', async () => {
+  test('uses the 512 px copy when the field app made one (no resizing on the server)', async () => {
     const s = setup({ primary: [answer([['odometer_photo', 0.95]])] });
     withCopy(s.db, s.store);
     assert.deepEqual(await s.run(job()), { status: 'done' });
     assert.equal(s.resizer.calls, 0);
-    assert.deepEqual(s.store.reads, [`r2:derived/case1/${sha('original')}/w384-${sha('copy-384')}.jpg`]);
+    assert.deepEqual(s.store.reads, [`r2:derived/case1/${sha('original')}/w512-${sha('copy-512')}.jpg`]);
     const req = s.primary.requests[0];
-    assert.equal(Buffer.from(req.image!.base64, 'base64').toString(), 'copy-384');
-    assert.equal(req.image!.longEdge, 384);
+    assert.equal(Buffer.from(req.image!.base64, 'base64').toString(), 'copy-512');
+    assert.equal(req.image!.longEdge, 512);
     assert.equal(req.instruction, 'Label this image.');
+  });
+
+  test('D73: the 512 px copy wins over a legacy 384 px copy; only 384 is used when there is no 512', async () => {
+    const both = setup({ primary: [answer([['odometer_photo', 0.95]])] });
+    withCopy(both.db, both.store, 384);
+    withCopy(both.db, both.store, 512);
+    await both.run(job());
+    assert.equal(Buffer.from(both.primary.requests[0].image!.base64, 'base64').toString(), 'copy-512');
+    const old = setup({ primary: [answer([['odometer_photo', 0.95]])] });
+    withCopy(old.db, old.store, 384);
+    await old.run(job());
+    assert.equal(Buffer.from(old.primary.requests[0].image!.base64, 'base64').toString(), 'copy-384');
+    assert.equal(old.primary.requests[0].image!.longEdge, 384);
+    assert.equal(old.resizer.calls, 0);
+  });
+
+  test('D73: with no copy the original is shrunk to 512', async () => {
+    const s = setup({ primary: [answer([['odometer_photo', 0.95]])] });
+    await s.run(job());
+    assert.deepEqual(s.resizer.edges, [512]);
+    assert.equal(s.primary.requests[0].meta.input_source, 'resized_original');
+  });
+
+  test('D73: escalation picks the 1024 px copy over the legacy 1600 px copy', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])] });
+    withCopy(s.db, s.store, 1024);
+    withCopy1600(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    const e = s.escalation!.requests[0];
+    assert.equal(Buffer.from(e.image!.base64, 'base64').toString(), 'copy-1024');
+    assert.equal(e.meta.input_source, 'copy_1024');
+    assert.ok(!s.store.reads.some((r) => r.includes('w1600')), 'the 1600 copy is not read');
+  });
+
+  test('D73: escalation falls back to the legacy 1600 px copy (shrunk to 1024 by default), then to the original at 1024', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])] });
+    withCopy1600(s.db, s.store);
+    await s.run(job());
+    assert.equal(s.escalation!.requests[0].meta.input_source, 'copy_1600');
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1024);
+    const t = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])] });
+    await t.run(job());
+    assert.equal(t.escalation!.requests[0].meta.input_source, 'resized_original');
+    assert.deepEqual(t.resizer.edges, [512, 1024]);
+  });
+
+  test('D73: a lower escalation edge shrinks the 1024 px copy; a higher one never enlarges it', async () => {
+    const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 768 });
+    withCopy(s.db, s.store, 1024);
+    await s.run(job());
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 768);
+    assert.equal(s.escalation!.requests[0].meta.input_source, 'copy_1024');
+    const t = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 2576 });
+    withCopy(t.db, t.store, 1024);
+    await t.run(job());
+    assert.equal(Buffer.from(t.escalation!.requests[0].image!.base64, 'base64').toString(), 'copy-1024');
   });
 
   test('a copy whose bytes do not match its recorded hash is refused', async () => {
     const s = setup({ primary: [answer([['odometer_photo', 0.95]])] });
     withCopy(s.db, s.store);
-    s.store.put('r2', s.db.derivatives.get('e1')!.storage_path, 'tampered');
+    s.store.put('r2', s.db.derivatives.get('e1:512')!.storage_path, 'tampered');
     await assert.rejects(s.run(job()), /SHA-256/);
     assert.equal(s.primary.requests.length, 0);
   });
@@ -111,15 +168,15 @@ describe('label stage: input', () => {
     assert.equal(s.primary.requests[0].instruction, 'Label this image.');
   });
 
-  test('a scanned PDF (no text layer) is labelled from its first page rendered at 384 px', async () => {
+  test('a scanned PDF (no text layer) is labelled from its first page rendered at 512 px', async () => {
     const s = setup({ primary: [answer([['rc_document', 0.9]])] });
     s.db.evidence.set('e1', evidence({ evidence_type: 'document', mime_type: 'application/pdf' }));
     assert.equal((await s.run(job())).status, 'done');
     assert.equal(Buffer.from(s.primary.requests[0].image!.base64, 'base64').toString(), 'page1');
-    assert.equal(s.primary.requests[0].image!.longEdge, 384);
+    assert.equal(s.primary.requests[0].image!.longEdge, 512);
   });
 
-  test('skips withdrawn files, audio and video, and unknown evidence', async () => {
+  test('skips withdrawn files, audio, and unknown evidence', async () => {
     const s = setup();
     s.db.evidence.set('e1', evidence({ withdrawn_at: '2026-11-18T10:00:00Z' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'withdrawn' });
@@ -129,6 +186,51 @@ describe('label stage: input', () => {
     s.db.evidence.set('e1', evidence({ mime_type: 'image/heic' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'unsupported_image_type' });
     assert.equal(s.primary.requests.length, 0);
+  });
+});
+
+describe('label stage: videos (D74)', () => {
+  const video = (over = {}) => evidence({ evidence_type: 'video', mime_type: 'video/mp4', storage_path: 'cases/case1/tasks/t1/clip.mp4', original_filename: 'clip.mp4', media_info: { duration_ms: 12400 }, ...over });
+
+  test('a video is labelled from its 512 px frame, with a note that it is one frame of a clip', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    s.db.evidence.set('e1', video());
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.resizer.calls, 0);
+    const req = s.primary.requests[0];
+    assert.equal(Buffer.from(req.image!.base64, 'base64').toString(), 'copy-512');
+    assert.equal(req.meta.input_source, 'video_frame');
+    assert.match(req.instruction, /^Label this image\./);
+    assert.match(req.instruction, /single frame taken from the middle of a video named "clip\.mp4" \(12 s long\)/);
+    assert.equal(s.db.recorded.length, 1);
+  });
+
+  test('the note leaves out the name and duration when unknown', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    s.db.evidence.set('e1', video({ original_filename: null, media_info: null }));
+    withCopy(s.db, s.store);
+    await s.run(job());
+    assert.match(s.primary.requests[0].instruction, /single frame taken from the middle of a video\. Label the video clip/);
+  });
+
+  test('without a frame the job is skipped (no_video_frame)', async () => {
+    const s = setup();
+    s.db.evidence.set('e1', video());
+    assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'no_video_frame' });
+    assert.equal(s.primary.requests.length, 0);
+  });
+
+  test('escalation uses the same 512 px frame and the plain instruction (no transcript); a written-statement label does not force escalation', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.4]])], escalation: [answer([['vehicle_photo', 0.9]])] });
+    s.db.evidence.set('e1', video());
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    const req = s.escalation!.requests[0];
+    assert.equal(req.image!.longEdge, 512);
+    assert.equal(req.meta.input_source, 'video_frame');
+    assert.doesNotMatch(req.instruction, /transcript/);
+    assert.equal(s.resizer.calls, 0);
   });
 });
 
@@ -157,13 +259,13 @@ describe('label stage: answers and escalation (D37)', () => {
     assert.equal(r.superseded?.pipeline_version, 'v1');
     assert.equal(r.superseded?.model, 'anthropic/claude-haiku-5-5');
     assert.equal(s.escalation!.requests[0].system, s.primary.requests[0].system, 'same cached system prompt');
-    // D56: the escalation model sees the original shrunk to 1600 px (no 1600 px copy here), and is asked for a transcript
-    assert.equal(s.primary.requests[0].image!.longEdge, 384);
-    assert.equal(s.escalation!.requests[0].image!.longEdge, 1600);
+    // D56: the escalation model sees the original shrunk to 1024 px (no large copy here), and is asked for a transcript
+    assert.equal(s.primary.requests[0].image!.longEdge, 512);
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1024);
     assert.equal(s.escalation!.requests[0].instruction, TRANSCRIBE_INSTRUCTION);
     assert.equal(s.escalation!.requests[0].meta.role, 'escalation');
-    assert.equal(s.escalation!.requests[0].meta.image_edge, 1600);
-    assert.deepEqual(s.resizer.edges, [384, 1600]);
+    assert.equal(s.escalation!.requests[0].meta.image_edge, 1024);
+    assert.deepEqual(s.resizer.edges, [512, 1024]);
   });
 
   test('threshold is configurable', async () => {
@@ -235,13 +337,14 @@ describe('label stage: statements and transcripts (D56)', () => {
         detail_reason: 'handwritten statement', description: 'Handwritten statement by the insured about the accident; transcript below.',
         transcript: `  ${STATEMENT_TEXT}\r\n`,
       })],
+      escalationEdge: 2576,
     });
     withCopy(s.db, s.store);
     withCopy1600(s.db, s.store);
     assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
     assert.equal(s.resizer.calls, 0, 'both copies came from the phone');
     const [p, e] = [s.primary.requests[0], s.escalation!.requests[0]];
-    assert.equal(Buffer.from(p.image!.base64, 'base64').toString(), 'copy-384');
+    assert.equal(Buffer.from(p.image!.base64, 'base64').toString(), 'copy-512');
     assert.equal(p.instruction, 'Label this image.', 'the first model is not asked for a transcript');
     assert.equal(Buffer.from(e.image!.base64, 'base64').toString(), 'copy-1600');
     assert.equal(e.image!.longEdge, 1600);
@@ -250,7 +353,7 @@ describe('label stage: statements and transcripts (D56)', () => {
     const r = s.db.recorded[0];
     assert.equal(r.result.transcript, STATEMENT_TEXT, 'trimmed, CRLF normalised, Devanagari kept');
     assert.equal(r.result.description, 'Handwritten statement by the insured about the accident; transcript below.');
-    assert.equal(r.superseded?.transcript, null, 'the 384 px answer never stores a transcript');
+    assert.equal(r.superseded?.transcript, null, 'the first answer never stores a transcript');
     const call = s.log.lines.filter((l) => l.event === 'model_call')[1];
     assert.equal(call.escalation_reason, 'statement');
     assert.equal(call.input_source, 'copy_1600');
@@ -292,7 +395,7 @@ describe('label stage: statements and transcripts (D56)', () => {
   test('without a 1600 px copy the original is shrunk to the escalation edge (configurable, at most 2576)', async () => {
     const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 4000 });
     assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
-    assert.deepEqual(s.resizer.edges, [384, 2576]);
+    assert.deepEqual(s.resizer.edges, [512, 2576]);
     assert.equal(Buffer.from(s.escalation!.requests[0].image!.base64, 'base64').toString(), 'jpeg-2576');
     assert.equal(s.escalation!.requests[0].meta.input_source, 'resized_original');
   });
@@ -301,7 +404,7 @@ describe('label stage: statements and transcripts (D56)', () => {
     const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]])], escalationEdge: 1024 });
     withCopy1600(s.db, s.store);
     assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
-    assert.deepEqual(s.resizer.edges, [384, 1024], 'no 384 copy here, so the original is shrunk for the first model');
+    assert.deepEqual(s.resizer.edges, [512, 1024], 'no copy here, so the original is shrunk for the first model');
     assert.equal(s.escalation!.requests[0].image!.longEdge, 1024);
     assert.equal(s.escalation!.requests[0].meta.input_source, 'copy_1600');
     assert.ok(!s.store.reads.slice(1).includes('r2:cases/case1/tasks/t1/orig.jpg'), 'the original is not fetched again');
@@ -315,8 +418,8 @@ describe('label stage: statements and transcripts (D56)', () => {
     const s = setup({ primary: [answer([['written_statement', 0.95]])], escalation: [answer([['written_statement', 0.95]], [], { transcript: 'text' })] });
     s.db.evidence.set('e1', evidence({ evidence_type: 'document', mime_type: 'application/pdf' }));
     assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
-    assert.equal(s.primary.requests[0].image!.longEdge, 384);
-    assert.equal(s.escalation!.requests[0].image!.longEdge, 1600);
+    assert.equal(s.primary.requests[0].image!.longEdge, 512);
+    assert.equal(s.escalation!.requests[0].image!.longEdge, 1024);
   });
 
   test('a PDF with a text layer is not escalated for a transcript (its text is already stored)', async () => {
@@ -328,7 +431,7 @@ describe('label stage: statements and transcripts (D56)', () => {
   });
 
   test('a queued escalation job uses the high-resolution input and keeps the transcript', async () => {
-    const s = setup({ escalation: [answer([['written_statement', 0.9]], [], { transcript: 'statement text' })] });
+    const s = setup({ escalation: [answer([['written_statement', 0.9]], [], { transcript: 'statement text' })], escalationEdge: 2576 });
     withCopy(s.db, s.store);
     withCopy1600(s.db, s.store);
     assert.deepEqual(await s.run(job({ pipeline_version: 'v1+esc' })), { status: 'done' });

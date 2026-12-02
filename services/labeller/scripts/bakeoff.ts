@@ -35,7 +35,7 @@ const { values: args } = parseArgs({
     models: { type: 'string', default: 'anthropic:claude-haiku-5-5,google:gemini-2.5-flash-lite' },
     categories: { type: 'string', default: join(REPO_ROOT, 'config/templates/_categories.yaml') },
     template: { type: 'string' },
-    size: { type: 'string', default: '384' },
+    size: { type: 'string', default: '512' },
     layouts: { type: 'string', default: 'single' },
     'collage-px': { type: 'string', default: String(DEFAULT_CANVAS) },
     concurrency: { type: 'string', default: '4' },

@@ -31,7 +31,7 @@ export function createOcrStage(deps: {
     const [wanted, current] = await Promise.all([deps.db.ocrWanted(ev.id), deps.db.getCurrentOcr(ev.id)]);
     if (!wanted) return { status: 'skipped', reason: 'ocr_not_wanted' };
     if (current.some((r) => r.engine === PDF_TEXT_ENGINE && r.text.trim() !== '')) return { status: 'skipped', reason: 'pdf_text_layer' };
-    // OCR of field files runs on the phone (ML Kit on the 1600 px copy, engine mlkit_device): a current device
+    // OCR of field files runs on the phone (ML Kit on the upright image, any long edge: 1600 from old APKs, else the original's; engine mlkit_device): a current device
     // row counts as done unless its mean confidence is below the threshold (no confidence reported = done)
     if (current.some((r) => isDeviceEngine(r.engine) && (r.mean_confidence === null || r.mean_confidence >= deps.deviceMinConfidence))) {
       return { status: 'skipped', reason: 'device_ocr_present' };

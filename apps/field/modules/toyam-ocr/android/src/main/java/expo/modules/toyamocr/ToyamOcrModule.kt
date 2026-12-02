@@ -6,7 +6,9 @@
 //
 // recognize(uri, scripts) -> { width, height, latin?: Text, devanagari?: Text }
 //   Text = { blocks: [{ lines: [{ text, frame: {left, top, width, height} | null, confidence }] }] }
-//   Coordinates are pixels of the decoded (upright) image.
+//   Coordinates are pixels of the decoded (upright) image: InputImage.fromFilePath applies the file's
+//   EXIF Orientation (vision-common 17.3.0, ImageUtils), and width / height are of that upright bitmap.
+//   Since D73 the app passes the original photo (<= 2048 px), not a copy; source_width = max(width, height).
 package expo.modules.toyamocr
 
 import android.net.Uri

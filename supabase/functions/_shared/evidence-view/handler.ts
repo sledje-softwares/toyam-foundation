@@ -4,14 +4,15 @@
 // storage.objects policies, so no service-role key is used (rule 4). A row the caller cannot read
 // is reported as `not_found`, exactly like a row that does not exist.
 //
-// Variants (`w384` / `w1600`): the shrunk copy's key is read from `evidence_derivatives` with the
-// caller's client, only for evidence rows the caller can already see, and is signed only when it
-// matches the strict key scheme AND names that row's case, original hash, the requested width and the
-// copy's own recorded hash. The request never carries a key or path. Originals on R2 are signed only
+// Variants (`w384` / `w512` / `w1024` / `w1600`; a video's poster frame is its w512 copy, D74): the shrunk copy's key is read from `evidence_derivatives`
+// with the caller's client, only for evidence rows the caller can already see, and is signed only when it
+// matches the strict key scheme AND names that row's case, original hash, the served width and the
+// copy's own recorded hash. A copy that is not recorded falls back to its stand-in width (copyFallbacks:
+// w512 ↔ w384, w1024 ↔ w1600, D73), then to the original; the reply names what was served. The request never carries a key or path. Originals on R2 are signed only
 // when the key names the row's own case_id and sha256 (SEC-API-2).
 import {
-  canInline, cleanSha256, contentDisposition, type DbErrorLike, derivedKeyMatches, type Disposition, evidenceKeyMatches, type Failure, fail,
-  type FileErrorCode, type FileKind, isStoragePath, keyExt, mapDbError, parseRequest, type RateLimit,
+  canInline, cleanSha256, contentDisposition, copyFallbacks, type DbErrorLike, derivedKeyMatches, type Disposition, evidenceKeyMatches,
+  type Failure, fail, type FileErrorCode, type FileKind, isStoragePath, keyExt, mapDbError, parseRequest, type RateLimit,
   safeFileName, serveType, SUPABASE_EVIDENCE_BUCKET, type Variant, variantWidth, VIEW_EXPIRES_SECONDS,
 } from './logic.ts';
 import { presignEvidenceGet, type R2Config } from '../r2/presign.ts';
@@ -57,10 +58,10 @@ export interface Gateway {
   /** `email_attachments` rows with these ids, read with the caller's client (RLS). */
   selectAttachments(ids: string[]): Rows<AttachmentRow>;
   /**
-   * `evidence_derivatives` rows of these (already visible) evidence ids at this width, read with the caller's
-   * client (RLS p_derivatives_staff_r: staff on cases they manage; field users see none and get the original).
+   * `evidence_derivatives` rows of these (already visible) evidence ids at any of these widths, read with the
+   * caller's client (RLS p_derivatives_staff_r: staff on cases they manage; field users see none and get the original).
    */
-  selectDerivatives(evidenceIds: string[], width: number): Rows<DerivativeRow>;
+  selectDerivatives(evidenceIds: string[], widths: number[]): Rows<DerivativeRow>;
   /** Storage signed URL made with the caller's client; null when refused or failed. */
   signStorage(bucket: string, path: string, seconds: number, downloadName: string | null): Promise<string | null>;
   /** Error log without secrets (codes / ids only). */
@@ -82,7 +83,7 @@ type Item =
     content_type: string;
     file_name: string;
     disposition: Disposition;
-    /** What was actually served: the copy, or the original when no copy is recorded. */
+    /** What was actually served: the asked-for copy, its stand-in width, or the original when no copy is recorded. */
     variant: Variant;
     /** SHA-256 of the served bytes (the copy's, or the evidence / attachment row's), from the database. */
     sha256: string | null;
@@ -205,26 +206,33 @@ export async function handleEvidenceView(
   const evById = new Map((ev.data ?? []).map((r) => [r.id.toLowerCase(), r]));
   const atById = new Map((at.data ?? []).map((r) => [r.id.toLowerCase(), r]));
 
-  // 2. Originals first; for a copy variant, the recorded copy of each visible row replaces it.
+  // 2. Originals first; for a copy variant, the recorded copy of each visible row replaces it (the asked-for width,
+  //    else its stand-in width, in copyFallbacks order).
   const originals = new Map<string, Target | FileErrorCode>();
   for (const id of req.evidence_ids) {
     const r = evById.get(id);
     originals.set(id, r ? evidenceTarget(r) : 'not_found');
   }
-  const width = variantWidth(req.variant);
-  const copies = new Map<string, DerivativeRow>();
-  if (width !== null) {
+  const chain = copyFallbacks(req.variant).map((v) => ({ variant: v, width: variantWidth(v)! }));
+  const copies = new Map<string, { row: DerivativeRow; variant: Variant }>();
+  if (chain.length) {
     const wanted = req.evidence_ids.filter((id) => typeof originals.get(id) !== 'string');
     if (wanted.length) {
-      const d = await gw.selectDerivatives(wanted, width);
+      const d = await gw.selectDerivatives(wanted, chain.map((c) => c.width));
       if (d.error) {
         const f = mapDbError(d.error);
         if (f.status >= 500) gw.logError(`evidence_derivatives select failed: ${d.error.code ?? 'unknown'} user ${uid}`);
         return err(f);
       }
-      for (const row of d.data ?? []) {
-        const id = String(row.evidence_id).toLowerCase();
-        if (wanted.includes(id) && row.width === width && !copies.has(id)) copies.set(id, row);
+      const rows = d.data ?? [];
+      for (const id of wanted) {
+        for (const c of chain) {
+          const row = rows.find((x) => String(x.evidence_id).toLowerCase() === id && x.width === c.width);
+          if (row) {
+            copies.set(id, { row, variant: c.variant });
+            break;
+          }
+        }
       }
     }
   }
@@ -241,9 +249,9 @@ export async function handleEvidenceView(
       plan.push(t); // no copy recorded: the original; the reply says so (variant 'original')
       continue;
     }
-    const c = copyTarget(t, evById.get(id)!, copy, req.variant);
+    const c = copyTarget(t, evById.get(id)!, copy.row, copy.variant);
     if (c === 'mismatch') {
-      gw.logError(`derivative key mismatch: evidence ${id} ${req.variant} user ${uid}`);
+      gw.logError(`derivative key mismatch: evidence ${id} ${copy.variant} user ${uid}`);
       plan.push({ kind: 'evidence', id, error: 'unavailable' });
     } else plan.push(c);
   }

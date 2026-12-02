@@ -7,7 +7,7 @@ import { EmptyState, ErrorState } from "@/components/ui";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
-import { aiTextFromLabels, isMissingColumn, type EvidenceItem } from "@/lib/evidence-item";
+import { aiTextFromLabels, isMissingColumn, parseVideoMedia, type EvidenceItem } from "@/lib/evidence-item";
 import { orderedCategories, parseFrom, parseShow, parseView, type CategoryRef } from "@/lib/evidence-groups";
 import { EvidenceBoard } from "@/components/evidence/evidence-board";
 import { correctLabels, setRelevance } from "@/app/(app)/reports/[caseRef]/actions";
@@ -17,7 +17,7 @@ import { loadCase, refParam } from "../load";
 const MAX_FILES = 1000;
 
 const SELECT =
-  "id, case_id, sha256, original_filename, evidence_type, mime_type, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 // Until the parallel migration adds evidence_labels.transcript, the read repeats without it.
 const SELECT_NO_TRANSCRIPT = SELECT.replace(" transcript,", "");
 
@@ -76,7 +76,8 @@ export default async function CaseEvidencePage({
     .map((r) => toRef(r.category_id, r.category));
   const order = orderedCategories(checklistCats, sectionOrder);
 
-  // Thumbnails (384 px copy, else an inline-safe original) and the viewer's image (1600 px copy) load in the browser
+  // Thumbnails (512 px copy, 384 px from older APKs, else an inline-safe original) and the viewer's image (1024 px copy,
+  // 1600 px from older APKs) load in the browser
   // through the hash-checked file cache: the hashes of every variant come from this RLS read.
   const items: EvidenceItem[] = (data ?? []).map((r) => {
     const active = (r.labels ?? []).filter((l) => l.is_active);
@@ -115,6 +116,8 @@ export default async function CaseEvidencePage({
       staffOnly: one(r.message)?.visibility === "staff",
       taskTitle: one(r.task)?.title ?? null,
       noteText: r.note_text,
+      // D74: duration etc. of a video (null for other types and older APKs).
+      media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
     };
   });
 

@@ -1,9 +1,9 @@
-// `label` stage (D30, D34, D35, D37): one vision call per file at ~384 px with the per-template prompt;
+// `label` stage (D30, D34, D35, D37): one vision call per file at ~512 px with the per-template prompt;
 // labels + field matches + needs_detail + a description only where useful. Low confidence goes straight to
 // the escalation model under `<version>+esc`; the first model's labels are kept inactive.
 // D56: a written statement (a statement category, or a detail reason naming prose) is escalated even when the
 // first answer is confident, and the escalation model always gets a high-resolution image (the field app's
-// 1600 px copy, else the original shrunk to `escalationEdge`) and is asked for a verbatim transcript.
+// 1024 px copy, else the legacy 1600 px copy, else the original shrunk to `escalationEdge`, default 1024: D73) and is asked for a verbatim transcript.
 import { parseLabelAnswer, STATEMENT_CATEGORIES, TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, wantsTranscript } from '../../../labeller/src/prompt.ts';
 import type { LabelAnswer } from '../../../labeller/src/prompt.ts';
 import type { ImageInput } from '../../../labeller/src/providers.ts';
@@ -20,11 +20,16 @@ import { errorText } from '../log.ts';
 import type { Evidence, Job, LabelResult, OcrRow, StageOutcome } from '../types.ts';
 
 export const ESCALATION_SUFFIX = '+esc';
-export const LABEL_EDGE = 384;
-/** Width of the field app's large copy (record_device_derivative), preferred for the escalation model. */
-export const HIGH_COPY_EDGE = 1600;
-/** Long edge for the escalation image when there is no 1600 px copy (LABEL_ESCALATION_EDGE). */
-export const DEFAULT_ESCALATION_EDGE = 1600;
+/** D73: labelling copy (512 px) and the long edge when the original has to be shrunk here. */
+export const LABEL_EDGE = 512;
+/** Legacy labelling copy from old APKs (384 px): used when there is no 512 px copy. */
+export const LEGACY_LABEL_EDGE = 384;
+/** D73: the field app's large copy, first choice for the escalation model. */
+export const HIGH_COPY_EDGE = 1024;
+/** Legacy large copy (1600 px, old APKs), second choice for the escalation model. */
+export const LEGACY_HIGH_COPY_EDGE = 1600;
+/** Long edge for the escalation image when there is no stored large copy (LABEL_ESCALATION_EDGE). */
+export const DEFAULT_ESCALATION_EDGE = 1024;
 /** Sonnet 5.5 accepts up to 2576 px on the long edge (about 3.75 MP, up to ~4784 image tokens). */
 export const MAX_ESCALATION_EDGE = 2576;
 /** PDFs with at least this much text are labelled from their text layer instead of a rendered page. */
@@ -43,7 +48,7 @@ export interface LabelDeps {
   maxOriginalBytes: number;            // originals fetched for resizing / PDF text
   pdfTextChars: number;                // PDF text sent to the model, at most
   ocrExcerptChars?: number;            // OCR excerpt added after the image (default 600; 0 = off)
-  escalationEdge?: number;             // long edge for the escalation image without a 1600 px copy (default 1600)
+  escalationEdge?: number;             // long edge for the escalation image without a stored large copy (default 1024)
   transcribeCategories?: readonly string[];  // categories that always escalate for a transcript (default STATEMENT_CATEGORIES)
 }
 
@@ -56,11 +61,11 @@ export function isEscalationVersion(v: string): boolean {
 export interface Input {
   image: ImageInput | null;
   instruction: string;
-  source: 'copy' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
+  source: 'copy' | 'video_frame' | 'copy_1024' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
   edge: number | null;                 // long edge of the image sent (null for text)
 }
 
-/** `high`: the escalation model's input (D56): 1600 px copy or the original at `edge`, transcript asked for. */
+/** `high`: the escalation model's input (D56): 1024 px copy, else the legacy 1600 px copy, else the original at `edge`, transcript asked for. */
 export interface InputOptions { high?: boolean; edge?: number }
 
 /** Trim to `max` characters at a word boundary, collapsing runs of spaces and blank lines. */
@@ -74,7 +79,7 @@ export function excerpt(text: string, max: number): string {
 
 /**
  * OCR text the file already has (device OCR from the phone, server OCR or the PDF text layer), as an excerpt for
- * the label request: it lets a 384 px screenshot of a document be labelled correctly. Device OCR first.
+ * the label request: it lets a small screenshot of a document be labelled correctly. Device OCR first.
  */
 export function ocrExcerpt(rows: OcrRow[], max: number): string | null {
   if (max <= 0) return null;
@@ -95,21 +100,27 @@ function withOcr(instruction: string, rows: OcrRow[], max: number): string {
 }
 
 /**
- * Choose what the model sees: the field app's 384 px copy, else the original shrunk here, else PDF text / page 1.
- * With `high` (escalation): the 1600 px copy, else the original (or PDF page 1) at `edge`; PDF text stays text.
+ * Choose what the model sees: the field app's 512 px copy, else the legacy 384 px copy, else the original shrunk here to 512, else PDF text / page 1.
+ * With `high` (escalation): the 1024 px copy, else the legacy 1600 px copy, else the original (or PDF page 1) at `edge`; PDF text stays text.
  */
 export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'resizer' | 'pdf' | 'maxOriginalBytes' | 'pdfTextChars' | 'ocrExcerptChars'>,
                                    signal?: AbortSignal, opts: InputOptions = {}): Promise<Input | { skip: string }> {
   if (!ev.storage_path) return { skip: 'no_file' };
+  if (ev.evidence_type === 'video') return prepareVideoInput(ev, deps, signal);
   const high = opts.high === true;
   const edge = high ? Math.min(Math.max(Math.round(opts.edge ?? DEFAULT_ESCALATION_EDGE), LABEL_EDGE), MAX_ESCALATION_EDGE) : LABEL_EDGE;
-  const copyWidth = high ? HIGH_COPY_EDGE : LABEL_EDGE;
   const base = high ? TRANSCRIBE_INSTRUCTION : USER_INSTRUCTION;
   // whatever OCR exists now (device OCR may arrive after this job was claimed: then it is simply not used)
-  const [ocr, copy] = await Promise.all([
+  const pdf = isPdf(ev.mime_type);
+  const widths = high ? [HIGH_COPY_EDGE, LEGACY_HIGH_COPY_EDGE] : [LABEL_EDGE, LEGACY_LABEL_EDGE];
+  const [ocr, ...found] = await Promise.all([
     deps.db.getCurrentOcr(ev.id),
-    isPdf(ev.mime_type) ? Promise.resolve(null) : deps.db.getDerivative(ev.id, copyWidth),
+    ...widths.map((w) => (pdf ? Promise.resolve(null) : deps.db.getDerivative(ev.id, w))),
   ]);
+  const idx = found.findIndex((d) => d !== null);
+  const copy = idx >= 0 ? found[idx] : null;
+  const copyWidth = idx >= 0 ? widths[idx] : widths[0];
+  const copySource = !high ? 'copy' : copyWidth === HIGH_COPY_EDGE ? 'copy_1024' : 'copy_1600';
   const excerptChars = deps.ocrExcerptChars ?? 600;
   if (isPdf(ev.mime_type)) {
     const text = ocr.filter((r) => r.engine === 'pdf_text_layer').map((r) => r.text).join('\n\n').trim();
@@ -138,18 +149,35 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
     const bytes = await getVerified(deps.store, 'r2', copy.storage_path, copy.sha256, { maxBytes: high ? 8_000_000 : 2_000_000, signal });
     const long = Math.max(copy.pixel_width ?? copyWidth, copy.pixel_height ?? 0) || copyWidth;
     if (high && edge < long) {
-      // a smaller escalation edge (cost lever): shrink the 1600 px copy instead of fetching the original
+      // a smaller escalation edge (cost lever): shrink the stored copy instead of fetching the original
       const small = await deps.resizer.toJpeg(bytes, edge);
       const e2 = Math.max(small.width, small.height);
-      return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: e2 }, instruction: withOcr(base, ocr, excerptChars), source: 'copy_1600', edge: e2 };
+      return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: e2 }, instruction: withOcr(base, ocr, excerptChars), source: copySource, edge: e2 };
     }
-    return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: high ? 'copy_1600' : 'copy', edge: long };
+    return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: copySource, edge: long };
   }
   if (!RESIZABLE_MIME.has((ev.mime_type ?? '').toLowerCase())) return { skip: 'unsupported_image_type' };
   const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxOriginalBytes, signal });
   const small = await deps.resizer.toJpeg(bytes, edge);
   const long = Math.max(small.width, small.height);
   return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'resized_original', edge: long };
+}
+
+/** Short-lived note for the user turn: the image is one frame of a video (D74). File name and duration only when known. */
+export function videoNote(ev: Pick<Evidence, 'original_filename' | 'media_info'>): string {
+  const name = (ev.original_filename ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const ms = ev.media_info?.duration_ms;
+  const dur = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ` (${Math.max(1, Math.round(ms / 1000))} s long)` : '';
+  return `Note: this image is a single frame taken from the middle of a video${name ? ` named "${name}"` : ''}${dur}. Label the video clip, not just the still.`;
+}
+
+/** D74: a video is labelled from the poster frame the field app uploads (512 px copy, same frame for the escalation model). */
+async function prepareVideoInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'ocrExcerptChars'>, signal?: AbortSignal): Promise<Input | { skip: string }> {
+  const frame = await deps.db.getDerivative(ev.id, LABEL_EDGE);
+  if (!frame) return { skip: 'no_video_frame' };
+  const bytes = await getVerified(deps.store, 'r2', frame.storage_path, frame.sha256, { maxBytes: 2_000_000, signal });
+  const long = Math.max(frame.pixel_width ?? LABEL_EDGE, frame.pixel_height ?? 0) || LABEL_EDGE;
+  return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: `${USER_INSTRUCTION}\n${videoNote(ev)}`, source: 'video_frame', edge: long };
 }
 
 function b64(bytes: Uint8Array): string {
@@ -211,7 +239,7 @@ export function createLabelStage(deps: LabelDeps) {
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
-    if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
+    if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document' && ev.evidence_type !== 'video') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
 
     const v = job.pipeline_version;
     const queuedEscalation = isEscalationVersion(v);
@@ -235,7 +263,7 @@ export function createLabelStage(deps: LabelDeps) {
     const first = await ask(deps.primary, 'primary', job, ev, ctx, input, v, signal);
     const top = first.answer.labels[0]?.confidence ?? 0;
     // PDFs with a text layer are not escalated for a transcript: their text is already stored (pdf_text_layer OCR)
-    const statement = input.source !== 'pdf_text' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
+    const statement = input.source !== 'pdf_text' && input.source !== 'video_frame' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
     const reason: EscalationReason | null = !first.answer.ok ? 'unusable' : top < deps.threshold ? 'low_confidence' : statement ? 'statement' : null;
     const wantEscalation = deps.escalation !== null && reason !== null;
 
@@ -250,7 +278,7 @@ export function createLabelStage(deps: LabelDeps) {
     let second: { reply: LabelReply; answer: LabelAnswer } | null = null;
     try {
       // the high-resolution input; if none can be prepared, the first model's input is used
-      const hi = input.source === 'pdf_text' ? input : await prepareInput(ev, deps, signal, high);
+      const hi = input.source === 'pdf_text' || input.source === 'video_frame' ? input : await prepareInput(ev, deps, signal, high);
       second = await ask(deps.escalation as LabelModel, 'escalation', job, ev, ctx, 'skip' in hi ? input : hi, escVersion, signal, reason ?? undefined);
     } catch (err) {
       if (!first.answer.ok || signal?.aborted) throw err;

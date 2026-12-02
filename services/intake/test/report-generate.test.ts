@@ -11,7 +11,7 @@ import { handleReportGenerate } from '../../../supabase/functions/_shared/report
 import { defaultLayout } from '../../../supabase/functions/_shared/report/spec.ts';
 import { photoA, readZip } from './report-helpers.ts';
 import {
-  CASE, copyKey, env, fakeGateway, NOW, originalKey, PDF_BYTES, photo, post, prepared, REPORT, SECTIONS,
+  CASE, copyKey, env, fakeGateway, NOW, originalKey, PDF_BYTES, photo, photoD73, post, prepared, REPORT, SECTIONS, sha,
 } from './report-generate-helpers.ts';
 
 const fns = (calls: { fn: string; args: unknown[] }[], fn: string) => calls.filter((c) => c.fn === fn);
@@ -45,12 +45,60 @@ describe('report-generate validation', () => {
 });
 
 describe('report-generate image choice', () => {
-  it('generate uses the 1600 copy then the original; preview the 384 copy first', () => {
+  it('pre-D73 photo: generate uses the 1600 copy then the original; preview the 384 copy first', () => {
     const g = imageSources(photo(1), 'generate');
     assert.deepEqual(g.sources.map((s) => s.kind), ['copy1600', 'original']);
     assert.equal(g.sources[0].width, 1600);
+    assert.equal(g.sources[0].path, copyKey(1, 1600));
     const p = imageSources(photo(1), 'preview');
     assert.deepEqual(p.sources.map((s) => s.kind), ['copy384', 'copy1600', 'original']);
+  });
+  it('D74: a video (with its 512 px poster frame) or an audio file is never embedded, in preview or generate', () => {
+    const frame = photoD73(1).derivatives!.filter((d) => d.width === 512);
+    const video = photoD73(1, { evidence_type: 'video', mime_type: 'video/mp4', storage_path: originalKey(1, 'mp4'), derivatives: frame });
+    for (const mode of ['preview', 'generate'] as const) {
+      const r = imageSources(video, mode);
+      assert.deepEqual(r.sources, [], mode);
+      assert.equal(r.skip, 'video files cannot be placed in a report');
+    }
+    assert.deepEqual(imageSources({ ...video, evidence_type: 'audio' }, 'preview').sources, []);
+    // a photo with the same copy still previews from it
+    assert.equal(imageSources({ ...video, evidence_type: 'photo' }, 'preview').sources[0].kind, 'copy512');
+  });
+  it('D73 photo: generate uses the 1024 copy, preview the 512 copy; a document prints from the original', () => {
+    const g = imageSources(photoD73(1), 'generate');
+    assert.deepEqual(g.sources.map((s) => s.kind), ['copy1024', 'original']);
+    assert.deepEqual([g.sources[0].path, g.sources[0].width, g.sources[0].height], [copyKey(1, 1024), 1024, 768]);
+    assert.deepEqual(imageSources(photoD73(1), 'preview').sources.map((s) => s.kind), ['copy512', 'copy1024', 'original']);
+    const doc = imageSources(photoD73(1, { category_needs_ocr: true }), 'generate');
+    assert.deepEqual(doc.sources.map((s) => s.kind), ['original', 'copy1024']);
+    // documents may preview from the small copies
+    assert.deepEqual(imageSources(photoD73(1, { category_needs_ocr: true }), 'preview').sources.map((s) => s.kind), ['copy512', 'copy1024', 'original']);
+    // an old APK's document: original, then 1600, then (if both were ever recorded) 1024
+    const all = photo(1, {
+      category_needs_ocr: true,
+      derivatives: [...photo(1).derivatives!, ...photoD73(1).derivatives!],
+    });
+    assert.deepEqual(imageSources(all, 'generate').sources.map((s) => s.kind), ['original', 'copy1600', 'copy1024']);
+    assert.deepEqual(imageSources({ ...all, category_needs_ocr: false }, 'generate').sources.map((s) => s.kind), ['copy1024', 'copy1600', 'original']);
+    assert.deepEqual(imageSources(all, 'preview').sources.map((s) => s.kind), ['copy512', 'copy384', 'copy1024', 'copy1600', 'original']);
+    // a document whose original cannot be embedded (HEIC, too large) falls back to the copies
+    const heicDoc = imageSources(photoD73(1, { category_needs_ocr: true, mime_type: 'image/heic', storage_path: originalKey(1, 'heic') }), 'generate');
+    assert.deepEqual(heicDoc.sources.map((s) => s.kind), ['copy1024']);
+    const bigDoc = imageSources(photo(1, { category_needs_ocr: true, size_bytes: MAX_IMAGE_BYTES + 1 }), 'generate');
+    assert.deepEqual(bigDoc.sources.map((s) => s.kind), ['copy1600']);
+    // missing key (prepare before D73) = not a document
+    assert.deepEqual(imageSources({ ...photoD73(1), category_needs_ocr: undefined }, 'generate').sources[0].kind, 'copy1024');
+  });
+  it('copy keys must be the real derivative key of that width (w{width}-{copy sha}.jpg)', () => {
+    const d = (width: number, storage_path: string) => [{ width, storage_path, size_bytes: 1, pixel_width: 1, pixel_height: 1 }];
+    // the pre-fix pattern `…/w1600.jpg` (never a real key) and a key of another width are refused
+    for (const [w, key] of [[1600, `derived/${CASE}/${sha(1)}/w1600.jpg`], [1024, copyKey(1, 1600)], [1600, copyKey(1, 1600).toUpperCase()]] as const) {
+      assert.deepEqual(imageSources(photo(1, { derivatives: d(w, key) }), 'generate').sources.map((s) => s.kind), ['original'], key);
+    }
+    for (const w of [384, 512, 1024, 1600] as const) {
+      assert.equal(imageSources(photo(1, { derivatives: d(w, copyKey(1, w)) }), 'preview').sources[0].path, copyKey(1, w));
+    }
   });
   it('HEIC and oversized originals are skipped unless a device copy exists', () => {
     const heic = imageSources(photo(1, { mime_type: 'image/heic', storage_path: originalKey(1, 'heic'), derivatives: [] }), 'generate');

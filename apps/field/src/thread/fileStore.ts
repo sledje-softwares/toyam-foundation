@@ -3,7 +3,8 @@
 // Files live in the app's cache folder under `thread-files/<sha256>-<variant>.img`. They come from the
 // phone's own shrunk copies (seeded when the copies are made, before the outbox deletes them) and from
 // downloads through evidence-view whose bytes match the SHA-256 the server reported. Small files only:
-// 384 px thumbnails, 1600 px viewer copies, and small originals. Capped at CACHE_CAP_BYTES (oldest first),
+// thumbnails (`-w512`) and viewer images (`-w1024`), and small originals; files cached before D73 keep
+// their `-w384` / `-w1600` names (see ./sources.ts for the key rules). Capped at CACHE_CAP_BYTES (oldest first),
 // cleared on sign-out. The OS may also clear it: everything here can be fetched again.
 import { File } from 'expo-file-system';
 import * as FS from 'expo-file-system/legacy';

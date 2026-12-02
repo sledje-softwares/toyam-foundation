@@ -17,10 +17,12 @@ export function barView(s: Pick<OutboxSnapshot, 'online' | 'items' | 'sending'>)
 
 // 2. clock sheet
 /** `reason`: the thread's status line for this item (gap 30, thread/model.ts pendingStatus), shown under the body. */
-export function clockSheetView(item: Pick<OutboxItem, 'state' | 'last_attempt_at'>, now: Date, reason: string | null = null) {
+export function clockSheetView(item: Pick<OutboxItem, 'state' | 'last_attempt_at'> & Partial<Pick<OutboxItem, 'files'>>, now: Date, reason: string | null = null) {
+  // D74: a video set aside says why (too long, unreadable) instead of "waiting for the office"
+  const video = item.state === 'held' ? item.files?.find((f) => f.video?.problem)?.video?.problem ?? null : null;
   return {
     title: CLOCK_SHEET.title,
-    body: item.state === 'held' ? HELD_TEXT : CLOCK_SHEET.body,
+    body: video ?? (item.state === 'held' ? HELD_TEXT : CLOCK_SHEET.body),
     // the held body already says it; other reasons (network, refused upload, sign-in) add a line
     reason: item.state === 'held' || reason === HELD_TEXT ? null : reason,
     lastTry: lastTryLine(item.last_attempt_at, now),

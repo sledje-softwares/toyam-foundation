@@ -14,7 +14,7 @@ export interface SectionRow {
   title: string;
   /** "3 files" / "Note" */
   count: string;
-  /** file:// URI of the first image (384 px copy when present), or null */
+  /** file:// URI of the first image (512 px copy when present), or null */
   thumb: string | null;
   chip: { text: string; tone: Tone };
   detail: string | null;
@@ -38,7 +38,8 @@ export function categoryLabel(code: string | null | undefined): string | null {
 function thumbOf(item: OutboxItem): string | null {
   for (const f of item.files) {
     if (f.evidence_type !== 'photo' && !f.mime_type.startsWith('image/')) continue;
-    return f.copies?.find((c) => c.width === 384)?.local_path ?? f.local_path;
+    // the thumbnail copy (512 px; 384 px in items saved before D73), else the original
+    return (f.copies?.find((c) => c.width === 512) ?? f.copies?.find((c) => c.width === 384))?.local_path ?? f.local_path;
   }
   return null;
 }

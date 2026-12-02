@@ -148,3 +148,5 @@ IGI General · Motor · OD · v3                     [Change template]   step 2
 ## D54: operator comments on files
 
 Evidence tab: the labelling model's description is printed as text under the label badges (still the tooltip too), and operator comments added after sending show under each file (author, time, body; oldest first, newest last; only the newest 3 until "Show all"). Source: `evidence_comments` embedded from `evidence` (RLS, staff in scope). Thread tab: a file chip shows "💬 n" when it has comments. Shared component `components/evidence/operator-comments.tsx`; pure mapping in `lib/evidence-comments.ts`.
+
+Videos (D74): an evidence tile or thread chip of a video that has a poster frame (its 512 px copy, `evidence-view` `w512`) shows the frame with a play glyph and the clip's length (`evidence.media_info.duration_ms`, "1:23"); the aria label reads "Video, 1 min 23 s". Without a frame the type chip ("MP4") stays. Opening plays the video as before. Component `components/evidence/evidence-tile.tsx`.

@@ -74,7 +74,7 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
-  const [ev, proc, st, lab, com] = await Promise.all([
+  const [ev, proc, st, lab, com, vid] = await Promise.all([
     supabase
       .from('evidence')
       .select('id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, evidence_derivatives(width)')
@@ -96,11 +96,29 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
       .eq('case_id', caseId)
       .order('created_at', { ascending: true })
       .limit(2000),
+    // D74: video durations (evidence.media_info, 20261201100000) in a read of their own, so the thread still loads
+    // when the column is not there yet; a failed read keeps the durations of `previous`
+    supabase
+      .from('evidence')
+      .select('id, media_info')
+      .eq('case_id', caseId)
+      .eq('evidence_type', 'video')
+      .not('media_info', 'is', null)
+      .limit(1000),
   ]);
   if (ev.error) return null;
   const state = new Map<string, ProcState>();
   for (const r of (proc.data ?? []) as { evidence_id: string; state: string }[]) {
     state.set(String(r.evidence_id), (PROC as readonly string[]).includes(r.state) ? (r.state as ProcState) : 'none');
+  }
+  const durations = new Map<string, number>();
+  if (vid.error) {
+    for (const p of previous) if (typeof p.duration_ms === 'number') durations.set(p.id, p.duration_ms);
+  } else {
+    for (const r of (vid.data ?? []) as { id: string; media_info: { duration_ms?: unknown } | null }[]) {
+      const d = r.media_info?.duration_ms;
+      if (typeof d === 'number' && Number.isFinite(d) && d > 0) durations.set(String(r.id), d);
+    }
   }
   type Row = {
     id: string; message_id: string; evidence_type: string; mime_type: string | null; size_bytes: number | null;
@@ -116,6 +134,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     sha256: r.sha256 ?? null,
     copies: (r.evidence_derivatives ?? []).map((d) => Number(d.width)).sort((a, b) => a - b),
     processing: state.get(String(r.id)) ?? 'none',
+    ...(r.evidence_type === 'video' ? { duration_ms: durations.get(String(r.id)) ?? null } : {}),
   }));
   const withInfo = attachInfo(
     files,
