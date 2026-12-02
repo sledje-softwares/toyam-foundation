@@ -4,7 +4,7 @@
 -- set once; staff add them to tasks through the D57 RPCs or dismiss them. Self-contained; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(76);
+select plan(78);
 
 -- ---------------------------------------------------------------------
 -- Fixture (prefix 57): a1 admin, b1 office (owns C1), b2 office (owns C2), f1 field (tasks on C1).
@@ -189,6 +189,16 @@ select is(public.record_email_analysis((pg_temp.job('57600000-0000-4000-8000-000
 reset role;
 select is((pg_temp.job('57600000-0000-4000-8000-000000000001')).calls, 2, '[34] calls counted');
 select is(cardinality((pg_temp.job('57600000-0000-4000-8000-000000000001')).files_labelled), 1, '[35] files_labelled kept');
+select pg_temp.as_service();
+select is(public.record_email_analysis((pg_temp.job('57600000-0000-4000-8000-000000000001')).id, 'w1',
+        jsonb_build_object('model', 'anthropic/claude-haiku-5-5', 'prompt_version', 'mail-v1', 'sent', '[]'::jsonb,
+                           'skipped', jsonb_build_array(jsonb_build_object('evidence_id', pg_temp.id('A2'), 'reason', 'download_refused')))),
+    '{"labelled": 0, "suggestions": 0}'::jsonb, '[35b] a record without usage notes skipped files only');
+reset role;
+select is((select j.calls::text || '/' || jsonb_array_length(j.files_skipped) || '/' ||
+                  (select count(*) from public.model_calls m where m.feature = 'mail_analysis' and m.case_id = j.case_id)
+             from public.email_analysis_jobs j where j.email_id = '57600000-0000-4000-8000-000000000001'),
+    '2/1/2', '[35c] ... no model call counted, no usage row (two calls so far)');
 
 -- =====================================================================
 -- [36-44] Hand back, complete, release

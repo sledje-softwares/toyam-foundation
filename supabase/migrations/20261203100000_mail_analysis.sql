@@ -422,6 +422,7 @@ end $$;
 --            labels: [{evidence_id, result: <record_llm_labels result>}],
 --            suggestions: [{action, reason, category_code|null, duplicate_of_item_id|null}],
 --            usage: {input_tokens, cached_tokens, cache_write_tokens, output_tokens, cost_usd, latency_ms, ok, error_code}}
+--            (no `usage`: files skipped before any model call; no model_calls row, calls unchanged)
 create or replace function public.record_email_analysis(p_job_id bigint, p_worker text, p_result jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -440,7 +441,7 @@ declare
     v_reason text;
     v_cat    uuid;
     v_dup    uuid;
-    v_u      jsonb := coalesce(p_result->'usage', '{}'::jsonb);
+    v_u      jsonb := coalesce(p_result->'usage', '{}'::jsonb);   -- absent: no model call (skips only)
 begin
     if v_model is null or char_length(v_model) > 120 or v_prompt is null or char_length(v_prompt) > 60 then
         raise exception 'model and prompt_version are required' using errcode = '22023';
@@ -508,6 +509,8 @@ begin
         if found then v_n := v_n + 1; end if;
     end loop;
 
+    -- a record without `usage` only notes files skipped before any call (no model call, no usage row)
+    if p_result ? 'usage' then
     insert into public.model_calls (feature, case_id, user_id, provider, model, prompt_version, input_tokens, cached_tokens,
                                     cache_write_tokens, output_tokens, cost_usd, latency_ms, ok, error_code, evidence_refs,
                                     finished_at)
@@ -515,9 +518,10 @@ begin
             (v_u->>'input_tokens')::int, (v_u->>'cached_tokens')::int, (v_u->>'cache_write_tokens')::int,
             (v_u->>'output_tokens')::int, (v_u->>'cost_usd')::numeric, (v_u->>'latency_ms')::int,
             coalesce((v_u->>'ok')::boolean, true), nullif(v_u->>'error_code', ''), to_jsonb(v_sent), now());
+    end if;
 
     update public.email_analysis_jobs
-       set calls = calls + 1,
+       set calls = calls + case when p_result ? 'usage' then 1 else 0 end,
            files_sent = array(select distinct x from unnest(files_sent || v_sent) x),
            files_labelled = array(select distinct x from unnest(files_labelled || v_labelled) x),
            files_skipped = files_skipped || v_skipped,
