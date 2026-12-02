@@ -69,10 +69,14 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * staff-only ones), the copy widths the caller can read (p_derivatives_field_r) and the processing state for ✓✓.
  * Plus the office's last read time for blue ✓✓ (case_thread_state). Null when the evidence read fails.
  *
- * D54: the active labels (category name, description and transcript, from v_field_evidence_labels since D56;
+ * D54: the active labels (category name, description, transcript and its English translation (D75), from
+ * v_field_evidence_labels since D56;
  * rule 4: never confidence, model or OCR) and the file comments come from two separate reads, so the thread still loads when either is refused or not deployed
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
+const LABEL_COLUMNS = 'evidence_id, source, description, transcript, transcript_en, category_code, category_name';
+const LABEL_COLUMNS_NO_TRANSLATION = 'evidence_id, source, description, transcript, category_code, category_name';
+
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
   const [ev, proc, st, lab, com, vid] = await Promise.all([
     supabase
@@ -87,7 +91,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     supabase.rpc('case_thread_state', { p_case_id: caseId }),
     supabase
       .from('v_field_evidence_labels')
-      .select('evidence_id, source, description, transcript, category_code, category_name')
+      .select(LABEL_COLUMNS)
       .eq('case_id', caseId)
       .limit(5000),
     supabase
@@ -107,6 +111,10 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
       .limit(1000),
   ]);
   if (ev.error) return null;
+  // D75: before 20261202000000 is applied the view has no transcript_en; read the labels again without it
+  const labels = lab.error && /transcript_en/.test(lab.error.message ?? '')
+    ? await supabase.from('v_field_evidence_labels').select(LABEL_COLUMNS_NO_TRANSLATION).eq('case_id', caseId).limit(5000)
+    : lab;
   const state = new Map<string, ProcState>();
   for (const r of (proc.data ?? []) as { evidence_id: string; state: string }[]) {
     state.set(String(r.evidence_id), (PROC as readonly string[]).includes(r.state) ? (r.state as ProcState) : 'none');
@@ -138,7 +146,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
   }));
   const withInfo = attachInfo(
     files,
-    lab.error ? null : labelRowsFromView((lab.data ?? []) as unknown as FieldLabelViewRow[]),
+    labels.error ? null : labelRowsFromView((labels.data ?? []) as unknown as FieldLabelViewRow[]),
     com.error ? null : ((com.data ?? []) as unknown as CommentRow[]),
     previous,
   );

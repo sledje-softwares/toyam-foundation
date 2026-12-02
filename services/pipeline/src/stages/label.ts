@@ -184,7 +184,7 @@ function b64(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
-/** `transcript` only from the escalation model (it saw the high-resolution image and was asked for one). */
+/** `transcript` and its translation (D75) only from the escalation model (it saw the high-resolution image and was asked for one). */
 function toResult(a: LabelAnswer, model: string, version: string, withTranscript: boolean): LabelResult {
   return {
     pipeline_version: version,
@@ -195,6 +195,7 @@ function toResult(a: LabelAnswer, model: string, version: string, withTranscript
     detail_reason: a.detail_reason,
     description: a.description,
     transcript: withTranscript ? a.transcript : null,
+    transcript_en: withTranscript && a.transcript ? a.transcript_en : null,
   };
 }
 
@@ -229,6 +230,7 @@ export function createLabelStage(deps: LabelDeps) {
       ok: answer.ok, parse_error: answer.error ? answer.error.slice(0, 200) : undefined,
       top_confidence: answer.labels[0]?.confidence ?? null,
       transcript_chars: answer.transcript ? answer.transcript.length : undefined,
+      transcript_en_chars: answer.transcript_en ? answer.transcript_en.length : undefined,
       input_tokens: u?.input, cached_read_tokens: u?.cachedRead, cache_write_tokens: u?.cacheWrite, output_tokens: u?.output,
       cost_usd: u ? costOf(reply.model, u) : null, latency_ms: reply.latencyMs,
     });

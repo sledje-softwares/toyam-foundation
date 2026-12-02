@@ -252,14 +252,27 @@ describe("aiTextFromLabels", () => {
       row({ created_at: "2026-11-20T10:00:00Z" }), // second row of the same answer: no text
       row({ source: "human", created_at: "2026-11-21T10:00:00Z", description: "Staff note" }),
     ];
-    expect(aiTextFromLabels(rows)).toEqual({ description: "New", transcript: "Q: Name?\nA: Ravi" });
+    expect(aiTextFromLabels(rows)).toEqual({ description: "New", transcript: "Q: Name?\nA: Ravi", transcriptEn: null });
   });
   it("a transcript-only LLM row gives no description from older answers", () => {
-    expect(aiTextFromLabels([row({ description: "  ", transcript: "T" }), row({ created_at: "2026-11-01T00:00:00Z", description: "Older" })])).toEqual({ description: null, transcript: "T" });
+    expect(aiTextFromLabels([row({ description: "  ", transcript: "T" }), row({ created_at: "2026-11-01T00:00:00Z", description: "Older" })])).toEqual({ description: null, transcript: "T", transcriptEn: null });
   });
   it("falls back to an active non-LLM description, never an inactive one; no transcript", () => {
-    expect(aiTextFromLabels([row({ source: "operator", description: "Tag note", is_active: false }), row({ source: "filename_rule", description: " Rule " })])).toEqual({ description: "Rule", transcript: null });
-    expect(aiTextFromLabels(null)).toEqual({ description: null, transcript: null });
+    expect(aiTextFromLabels([row({ source: "operator", description: "Tag note", is_active: false }), row({ source: "filename_rule", description: " Rule " })])).toEqual({ description: "Rule", transcript: null, transcriptEn: null });
+    expect(aiTextFromLabels(null)).toEqual({ description: null, transcript: null, transcriptEn: null });
+  });
+  it("D75: the English translation comes from the row of the transcript shown, never from another answer", () => {
+    const rows = [
+      row({ created_at: "2026-11-19T10:00:00Z", transcript: "पुराना", transcript_en: "Old translation", is_active: false }),
+      row({ created_at: "2026-11-20T10:00:00Z", description: "Statement", transcript: "मैं राम कुमार", transcript_en: "I, Ram Kumar" }),
+    ];
+    expect(aiTextFromLabels(rows)).toEqual({ description: "Statement", transcript: "मैं राम कुमार", transcriptEn: "I, Ram Kumar" });
+    expect(aiTextFromLabels([row({ transcript: "English as written", transcript_en: null }), rows[0]])).toEqual({
+      description: null,
+      transcript: "English as written",
+      transcriptEn: null,
+    });
+    expect(aiTextFromLabels([row({ description: "Photo", transcript_en: "orphan" })]).transcriptEn).toBeNull();
   });
 });
 

@@ -4,7 +4,7 @@ import type { PendingComment } from '../comments/types';
 import { attachInfo, cleanTranscript, commentsByEvidence, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
 import { mergeThread, type ServerFile, type ThreadFile } from '../thread/model';
 import {
-  COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, labelTranscript, newlySentComments,
+  COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, labelTranscriptEn, labelTranscript, newlySentComments,
   NOT_SENT_COMMENT_TEXT, transcriptCollapsible, TRANSCRIPT_LINES,
 } from './fileInfo';
 
@@ -72,6 +72,18 @@ describe('info mapping (thread/info)', () => {
     expect('transcript' in (m.get('e1')?.[1] ?? {})).toBe(false);
     expect('transcript' in (m.get('e2')?.[0] ?? {})).toBe(false);
     expect([cleanTranscript(null), cleanTranscript(''), cleanTranscript(' \n\n ')]).toEqual([null, null, null]);
+  });
+
+  it('labelRowsFromView: the English translation (D75) is mapped with its transcript only', () => {
+    const m = labelsByEvidence(labelRowsFromView([
+      { evidence_id: 'e1', source: 'llm', description: 'Statement', transcript: 'मैं राम कुमार।', transcript_en: '  I, Ram Kumar.\r\n',
+        category_code: 'written_statement', category_name: 'Written statement' },
+      { evidence_id: 'e2', source: 'llm', description: null, transcript: null, transcript_en: 'orphan', category_code: 'other', category_name: 'Other' },
+    ]));
+    expect(m.get('e1')?.[0]).toEqual({
+      code: 'written_statement', name: 'Written statement', source: 'llm', description: 'Statement', transcript: 'मैं राम कुमार।', transcriptEn: 'I, Ram Kumar.',
+    });
+    expect('transcriptEn' in (m.get('e2')?.[0] ?? {})).toBe(false);
   });
 
   it('labelRowsFromView: view rows (D56) grouped per file for labelsByEvidence', () => {
@@ -165,6 +177,25 @@ describe('fileInfoView', () => {
     expect([transcriptCollapsible(many), transcriptCollapsible('a'.repeat(281)), transcriptCollapsible('a'.repeat(280)), transcriptCollapsible(null)])
       .toEqual([true, true, false, false]);
     expect(labelTranscript([{ code: 'h', name: 'H', source: 'human', description: null, transcript: 'h' }, { code: 'l', name: 'L', source: 'llm', description: null, transcript: 'l' }])).toBe('l');
+  });
+
+  it('D75: the English translation follows its transcript (same label), collapsible when long; none without a transcript', () => {
+    const hindi = 'मैं राम कुमार, गाड़ी का मालिक हूँ।';
+    const v = fileInfoView(tf({ processing: 'done', labels: [
+      { code: 'ws', name: 'Written statement', source: 'llm', description: 'Statement', transcript: hindi, transcriptEn: '  I, Ram Kumar, own the car. ' },
+    ] }), snap(), ME, NOW);
+    expect([v.transcript, v.transcriptEn, v.transcriptEnCollapsible]).toEqual([hindi, 'I, Ram Kumar, own the car.', false]);
+    const long = fileInfoView(tf({ processing: 'done', labels: [
+      { code: 'ws', name: 'W', source: 'llm', description: null, transcript: hindi, transcriptEn: 'a'.repeat(281) },
+    ] }), snap(), ME, NOW);
+    expect(long.transcriptEnCollapsible).toBe(true);
+    // the translation of another label is never paired with the transcript shown
+    expect(labelTranscriptEn([
+      { code: 'l', name: 'L', source: 'llm', description: null, transcript: 'English as written' },
+      { code: 'h', name: 'H', source: 'human', description: null, transcript: 'h', transcriptEn: 'other' },
+    ])).toBeNull();
+    const gen = fileInfoView(tf({ processing: 'pending', labels: [] }), snap(), ME, NOW);
+    expect([gen.transcriptEn, gen.transcriptEnCollapsible]).toEqual([null, false]);
   });
 
   it('comments do not wait for any label or description: a file on the server takes them at once', () => {

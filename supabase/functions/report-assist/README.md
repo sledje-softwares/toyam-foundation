@@ -141,7 +141,7 @@ Load it into **every target project** (local and hosted) after a change; redeplo
 | `DRAFT_BASE_URL`, `DRAFT_API_KEY` | — | `openai_compatible`: base URL required (https, no credentials / query); `DRAFT_API_KEY` falls back to `ANTHROPIC_API_KEY` for `anthropic` only (an Anthropic key is never sent to another host) |
 | `DRAFT_EFFORT` | `medium` | Anthropic `output_config.effort` (`low` · `medium` · `high`); adaptive thinking, never `budget_tokens` (Haiku 5.5 rejects it) |
 | `DRAFT_THINKING_BUDGET` | unset | `openai_compatible` only, sent as `thinking_budget` (check the field name of the chosen host) |
-| `DRAFT_MAX_OUTPUT` | `16000` | `max_tokens` (2 000–64 000) |
+| `DRAFT_MAX_OUTPUT` | `40000` | `max_tokens` (2 000–64 000; thinking included) |
 | `DRAFT_TIMEOUT_MS` | `140000` | provider time for both attempts together (10 000–380 000; keep it under the plan's wall-clock limit: 150 s free, 400 s paid) |
 | `TEXT_JSON_MODE`, `DRAFT_JSON_MODE` | `json_object` | `openai_compatible`: `json_object` or `json_schema` |
 | `ASSIST_ALLOWED_ORIGINS` | none | comma-separated web origins for browser calls |

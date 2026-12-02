@@ -133,12 +133,13 @@ async function loadGapExtras(supabase: Supabase, caseId: string, templateId: str
 }
 
 const PANEL_EVIDENCE =
-  "id, case_id, sha256, size_bytes, evidence_type, mime_type, media_info, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
-const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE.replace(" transcript,", "");
+  "id, case_id, sha256, size_bytes, evidence_type, mime_type, media_info, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+const PANEL_EVIDENCE_NO_TRANSLATION = PANEL_EVIDENCE.replace(" transcript_en,", "");
+const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE_NO_TRANSLATION.replace(" transcript,", "");
 
 /**
- * The case's files for the panel. `evidence_labels.transcript` comes with a parallel migration: until it exists the
- * read is repeated without it (no transcripts shown) instead of failing the whole workspace. Every label row is read
+ * The case's files for the panel. `evidence_labels.transcript` (D56) and `transcript_en` (D75) come with migrations:
+ * until one exists the read is repeated without it (nothing shown for it) instead of failing the whole workspace. Every label row is read
  * (inactive ones too): the labels shown are the active ones, the AI description / transcript come from the newest LLM row.
  */
 async function loadPanelEvidence(supabase: Supabase, caseId: string) {
@@ -152,6 +153,7 @@ async function loadPanelEvidence(supabase: Supabase, caseId: string) {
       .order("server_received_at", { ascending: false })
       .limit(1000);
   const first = await run(PANEL_EVIDENCE);
+  if (isMissingColumn(first.error, "transcript_en")) return run(PANEL_EVIDENCE_NO_TRANSLATION as typeof PANEL_EVIDENCE);
   if (!isMissingColumn(first.error, "transcript")) return first;
   return run(PANEL_EVIDENCE_NO_TRANSCRIPT as typeof PANEL_EVIDENCE);
 }

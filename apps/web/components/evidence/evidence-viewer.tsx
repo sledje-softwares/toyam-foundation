@@ -213,6 +213,7 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
   const labels = sortLabels(f.labels);
   const states = cardStates(f);
   const paragraphs = transcriptParagraphs(f.transcript);
+  const translation = transcriptParagraphs(f.transcriptEn);
   const sha = f.sha256 ?? f.file?.original.sha256 ?? null;
   const size = f.size ?? f.file?.original.size ?? null;
   const facts: [string, React.ReactNode][] = [
@@ -318,6 +319,23 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
         <Section title="Transcript" aside={<CopyButton text={f.transcript ?? ""} label="Copy" />}>
           <div className="max-h-72 space-y-2 overflow-y-auto rounded-md bg-slate-50 p-3 leading-relaxed text-text" tabIndex={0} aria-label="Transcript">
             {paragraphs.map((p, i) => (
+              <p key={i} className="whitespace-pre-line break-words">
+                {p}
+              </p>
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {/* D75: the AI's English translation of a non-English transcript; this is what the AI report draft reads */}
+      {paragraphs.length > 0 && translation.length > 0 && (
+        <Section title="English translation (AI)" aside={<CopyButton text={f.transcriptEn ?? ""} label="Copy" />}>
+          <div
+            className="max-h-72 space-y-2 overflow-y-auto rounded-md bg-slate-50 p-3 leading-relaxed text-text"
+            tabIndex={0}
+            aria-label="English translation of the transcript"
+          >
+            {translation.map((p, i) => (
               <p key={i} className="whitespace-pre-line break-words">
                 {p}
               </p>

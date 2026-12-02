@@ -45,6 +45,8 @@ export interface FileLabel {
   description: string | null;
   /** D56: verbatim transcript of a written statement (first row of an LLM answer). Only set when there is one; absent in old caches. */
   transcript?: string;
+  /** D75: English translation of a non-English transcript, same row. Only set when there is one; absent in old caches. */
+  transcriptEn?: string;
 }
 
 /** One evidence_comments row (part of the file, not a thread message). */

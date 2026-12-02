@@ -246,7 +246,7 @@ describe('label stage: answers and escalation (D37)', () => {
       pipeline_version: 'v1', model: 'anthropic/claude-haiku-5-5',
       labels: [{ code: 'odometer_photo', confidence: 0.92 }, { code: 'vehicle_photo', confidence: 0.3 }],
       fields: [{ key: 'odometer_at_entry', confidence: 0.9 }],
-      needs_detail: true, detail_reason: 'number', description: 'Close-up.', transcript: null,
+      needs_detail: true, detail_reason: 'number', description: 'Close-up.', transcript: null, transcript_en: null,
     });
   });
 
@@ -360,6 +360,38 @@ describe('label stage: statements and transcripts (D56)', () => {
     assert.equal(call.input_edge, 1600);
     assert.equal(call.transcript_chars, STATEMENT_TEXT.length);
     assert.ok(!JSON.stringify(s.log.lines).includes('राम'), 'the transcript is never logged');
+  });
+
+  test('D75: the escalation answer carries the English translation beside the Devanagari transcript; never logged', async () => {
+    const s = setup({
+      primary: [answer([['written_statement', 0.93]], [], { transcript: 'garbled', transcript_en: 'garbled translation' })],
+      escalation: [answer([['written_statement', 0.97]], [], {
+        transcript: STATEMENT_TEXT, transcript_en: '  I, Ram Kumar, am the owner of the vehicle.\r\n',
+      })],
+    });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    const r = s.db.recorded[0];
+    assert.equal(r.result.transcript, STATEMENT_TEXT, 'the original stays in Devanagari');
+    assert.equal(r.result.transcript_en, 'I, Ram Kumar, am the owner of the vehicle.', 'trimmed, CRLF normalised');
+    assert.equal(r.superseded?.transcript_en, null, 'the first answer never stores a translation');
+    const call = s.log.lines.filter((l) => l.event === 'model_call')[1];
+    assert.equal(call.transcript_en_chars, 'I, Ram Kumar, am the owner of the vehicle.'.length);
+    assert.ok(!JSON.stringify(s.log.lines).includes('Ram Kumar'), 'the translation is never logged');
+  });
+
+  test('D75: an English transcript has no translation; a translation without a transcript is dropped', async () => {
+    const s = setup({
+      primary: [answer([['written_statement', 0.95]])],
+      escalation: [answer([['written_statement', 0.95]], [], { transcript: 'I hereby declare', transcript_en: null })],
+    });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.equal(s.db.recorded[0].result.transcript_en, null);
+    const t = setup({
+      primary: [answer([['written_statement', 0.95]])],
+      escalation: [answer([['written_statement', 0.95]], [], { transcript: null, transcript_en: 'orphan' })],
+    });
+    assert.deepEqual(await t.run(job()), { status: 'done', reason: 'escalated' });
+    assert.equal(t.db.recorded[0].result.transcript_en, null);
   });
 
   test('a detail reason that names a handwritten text also escalates', async () => {

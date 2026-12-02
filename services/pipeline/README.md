@@ -42,7 +42,7 @@ One always-on container (D38) that takes the jobs the database queues for every 
 | `LABEL_ESCALATION_MODEL` | `claude-sonnet-5-5` for anthropic | `off` disables; `provider:model-id` for another provider |
 | `LABEL_ESCALATION_THRESHOLD` | `0.6` | Top label confidence below this → escalation. 0.6 from the 2026-11-26 Haiku test (0.7 sent 26 % of field photos to Sonnet, 7 of 8 of them already right); confirm with the bake-off (Q20) |
 | `LABEL_ESCALATION_EDGE` | `1024` | D56 / D73: long edge of the escalation image (512–2576; Sonnet 5.5 takes up to 2576 px / ~3.75 MP). The field app's 1024 px copy is used when there is one, else the legacy 1600 px copy of old APKs (either is shrunk when this is lower: the cost lever, never enlarged); otherwise the original or PDF page 1 is resized to this |
-| `LABEL_ESCALATION_MAX_TOKENS` | `16000` | Output room for the escalation model (a long Hindi statement plus adaptive thinking) |
+| `LABEL_ESCALATION_MAX_TOKENS` | `40000` | Output room for the escalation model (a long Hindi statement, its English translation (D75) and adaptive thinking) |
 | `LABEL_TRANSCRIBE_CATEGORIES` | `written_statement` | Comma list of category codes always escalated for a transcript (`none` = only low-confidence escalation); e.g. add `fir_police_document` |
 | `LABEL_MANUAL_ESCALATION` | `on` | Manual stand-in: write escalation requests too (high-res image, transcript asked for), id `<evidence>.<version>+esc` |
 | `LABEL_EFFORT` | `default` | Anthropic `output_config.effort` (`low`, `medium`, `high`); default = the model's own, as in the bake-off |

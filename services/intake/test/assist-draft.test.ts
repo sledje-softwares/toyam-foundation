@@ -5,12 +5,12 @@ import { describe, it } from 'node:test';
 import { sha256Hex } from '../../../supabase/functions/_shared/crosscheck/index.ts';
 import { buildBundle, type BundleInput } from '../../../supabase/functions/_shared/assist/bundle.ts';
 import { identifierCandidates } from '../../../supabase/functions/_shared/assist/checks.ts';
-import type { Outcome } from '../../../supabase/functions/_shared/assist/context.ts';
+import { buildFiles, type Outcome } from '../../../supabase/functions/_shared/assist/context.ts';
 import { stubDraft } from '../../../supabase/functions/_shared/assist/draft.ts';
 import { parseJsonObject, validateDraft, type ValidateInput } from '../../../supabase/functions/_shared/assist/draft-validate.ts';
 import { draftSchema, draftSystem } from '../../../supabase/functions/_shared/assist/prompts.ts';
 import { REDACTED } from '../../../supabase/functions/_shared/assist/redact.ts';
-import { ev, fileModels, JUDGEMENT, judgementRow, suggestionRows, templateModel } from './assist-helpers.ts';
+import { CASE, categoryRows, ev, evidenceRows, fileModels, JUDGEMENT, judgementRow, suggestionRows, templateModel } from './assist-helpers.ts';
 
 const tpl = templateModel();
 const repudiate = tpl.judgement!.outcomes.find((o) => o.key === 'repudiate')!;
@@ -82,6 +82,35 @@ describe('draft bundle', () => {
     assert.ok(t.includes('"reg_number":"MH-12-AB-1234"'));
     assert.ok(t.includes('Spot photos') && t.includes('Garage visit'));
     assert.ok(t.includes('"read_only":true'));
+  });
+  it('D75: a statement with an English translation is sent as transcript_en only; the Devanagari never goes out', () => {
+    const files = fileModels();
+    files[0].transcript = 'मैं राम कुमार, गाड़ी का मालिक हूँ।';
+    files[0].transcriptEn = 'I, Ram Kumar, am the owner of the vehicle.';
+    files[1].transcript = 'I hereby declare that the car was parked.';
+    files[1].transcriptEn = null;
+    const b = buildBundle(input({ files }));
+    assert.ok(b.ok);
+    const t = b.bundle.text;
+    assert.ok(t.includes('"transcript_en":"I, Ram Kumar, am the owner of the vehicle."'));
+    assert.ok(!/[\u0900-\u097F]/.test(t), 'no Devanagari in the bundle');
+    assert.ok(t.includes('"transcript":"I hereby declare that the car was parked."'), 'an English transcript is sent as written');
+    assert.ok(draftSystem(tpl).includes('`transcript_en` is the English translation of a statement written in another language'));
+  });
+  it('D75: buildFiles takes the translation from the row of the chosen transcript, never from another answer', () => {
+    const rows = [
+      { evidence_id: ev(1), category_id: 'c', is_active: false, transcript: 'पुराना', transcript_en: 'old translation', created_at: '2026-11-20T10:00:00Z' },
+      { evidence_id: ev(1), category_id: 'c', is_active: true, transcript: 'नया', transcript_en: 'new translation', created_at: '2026-11-20T11:00:00Z' },
+      { evidence_id: ev(6), category_id: 'c', is_active: true, transcript: 'English as written', transcript_en: null, created_at: '2026-11-20T11:00:00Z' },
+      { evidence_id: ev(6), category_id: 'c', is_active: false, transcript: 'older', transcript_en: 'stale translation', created_at: '2026-11-20T09:00:00Z' },
+    ];
+    const files = buildFiles(CASE, evidenceRows, rows, [], [], [], categoryRows, new Map(), []);
+    const f1 = files.find((f) => f.id === ev(1))!;
+    assert.equal(f1.transcript, 'नया');
+    assert.equal(f1.transcriptEn, 'new translation');
+    const f6 = files.find((f) => f.id === ev(6))!;
+    assert.equal(f6.transcript, 'English as written');
+    assert.equal(f6.transcriptEn, null, 'a translation of another answer is never paired with this transcript');
   });
   it('trims in order (OCR of unmatched files, transcripts, routine descriptions) and then refuses', () => {
     const files = fileModels();

@@ -76,6 +76,7 @@ export interface LabelRow {
   is_active: boolean;
   description?: string | null;
   transcript?: string | null;
+  transcript_en?: string | null;
   source?: string | null;
   created_at?: string | null;
 }
@@ -252,7 +253,10 @@ export interface FileModel {
   /** Active labels' categories (code + name), label order. */
   categories: { code: string; name: string }[];
   description: string | null;
+  /** D56: verbatim transcript (original language). Not sent to the model when `transcriptEn` exists (D75). */
   transcript: string | null;
+  /** D75: English translation of `transcript`, from the same label row; null when the transcript is in English. */
+  transcriptEn: string | null;
   comments: string[];
   ocr: string | null;
   /** Template field keys this file is matched to (evidence_field_matches). */
@@ -269,9 +273,20 @@ export function usableEvidence(rows: EvidenceRow[], caseId: string): EvidenceRow
 
 /** The newest LLM description / transcript of a file (also after an office relabel deactivated it). */
 function aiText(labels: LabelRow[], key: 'description' | 'transcript'): string | null {
+  return newestWith(labels, key)?.[key] ?? null;
+}
+
+/** The label row with the newest non-empty `key` (active rows first). */
+function newestWith(labels: LabelRow[], key: 'description' | 'transcript'): LabelRow | null {
   const withText = labels.filter((l) => typeof l[key] === 'string' && (l[key] as string).trim());
   withText.sort((a, b) => (Number(b.is_active) - Number(a.is_active)) || String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
-  return withText.length ? (withText[0][key] as string) : null;
+  return withText.length ? withText[0] : null;
+}
+
+/** D75: the transcript's English translation, from the row that carries the chosen transcript (never mixed answers). */
+function transcriptTranslation(labels: LabelRow[]): string | null {
+  const t = newestWith(labels, 'transcript')?.transcript_en;
+  return typeof t === 'string' && t.trim() ? t : null;
 }
 
 export function buildFiles(
@@ -319,6 +334,7 @@ export function buildFiles(
         .map((c) => ({ code: c.code, name: c.name })),
       description: aiText(own, 'description'),
       transcript: aiText(own, 'transcript'),
+      transcriptEn: transcriptTranslation(own),
       comments: (commentsBy.get(e.id) ?? [])
         .filter((c) => c.body.trim())
         .sort((a, b) => a.created_at.localeCompare(b.created_at))

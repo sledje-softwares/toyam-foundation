@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import {
-  buildSystemPrompt, parseLabelAnswer, templateFieldKeys, sectionsFor, MAX_LABELS, MAX_FIELDS, MAX_TRANSCRIPT, STATEMENT_CATEGORIES,
+  buildSystemPrompt, parseLabelAnswer, templateFieldKeys, sectionsFor, MAX_LABELS, MAX_FIELDS, MAX_TRANSCRIPT, MAX_TRANSCRIPT_EN, PROMPT_VERSION, STATEMENT_CATEGORIES,
   TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, cleanTranscript, wantsTranscript,
 } from '../src/prompt.ts';
 import type { LabelCategory, LabelTemplate } from '../src/prompt.ts';
@@ -74,6 +74,32 @@ describe('prompt', () => {
     const emoji = cleanTranscript('a'.repeat(MAX_TRANSCRIPT - 1) + '😀😀')!;
     assert.equal(emoji.length, MAX_TRANSCRIPT - 1);
     assert.equal(parseLabelAnswer('no json', codes).transcript, null);
+  });
+
+  test('translation (D75): asked for in the same answer, only for a non-English transcript; original script kept', () => {
+    const p = buildSystemPrompt(categories, template);
+    assert.ok(p.includes('"transcript_en":"<English translation of the transcript, only when the transcript is not in English; otherwise null>"'));
+    assert.ok(p.includes('- transcript_en: null unless there is a transcript that is not entirely in English.'));
+    assert.ok(p.includes('The transcript itself stays in its original script.'));
+    assert.ok(!buildSystemPrompt(categories, template, { collage: true }).includes('transcript_en'), 'collages never translate');
+    assert.equal(PROMPT_VERSION, 'label-v4');
+  });
+
+  test('translation parsing: cleaned like the transcript, capped at MAX_TRANSCRIPT_EN, dropped without a transcript', () => {
+    const base = '{"labels":[{"code":"written_statement","confidence":0.9}],"needs_detail":true';
+    const hindi = 'मैं राम कुमार, गाड़ी का मालिक हूँ।';
+    const en = 'I, Ram Kumar, am the owner of the vehicle.\n\nSecond paragraph [illegible]';
+    const a = parseLabelAnswer(`${base},"transcript":${JSON.stringify(hindi)},"transcript_en":${JSON.stringify(`  ${en.replace(/\n/g, '\r\n')} `)}}`, codes);
+    assert.equal(a.transcript, hindi, 'the transcript is untouched');
+    assert.equal(a.transcript_en, en);
+    for (const t of ['null', '""', '"null"', '42']) {
+      assert.equal(parseLabelAnswer(`${base},"transcript":${JSON.stringify(hindi)},"transcript_en":${t}}`, codes).transcript_en, null, t);
+    }
+    assert.equal(parseLabelAnswer(`${base},"transcript":null,"transcript_en":"orphan"}`, codes).transcript_en, null, 'no transcript, no translation');
+    const long = parseLabelAnswer(`${base},"transcript":"t","transcript_en":${JSON.stringify('a'.repeat(13000))}}`, codes).transcript_en!;
+    assert.equal(long.length, MAX_TRANSCRIPT_EN);
+    assert.equal(MAX_TRANSCRIPT_EN, 12000, 'same as the evidence_labels.transcript_en check');
+    assert.equal(parseLabelAnswer('no json', codes).transcript_en, null);
   });
 
   test('wantsTranscript: statement categories, or a detail reason naming prose', () => {

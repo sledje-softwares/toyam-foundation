@@ -272,7 +272,7 @@ describe('report-assist: draft (asynchronous)', () => {
     assert.ok(((body.system as { text: string }[])[0]).text.includes('Motor OD report for the RCU'));
     assert.deepEqual(body.thinking, { type: 'adaptive' });
     assert.equal((body.output_config as Record<string, unknown>).effort, 'medium');
-    assert.equal(body.max_tokens, 16000);
+    assert.equal(body.max_tokens, 40000);
     assert.ok(!JSON.stringify(body).includes('budget_tokens'));
     // the JWT client is not used after the reply: only service-role calls in the background
     const afterBegin = r.calls.slice(r.calls.findIndex((c) => c.fn === 'markRunning')).map((c) => c.fn);

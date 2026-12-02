@@ -134,7 +134,8 @@ Insurer files become `evidence` with `capture_source = email_attachment`, `stora
 | `case_field_history(case)` | Who changed which field from what to what (from the audit log; staff only) |
 | `evidence_labels.description` | LLM's short description of a file, only where useful (D35) |
 | `evidence_labels.transcript` | D56: verbatim transcript of a written statement / letter / declaration by the escalation model (≤ 8000 chars, first LLM row, `llm` rows only). Staff in scope; field users for files they can see, through `v_field_evidence_labels` (amended 2026-11-28) |
-| `v_field_evidence_labels` | D56: field users' read of their files' active labels (category code / name, source, description, transcript since `20261128400000`); security invoker over `evidence` with the definer helper `private.file_active_labels()` |
+| `evidence_labels.transcript_en` | D75: English translation of a non-English `transcript` by the same answer (≤ 12 000 chars, only with a transcript, `llm` rows only, immutable). Same readers as the transcript. The AI report draft reads it instead of the original |
+| `v_field_evidence_labels` | D56: field users' read of their files' active labels (category code / name, source, description, transcript since `20261128400000`, transcript_en since `20261202000000`); security invoker over `evidence` with the definer helper `private.file_active_labels()` |
 | `evidence_field_matches` | Report fields a file is evidence for, from the label call; `score` = the model's confidence (D35; pipeline output; staff read only). Since `20261119500000` also rows with `model = 'category_map'` derived from the file's labels and the template map (below) |
 | Realtime | `case_messages`, `case_field_values`, `evidence_labels`, `notifications` in the `supabase_realtime` publication (RLS applies); `evidence_comments` added by `20261127100000` (D54) |
 

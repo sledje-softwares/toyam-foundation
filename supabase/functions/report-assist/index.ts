@@ -113,7 +113,7 @@ function gateway(authHeader: string): Gateway {
     },
     async labels(ids) {
       const { data, error } = await caller
-        .from('evidence_labels').select('evidence_id, category_id, is_active, description, transcript, source, created_at').in('evidence_id', ids).limit(MAX_ROWS * 4);
+        .from('evidence_labels').select('evidence_id, category_id, is_active, description, transcript, transcript_en, source, created_at').in('evidence_id', ids).limit(MAX_ROWS * 4);
       return { data, error };
     },
     async comments(caseId) {
