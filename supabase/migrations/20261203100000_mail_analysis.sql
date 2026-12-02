@@ -12,12 +12,13 @@
 --      as processing_jobs. Enqueued by triggers when an insurer email is linked to a case (emails.case_id set,
 --      not internal) and when an email attachment becomes case evidence. After enqueueing the runner is woken
 --      (private.wake_pipeline(), when that function exists).
---   2. Label hold: while the mail job of a file is queued or running, the file's queued per-file `label` job has
---      run_after = 'infinity' (not claimable; ocr / field_suggest wait behind it as usual). When the mail job
---      labels the file its label job is finished `skipped` (labelled_by_mail_analysis); when the mail job ends
---      without labelling it, the hold is lifted (run_after = now()). mail_analysis_pending(evidence) lets the
---      label stage skip a label job that was claimed anyway (reason waiting_for_mail_analysis); such a job is
---      re-queued when the mail job ends without labelling the file. Database coordination, no timers.
+--   2. Label hold: while the mail job of a file is queued or running, the file's queued per-file `label` jobs
+--      (also ones queued later: BEFORE INSERT trigger on processing_jobs) have run_after = 'infinity' (not
+--      claimable; ocr / field_suggest wait behind them as usual). When the mail job labels the file its label jobs
+--      are finished `skipped` (labelled_by_mail_analysis); when the mail job ends without labelling it, the hold is
+--      lifted (run_after = now()). Database coordination, no timers; the label stage code is unchanged.
+--      mail_analysis_pending(evidence) is for diagnostics; a label job a stage skipped with reason
+--      waiting_for_mail_analysis is re-queued when the mail job ends without labelling the file.
 --   3. public.mail_field_suggestions: insert-only results (action, reason, category, duplicate of a checklist
 --      item, model, prompt version, email); decision set once (added to a task / dismissed, by whom, when).
 --      RLS: staff in D44 scope read (private.can_manage_case); nobody else; no direct writes.
@@ -266,6 +267,24 @@ create trigger trg_evidence_mail_analysis after insert on public.evidence
     for each row when (new.capture_source = 'email_attachment' and new.email_attachment_id is not null)
     execute function private.evidence_mail_analysis_trg();
 
+-- A label job queued later for a file whose mail analysis is still pending (e.g. enqueue_reprocessing) is held too.
+create or replace function private.processing_jobs_mail_hold_trg() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+    if exists (select 1 from public.evidence e
+                 join public.email_attachments a on a.id = e.email_attachment_id
+                 join public.email_analysis_jobs j on j.email_id = a.email_id and j.case_id = e.case_id
+                where e.id = new.evidence_id and e.capture_source = 'email_attachment' and j.status in ('queued', 'running'))
+       and not exists (select 1 from public.evidence_labels l where l.evidence_id = new.evidence_id and l.is_active) then
+        new.run_after := 'infinity';
+    end if;
+    return new;
+end $$;
+create trigger trg_processing_jobs_mail_hold before insert on public.processing_jobs
+    for each row when (new.stage = 'label' and new.status = 'queued')
+    execute function private.processing_jobs_mail_hold_trg();
+
+revoke all on function private.processing_jobs_mail_hold_trg() from public, anon, authenticated;
 revoke all on function private.mail_job_files(uuid, uuid), private.hold_mail_label_jobs(uuid, uuid),
     private.release_mail_label_jobs(bigint), private.wake_mail_runner(), private.enqueue_mail_analysis(uuid, uuid),
     private.emails_mail_analysis_trg(), private.evidence_mail_analysis_trg()

@@ -4,7 +4,7 @@
 -- set once; staff add them to tasks through the D57 RPCs or dismiss them. Self-contained; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(75);
+select plan(76);
 
 -- ---------------------------------------------------------------------
 -- Fixture (prefix 57): a1 admin, b1 office (owns C1), b2 office (owns C2), f1 field (tasks on C1).
@@ -110,6 +110,9 @@ values ('57600000-0000-4000-8000-000000000005', 'ma-mail-5', 'claims@insurer.exa
 insert into t_ids values ('A5', pg_temp.attach('57600000-0000-4000-8000-000000000005', '57300000-0000-4000-8000-000000000002', 'img.jpg', 5));
 select is((pg_temp.label_job(pg_temp.id('A5'))).run_after, 'infinity'::timestamptz, '[11] E5 file on C2 held too');
 select has_function('private', 'wake_mail_runner', '{}'::name[], '[12] guarded wake helper (works without private.wake_pipeline())');
+select public.enqueue_reprocessing(array[pg_temp.id('A5')], array['label']::public.processing_stage[], 'v2');
+select is((pg_temp.label_job(pg_temp.id('A5'))).run_after, 'infinity'::timestamptz,
+    '[12b] a label job queued later for a pending file is held as well');
 
 -- =====================================================================
 -- [13-20] Runner RPCs are service-role only; claim and context
