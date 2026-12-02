@@ -144,3 +144,35 @@ Still open:
 5. ~~Office scope is not enforced by RLS~~ Closed by D44 (`20261115500000_office_case_scope`): office reads only their cases' tasks; staff policies are SELECT + INSERT only.
 6. No way to add **ad-hoc checklist items** to a re-investigation task through a function (staff could insert `task_checklist_items` directly; not offered).
 7. Field-operator availability: `profiles.availability` exists for every profile but only `set_availability()` changes it and there is no screen for operators; the picker shows it when set.
+
+## Mail suggestions (D77)
+
+The AI's field-work suggestions from the insurer's mail (`mail_field_suggestions`, staff only; spec and states in `cases.md` "Mail suggestions (D77)"). Same person and moment: assigning field work and deciding what extra to ask for. Nothing is ticked or added by itself (rule 5, D70).
+
+### /tasks/new: in the item editor
+
+```
+Items on this task                          7 of 7 items · 1 from the mail
+ ☑ Vehicle photos (4 sides) …                                  (standard)
+ ▸ More items (used less often)                                (extras)
+Suggested from the insurer's mail  [✦ AI]
+ ☐ Photograph the chassis number                 [Chassis photo]
+     The insurer asks to verify the chassis number against the RC.
+ ☑ [Get the garage estimate signed        ] ☐ Required          (ticked: editable text)
+     The mail says the estimate is unsigned.
+ ☐ Take the odometer close-up
+     … Same as “Odometer photo” under More items: ticking one ticks both.
+   Collect the RC book (muted)
+     Already on the checklist: “RC book”
+ [Add custom item]
+```
+
+- Open suggestions only, all **unticked**. A ticked one becomes an item like a custom item: its text is editable, Required is off by default (as `add_mail_suggestion_to_task`), its category is the suggestion's (dropped if no longer active).
+- `duplicate_of_item_id` is a **ticked standard item** of the chosen checklist: "Already on the checklist: <item>", not offered. An **unticked standard item** or an **extra item** of the chosen checklist: the suggestion's box is that item's box (ticking it ticks the item; never offered twice). An item of another checklist, or none: its own item. Switching the checklist re-evaluates this; ticked suggestions are kept like custom items.
+- Payload order (`items_json`, positions 1…n): ticked standard, ticked extra, ticked suggestions, custom. `mail_links_json` = `[{suggestion_id, index}]` for each ticked suggestion's own entry and each ticked extra item a suggestion maps to.
+- After `create_field_task(..., p_items)` the action reads the new task's `task_checklist_items` (id, position, origin), maps index i → position i + 1, keeps office / extra items and calls `link_mail_suggestions(p_task_id, p_links)`. If that fails the task stands; the flash turns into a warning ("… could not be marked as added"). Standard items cannot be linked (the RPC takes office / extra items), so a suggestion answered by re-ticking a standard item stays open; on the case and task pages it then shows as "Already on …" with Dismiss.
+- Pending job and nothing suggested yet: the section shows only the pending line. A failed read hides the section (assigning still works).
+
+### /tasks/[id]: under the checklist
+
+For whoever may edit the checklist (D57: open task, user manages the case, case not Submitted / Closed / Cancelled) and while the task is below the item limit: the same card as the case page, inside the Checklist section, without the task picker. **Add** puts the suggestion on this task (`add_mail_suggestion_to_task`), **Dismiss** dismisses it; a suggestion whose `duplicate_of_item_id` is the source of an item on this task shows "Already on this task: <item>" and only Dismiss. Decided ones: the collapsed "n added · n dismissed" summary. The task page shows nothing for a case without a mail job.

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { formatDate, formatDateTime, formatINR, formatRelativeDay } from "@/lib/format";
-import { assigneeOptions, isTerminal, REASON_MAX, TASK_KIND_LABELS } from "@/lib/cases";
+import { assigneeOptions, isTerminal, newTaskHref, REASON_MAX, TASK_KIND_LABELS } from "@/lib/cases";
 import { overviewDetails } from "@/lib/case-page";
 import { taskHref } from "@/lib/case-flow";
 import { ErrorState, StatusBadge } from "@/components/ui";
@@ -14,6 +14,11 @@ import { reassignCaseAction, retryAutoAssignAction } from "./actions";
 import { caseGuidance, loadCaseFlow } from "./flow";
 import { loadCase, loadIntake, refParam } from "./load";
 import { workloadMaps } from "@/lib/workload";
+import { canRaiseTask, isOpen } from "@/lib/tasks";
+import { canManageTask } from "@/lib/tasks-actions";
+import { decidedSummary, openRows, taskOptionLabel } from "@/lib/mail-suggestions";
+import { loadItemsOnTasks, loadMailSuggestions } from "@/lib/mail-suggestions-load";
+import { MailSuggestionsPanel } from "@/components/mail-suggestions/mail-suggestions-panel";
 
 const STAFF = ["admin", "orchestrator", "office"] as const;
 
@@ -37,7 +42,9 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
   const now = new Date();
 
   const supabase = await createClient();
-  const [flow, intake, staff, openCases] = await Promise.all([
+  // D77: the AI's suggestions from the insurer's mail matter while the case still takes field work.
+  const takesFieldWork = canRaiseTask(c.status);
+  const [flow, intake, staff, openCases, mail] = await Promise.all([
     loadCaseFlow(c.id),
     loadIntake(c.id, c.template_id),
     canReassign
@@ -49,11 +56,19 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
           .order("full_name")
       : Promise.resolve({ data: [], error: null }),
     canReassign ? supabase.rpc("staff_workload") : Promise.resolve({ data: [], error: null }),
+    takesFieldWork ? loadMailSuggestions(supabase, c.id) : Promise.resolve(null),
   ]);
 
   const { step, cardActions, showCard } = caseGuidance(c, me, flow, now);
   const details = overviewDetails(intake === "error" ? [] : intake);
   const why = c.suspicion_summary?.trim() || null;
+
+  // D77: open tasks the user may add items to, and items already on live tasks (a suggestion repeating one is covered).
+  const openTasks = flow.tasks.filter(
+    (t) => isOpen(t.status) && canManageTask({ role: me.role, userId: me.id, caseOwnerId: c.office_owner_id, taskStatus: t.status }),
+  );
+  const mailData = mail && mail !== "error" && (mail.job !== "none" || mail.suggestions.length > 0) ? mail : null;
+  const itemsOnTasks = mailData ? await loadItemsOnTasks(supabase, flow.tasks.filter((t) => t.status !== "cancelled")) : [];
 
   const counts = workloadMaps(openCases.data ?? []).openCases;
   const options = assigneeOptions(staff.data ?? [], counts, c.office_owner_id, now);
@@ -88,6 +103,25 @@ export default async function CaseOverviewPage({ params }: { params: Promise<{ r
       )}
 
       {showCard && <NextStepCard step={step} actions={cardActions} />}
+
+      {mail === "error" || itemsOnTasks === null ? (
+        <p role="alert" className="dash-card p-4 text-sm text-danger sm:p-5">
+          The suggestions from the insurer&apos;s mail could not be loaded. Reload the page to try again.
+        </p>
+      ) : (
+        mailData && (
+          <MailSuggestionsPanel
+            variant="case"
+            caseRef={c.case_ref}
+            rows={openRows(mailData.suggestions, itemsOnTasks)}
+            suggestions={mailData.suggestions}
+            decided={decidedSummary(mailData.suggestions)}
+            job={mailData.job}
+            tasks={openTasks.map((t) => ({ id: t.id, label: taskOptionLabel(t) }))}
+            assignHref={newTaskHref(c.case_ref)}
+          />
+        )
+      )}
 
       {(flow.error || flow.tasks.length > 0 || flow.outbox.length > 0) && (
         <section aria-labelledby="tasks-h" className="dash-card p-4 sm:p-5">

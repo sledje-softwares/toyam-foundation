@@ -5,6 +5,7 @@ import { formatDate } from "@/lib/format";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, REQUEST_MIN, TITLE_MAX, TITLE_MIN, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
 import { TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
 import type { CategoryOption, ChecklistItemOption } from "@/lib/task-items";
+import type { MailJobState, MailSuggestion } from "@/lib/mail-suggestions";
 import { defaultOperator, suggestionReason } from "@/lib/case-flow";
 import {
   ButtonLink,
@@ -77,6 +78,8 @@ export function TaskForm({
   defaults,
   caseDueAt,
   place = "",
+  mailSuggestions = [],
+  mailJob = "none",
 }: {
   mode: TaskMode;
   caseId: string;
@@ -92,6 +95,9 @@ export function TaskForm({
   caseDueAt: string | null;
   /** The case's intake values: an operator whose region is named there is suggested. */
   place?: string;
+  /** D77: open AI suggestions from the insurer's mail (offered unticked in the item editor). */
+  mailSuggestions?: MailSuggestion[];
+  mailJob?: MailJobState;
 }) {
   const [state, action] = useActionState(createFieldTaskAction, INITIAL);
   const v = state.values ?? defaults;
@@ -103,8 +109,9 @@ export function TaskForm({
   const [dirty, setDirty] = useState(false);
   useUnsavedChangesGuard(dirty);
   const confirm = useConfirm();
-  const selection = useItemSelection(checklistItems, v.checklist_id);
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const activeCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
+  const selection = useItemSelection(checklistItems, v.checklist_id, mailSuggestions, activeCategoryIds);
   const standardCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && !i.is_extra).length;
   const extraCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && i.is_extra).length;
   const onChecklist = async (id: string) => {
@@ -264,7 +271,7 @@ export function TaskForm({
           </label>
         </div>
         <ErrorText id="checklist-err" error={e.checklist_id} />
-        <ItemsEditor selection={selection} categories={categories} categoryNames={categoryNames} errors={state.itemErrors} onChange={() => setDirty(true)} />
+        <ItemsEditor selection={selection} categories={categories} categoryNames={categoryNames} errors={state.itemErrors} onChange={() => setDirty(true)} mailJob={mailJob} />
       </fieldset>
 
       <div className="grid gap-4 sm:grid-cols-2">
