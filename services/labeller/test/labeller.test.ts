@@ -7,7 +7,8 @@ import {
   TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, cleanTranscript, wantsTranscript,
 } from '../src/prompt.ts';
 import type { LabelCategory, LabelTemplate } from '../src/prompt.ts';
-import { buildRequest, readResponse, parseModelRef, callModel, modelKey } from '../src/providers.ts';
+import { buildRequest, readResponse, parseModelRef, callModel, modelKey, supportsDocuments } from '../src/providers.ts';
+import type { DocumentInput } from '../src/providers.ts';
 import type { ImageInput } from '../src/providers.ts';
 import { costOf, findPrice, DEFAULT_PRICES } from '../src/prices.ts';
 import { parseTruthCsv, splitCsvLine } from '../src/truth.ts';
@@ -195,6 +196,21 @@ describe('providers', () => {
     assert.deepEqual(body.system[0].cache_control, { type: 'ephemeral' });
     assert.equal(body.messages[0].content[0].type, 'image');
     assert.equal(body.messages[0].content[0].source.data, 'AAAA');
+  });
+
+  test('a PDF goes to Anthropic as a base64 document block before the instruction (no image block)', () => {
+    const doc: DocumentInput = { kind: 'document', base64: 'JVBERi0=', mimeType: 'application/pdf' };
+    const r = buildRequest(parseModelRef('anthropic:claude-haiku-5-5'), 'k', 'SYS', 'Label this document.', doc);
+    const content = (r.body as any).messages[0].content;
+    assert.deepEqual(content[0], { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'JVBERi0=' } });
+    assert.deepEqual(content[1], { type: 'text', text: 'Label this document.' });
+    assert.equal(content.length, 2);
+    assert.deepEqual((r.body as any).system[0].cache_control, { type: 'ephemeral' });
+    const g = buildRequest(parseModelRef('google:gemini-2.5-flash-lite'), 'k', 'SYS', 'go', doc);
+    assert.deepEqual((g.body as any).contents[0].parts[0].inlineData, { mimeType: 'application/pdf', data: 'JVBERi0=' });
+    assert.equal(supportsDocuments('anthropic'), true);
+    assert.equal(supportsDocuments('openai'), false);
+    assert.throws(() => buildRequest(parseModelRef('openai:gpt-5.4-nano'), 'k', 'SYS', 'go', doc), /PDF documents are not supported/);
   });
 
   test('Gemini request asks for JSON', () => {

@@ -1,5 +1,7 @@
-// Image and PDF helpers. The heavy libraries (sharp, pdfjs-dist, @napi-rs/canvas) are imported lazily, so
-// the stages can be tested with fakes and the worker starts even if an optional renderer is missing.
+// Image and PDF helpers shared by the container (Node) and the edge function (Deno, D76): no npm or node: imports
+// here. The heavy libraries are loaded by the caller: media-node.ts (sharp, pdfjs-dist, @napi-rs/canvas) for the
+// container, npm: specifiers in supabase/functions/pipeline-run for the edge function (pdf.js only; no resizer,
+// no renderer).
 import type { OcrBlock } from './types.ts';
 
 export interface ResizedImage { bytes: Uint8Array; width: number; height: number }
@@ -20,30 +22,14 @@ export interface PdfTools {
   textPages(bytes: Uint8Array, maxPages: number): Promise<{ pages: PdfPageText[]; pageCount: number }>;
   /** First page rendered to JPEG (for scanned PDFs, which have no text to label from). Null when no renderer. */
   renderFirstPage(bytes: Uint8Array, longEdge: number): Promise<ResizedImage | null>;
+  /** false: renderFirstPage always answers null (edge function, D76); the label stage then does not download a
+   *  PDF it cannot send. Absent = may render. */
+  canRender?: boolean;
   version: string;
 }
 
 /** Image types the resizer and the providers accept. */
 export const RESIZABLE_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/tiff', 'image/avif']);
-
-// Pixel cap: a 100 MP image is far above any phone camera; refuses decompression bombs.
-const MAX_INPUT_PIXELS = 100_000_000;
-
-export function createSharpResizer(): ImageResizer {
-  let mod: Promise<any> | null = null;
-  return {
-    async toJpeg(bytes, longEdge) {
-      mod ??= import('sharp').then((m) => m.default ?? m);
-      const sharp = await mod;
-      const { data, info } = await sharp(bytes, { limitInputPixels: MAX_INPUT_PIXELS, sequentialRead: true })
-        .rotate()                                               // apply EXIF orientation, then drop metadata
-        .resize({ width: longEdge, height: longEdge, fit: 'inside', withoutEnlargement: true })
-        .jpeg({ quality: 80 })
-        .toBuffer({ resolveWithObject: true });
-      return { bytes: new Uint8Array(data), width: info.width, height: info.height };
-    },
-  };
-}
 
 /** Group pdf.js text items into lines and blocks in top-left page coordinates (points at scale 1). */
 const MAX_PAGE_BLOCKS = 5000;
@@ -95,16 +81,28 @@ function round(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
-export function createPdfTools(): PdfTools {
+/**
+ * pdf.js behind loaders, so the same code runs in Node (bare specifier, media-node.ts) and in the Deno edge function
+ * (npm: specifier). Without `loadCanvas` (Deno) no page is rendered: renderFirstPage answers null.
+ */
+export interface PdfLoaders {
+  loadPdfjs: () => Promise<any>;
+  loadCanvas?: () => Promise<any>;
+}
+
+export function createPdfTools(loaders: PdfLoaders): PdfTools {
   let pdfjs: Promise<any> | null = null;
-  const load = () => (pdfjs ??= import('pdfjs-dist/legacy/build/pdf.mjs'));
+  const load = () => (pdfjs ??= loaders.loadPdfjs());
   const open = async (bytes: Uint8Array) => {
     const lib = await load();
+    // version known once pdf.js is loaded (lazily: an edge isolate that never sees a PDF never loads it)
+    tools.version = `pdfjs-dist ${lib.version ?? ''}`.trim();
     // pdf.js may transfer the buffer: give it a copy so the caller's bytes stay usable
     return lib.getDocument({ data: bytes.slice(), isEvalSupported: false, verbosity: 0, useSystemFonts: false });
   };
   const tools: PdfTools = {
     version: 'pdfjs-dist',
+    canRender: !!loaders.loadCanvas,
     async textPages(bytes, maxPages) {
       const task = await open(bytes);
       try {
@@ -123,9 +121,10 @@ export function createPdfTools(): PdfTools {
       }
     },
     async renderFirstPage(bytes, longEdge) {
+      if (!loaders.loadCanvas) return null;
       let canvasMod: any;
       try {
-        canvasMod = await import('@napi-rs/canvas');
+        canvasMod = await loaders.loadCanvas();
       } catch {
         return null;
       }
@@ -146,7 +145,6 @@ export function createPdfTools(): PdfTools {
       }
     },
   };
-  void load().then((lib) => { tools.version = `pdfjs-dist ${lib.version ?? ''}`.trim(); }).catch(() => {});
   return tools;
 }
 

@@ -2,7 +2,7 @@
 // read-only token) and Supabase Storage (insurer attachments, bucket email-raw). Every read is size-capped
 // and, where the database knows the hash, checked against it (evidence is immutable, D13).
 import { createHash } from 'node:crypto';
-import type { SupabaseClient } from '@supabase/supabase-js';
+import type { SupabaseLike } from './supabase-like.ts';
 import { presignUrl } from '../../../supabase/functions/_shared/r2/presign.ts';
 import type { R2Config } from '../../../supabase/functions/_shared/r2/presign.ts';
 
@@ -65,7 +65,7 @@ export async function readCapped(res: Response, maxBytes: number): Promise<Uint8
 
 export function createObjectStore(deps: {
   r2: R2Config | null;
-  supabase: SupabaseClient | null;
+  supabase: SupabaseLike | null;
   fetch?: FetchFn;
   now?: () => Date;
 }): ObjectStore {

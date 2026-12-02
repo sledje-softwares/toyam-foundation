@@ -36,6 +36,31 @@ export interface ImageInput {
   longEdge: number;              // pixels after resizing; selects OpenAI's detail level
 }
 
+/**
+ * A PDF sent as is (Anthropic `document` block, Gemini inline data): the provider reads each page as text plus a
+ * page image, so a scanned PDF needs no renderer here. OpenAI-compatible providers do not take it (buildRequest throws).
+ */
+export interface DocumentInput {
+  kind: 'document';
+  base64: string;
+  mimeType: 'application/pdf';
+  longEdge?: never;              // not an image: no pixel size
+}
+
+/** What a request may carry besides the instruction: one image or one PDF document. */
+export type MediaInput = ImageInput | DocumentInput;
+
+export function isDocument(m: MediaInput | null | undefined): m is DocumentInput {
+  return !!m && (m as DocumentInput).kind === 'document';
+}
+
+/** Providers that accept a PDF document block. */
+export const DOCUMENT_PROVIDERS: readonly Provider[] = ['anthropic', 'google'];
+
+export function supportsDocuments(provider: Provider): boolean {
+  return DOCUMENT_PROVIDERS.includes(provider);
+}
+
 export interface Usage {
   input: number;                 // uncached input tokens
   cachedRead: number;
@@ -83,10 +108,13 @@ export interface RequestExtras {
 
 /**
  * `image` may be null for a text-only request (the pipeline labels PDFs with a text layer from their text,
- * which then travels in `instruction`).
+ * which then travels in `instruction`), or a PDF document (DocumentInput) for the providers in DOCUMENT_PROVIDERS.
  */
-export function buildRequest(ref: ModelRef, apiKey: string, system: string, instruction: string, image: ImageInput | null,
+export function buildRequest(ref: ModelRef, apiKey: string, system: string, instruction: string, image: MediaInput | null,
                              maxOutputTokens = MAX_OUTPUT_TOKENS, extras: RequestExtras = {}): HttpRequest {
+  if (isDocument(image) && !supportsDocuments(ref.provider)) {
+    throw new Error(`${modelKey(ref)}: PDF documents are not supported by this provider`);
+  }
   switch (ref.provider) {
     case 'anthropic':
       return {
@@ -100,7 +128,8 @@ export function buildRequest(ref: ModelRef, apiKey: string, system: string, inst
           messages: [{
             role: 'user',
             content: [
-              ...(image ? [{ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.base64 } }] : []),
+              ...(isDocument(image) ? [{ type: 'document', source: { type: 'base64', media_type: image.mimeType, data: image.base64 } }]
+                : image ? [{ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.base64 } }] : []),
               { type: 'text', text: instruction },
             ],
           }],
@@ -132,7 +161,7 @@ export function buildRequest(ref: ModelRef, apiKey: string, system: string, inst
             {
               role: 'user',
               content: [
-                ...(image ? [{ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}`, detail: image.longEdge <= 512 ? 'low' : 'high' } }] : []),
+                ...(image && !isDocument(image) ? [{ type: 'image_url', image_url: { url: `data:${image.mimeType};base64,${image.base64}`, detail: image.longEdge <= 512 ? 'low' : 'high' } }] : []),
                 { type: 'text', text: instruction },
               ],
             },
@@ -197,7 +226,7 @@ export interface CallOptions {
 
 /** One call with retries on rate limits and server errors (exponential back-off). */
 export async function callModel(fetchFn: FetchLike, ref: ModelRef, apiKey: string, system: string, instruction: string,
-                                image: ImageInput | null, opts: CallOptions = {}): Promise<ModelReply> {
+                                image: MediaInput | null, opts: CallOptions = {}): Promise<ModelReply> {
   const attempts = opts.attempts ?? 4;
   const sleep = opts.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const req = buildRequest(ref, apiKey, system, instruction, image, opts.maxOutputTokens, opts.extras);
