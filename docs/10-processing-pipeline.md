@@ -149,6 +149,55 @@ select public.record_field_suggestions(:evidence_id, '[{"ocr_id":"…","field_ke
 
 Outputs are written with the service role: `evidence_ocr` rows directly, labels + field matches through `record_llm_labels()`, suggestions through `record_field_suggestions()` (both atomic and idempotent per file).
 
+## Insurer mail analysis (D77)
+
+A second queue next to the per-file stages: `email_analysis_jobs`, one job per (insurer email, case), queued by triggers
+when an email is linked to a case (`emails.case_id` set, not internal, not ignored) or an email attachment becomes case
+evidence; the runner is woken through `private.wake_pipeline()` when that function exists. The job source
+`services/pipeline/src/mail/` (`mailAnalysisSource`, a `JobSource` run by `pipeline-run` next to the evidence stages):
+
+1. `email_analysis_context(job)`: mail (subject, body, received date, sender domain), case status / template, active
+   categories, template sections and fields, the checklist items offered for the case (standard and extra), the
+   attachment files with their active labels.
+2. Plan: files in arrival order, numbered 1..n over the mail; skipped with a reason when the API cannot take them
+   (`unsupported_type`, `image_too_large` > 7.5 MB, `pdf_too_large` > 10 MB, later `image_too_large_px` > 8000 px,
+   `hash_mismatch`, `not_an_image`, `not_a_pdf`, `download_refused`); calls of at most 20 files and 18 MB
+   (`MAIL_MAX_BLOCKS`, `MAIL_CHUNK_MB`). A mail without usable attachments gets one text-only call.
+3. Each call: cached system prompt (per template version: categories, fields, checklist keyed C1…, answer format,
+   rules), then the mail text (ID numbers removed, D66; cached, identical in every call of the job), then per file a
+   line ("label this file" / "already labelled: read for the suggestions only") and the `image` or `document` block,
+   then the instruction. Haiku 5.5 (`MAIL_MODEL`), `max_tokens` 16 000 (`MAIL_MAX_OUTPUT_TOKENS`).
+4. Answer `{"files":[{n, labels, fields, needs_detail, detail_reason, description}], "suggestions":[{action, reason,
+   category, duplicate_of}]}`; parsed strictly (`parseLabelAnswer` per file; only numbers asked for; unknown codes,
+   fields and checklist keys dropped; suggestions cleaned, ID numbers removed, deduplicated, ≤ 10).
+5. `record_email_analysis(job, worker, result)` per call, atomically: labels through `record_llm_labels` for files of
+   the call that still have no active label (version `mail-v1`), their per-file label jobs `skipped`
+   (`labelled_by_mail_analysis`); suggestions insert-only (deduplicated per job); files sent / skipped; one
+   `model_calls` row (feature `mail_analysis`). A record without `usage` notes skips only.
+6. `complete_email_analysis_job(job, worker, status)`: `failed` re-queues with 2^attempts minutes back-off until
+   `max_attempts` (5); any final status releases the attachments' held label jobs.
+
+**No double model call per file:** while a mail job is queued or running, the queued `label` jobs of its attachments
+without an active label have `run_after = 'infinity'` (a BEFORE INSERT trigger holds jobs queued later too), so the
+per-file stage never claims them; ocr / field_suggest wait behind them as usual. Labelled by the mail job → skipped;
+not labelled (skipped file, unusable answer, final failure) → released (`run_after = now()`).
+
+**Deadline:** a call is started only with `MAIL_MIN_CALL_S` (60 s) left; a call still running at the deadline is
+aborted and the job handed back with `release_email_analysis_job` (attempt not charged); files already sent stay done,
+so the next run continues with the next call. A running job whose runner died is claimed again after
+`MAIL_LEASE_MINUTES` (15).
+
+**Off:** without `ANTHROPIC_API_KEY` (Q21) or with `MAIL_ANALYSIS=off` the source claims nothing: jobs stay queued and
+so do their attachments' label jobs (labelling needs the same key). If mail analysis is switched off for good while
+labelling runs, `select public.skip_pending_email_analysis()` finishes the queued jobs and releases the files.
+Old mails: `select public.enqueue_email_analysis(:email_id)`.
+
+Runner API (service role only): `claim_email_analysis_jobs(limit, worker, lease_minutes)`,
+`email_analysis_context(job)`, `record_email_analysis(job, worker, result)`, `release_email_analysis_job(job, worker)`,
+`complete_email_analysis_job(job, worker, status, error)`, `mail_analysis_pending(evidence)`,
+`enqueue_email_analysis(email)`, `skip_pending_email_analysis(reason)`. Staff: `add_mail_suggestion_to_task`,
+`link_mail_suggestions`, `dismiss_mail_suggestion` (docs/12-office-pages).
+
 ## Data shapes
 
 `evidence_ocr.blocks` — array of `{ "text": "...", "bbox": [x, y, w, h], "conf": 0.0–1.0, "line": n }` in image pixel coordinates (page coordinates for PDFs). The workspace highlights blocks and copies `text` on tap. A new row for the same file and page supersedes the previous one (`is_current`).

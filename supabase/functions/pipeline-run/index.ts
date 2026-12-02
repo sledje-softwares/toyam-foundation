@@ -19,6 +19,7 @@ import { createNoneEngine } from '../../../services/pipeline/src/ocr-engine.ts';
 import { assembleHandlers } from '../../../services/pipeline/src/assemble.ts';
 import { EvidenceJobSource } from '../../../services/pipeline/src/evidence-source.ts';
 import type { JobSource } from '../../../services/pipeline/src/job-source.ts';
+import { createMailDeps, mailAnalysisSource } from '../../../services/pipeline/src/mail/index.ts';
 import { describeConfig } from '../../../services/pipeline/src/config.ts';
 import { createRunnerState, handlePipelineRequest, loadEdgeConfig } from '../../../services/pipeline/src/edge.ts';
 
@@ -66,6 +67,8 @@ const evidence = new EvidenceJobSource(db, handlers, {
 // REGISTRATION POINT: add another queue here with one line, e.g. `mailAnalysisSource(sb, log),`.
 // ---------------------------------------------------------------------------------------------------------------
 export const SOURCES: JobSource[] = [
+  // D77 first: it labels insurer attachments in one pass and holds their per-file label jobs meanwhile
+  mailAnalysisSource(createMailDeps(sb, Deno.env.toObject(), config.workerId)),
   evidence,
 ];
 

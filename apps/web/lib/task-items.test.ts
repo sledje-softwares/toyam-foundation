@@ -60,6 +60,8 @@ describe("itemSummary", () => {
   it("counts standard, extra and custom", () => {
     expect(itemSummary({ standardTotal: 7, standardTicked: 6, extraTicked: 1, custom: 1 })).toBe("6 of 7 items · 1 extra · 1 custom");
     expect(itemSummary({ standardTotal: 1, standardTicked: 1, extraTicked: 0, custom: 0 })).toBe("1 of 1 item");
+    // D77: ticked suggestions from the insurer's mail are counted on their own.
+    expect(itemSummary({ standardTotal: 7, standardTicked: 7, extraTicked: 0, custom: 1, fromMail: 2 })).toBe("7 of 7 items · 2 from the mail · 1 custom");
   });
 });
 

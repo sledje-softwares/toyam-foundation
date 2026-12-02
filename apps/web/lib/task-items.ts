@@ -88,10 +88,11 @@ export function validateItems(raw: unknown[] | "invalid" | null, ctx: ItemsConte
   return { items: out, errors };
 }
 
-/** "6 of 7 items · 1 extra · 1 custom" */
-export function itemSummary(c: { standardTotal: number; standardTicked: number; extraTicked: number; custom: number }): string {
+/** "6 of 7 items · 1 extra · 2 from the mail · 1 custom" (`fromMail`: AI suggestions ticked as their own items, D77) */
+export function itemSummary(c: { standardTotal: number; standardTicked: number; extraTicked: number; custom: number; fromMail?: number }): string {
   const parts = [`${c.standardTicked} of ${c.standardTotal} ${c.standardTotal === 1 ? "item" : "items"}`];
   if (c.extraTicked > 0) parts.push(`${c.extraTicked} extra`);
+  if ((c.fromMail ?? 0) > 0) parts.push(`${c.fromMail} from the mail`);
   if (c.custom > 0) parts.push(`${c.custom} custom`);
   return parts.join(" · ");
 }

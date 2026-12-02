@@ -22,6 +22,26 @@ layer. Details and env: the function's README.
 | `ocr` | Skips when `ocr_wanted()` is false, when a PDF text layer exists or a current `mlkit_device` row exists (phone OCR; reason `device_ocr_present`) unless its confidence is below `OCR_DEVICE_MIN_CONFIDENCE`; engine `none` → `skipped` / `no_ocr_engine_configured`; engine `http` → PaddleOCR sidecar, one `evidence_ocr` row per page | interface + sidecar; PaddleOCR itself not run here |
 | `field_suggest` | Pattern rules on the current OCR rows of any engine (text layer, `mlkit_device`, server) (registration, 17-char VIN, engine no., DL no., policy / claim no., dates → ISO, amounts, odometer) for the fields the label matched plus the fields of sections listing the file's categories → `record_field_suggestions()` (pending rule suggestions replaced, decided ones kept) | done |
 
+## Insurer mail analysis (D77)
+
+`src/mail/` is a second job source (`mailAnalysisSource`, `JobSource` of `src/job-source.ts`): one Haiku 5.5 pass per
+insurer email linked to a case, over the mail text and all its attachments (≤ 20 files per call), labelling the files
+the file-name rule missed and suggesting field-work items for the office. Contract and limits in docs/10 "Insurer mail
+analysis". Registration in `supabase/functions/pipeline-run/index.ts` (`SOURCES`):
+
+```ts
+import { createMailDeps, mailAnalysisSource } from '../../../services/pipeline/src/mail/index.ts';
+// …
+  mailAnalysisSource(createMailDeps(sb, Deno.env.toObject(), config.workerId)),
+```
+
+Env: `ANTHROPIC_API_KEY` (none → off, jobs stay queued), `MAIL_ANALYSIS` (`on` / `off`), `MAIL_MODEL`
+(`claude-haiku-5-5`), `MAIL_MAX_OUTPUT_TOKENS` (16000), `MAIL_EFFORT` (model default), `MAIL_MIN_CALL_S` (60),
+`MAIL_CALL_TIMEOUT_S` (100), `MAIL_MAX_BLOCKS` (20, at most 20), `MAIL_CHUNK_MB` (18), `MAIL_BODY_CHARS` (15000),
+`MAIL_LEASE_MINUTES` (15), `MAIL_JOBS_PER_RUN` (3). Each call logs `event: model_call` with `stage: mail_analysis`
+(ids, counts, tokens, cost; never mail text or answers) and writes a `model_calls` row. Integration test on the local
+stack: `test/integration/mail-local.test.ts` (fake model).
+
 ## Layout
 
 | Path | |
