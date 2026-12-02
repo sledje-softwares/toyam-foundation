@@ -501,3 +501,13 @@ verify_jwt = false
 [functions.report-assist]
 enabled = true
 verify_jwt = true
+
+# Processing pipeline runner (D76): woken by the database (private.wake_pipeline(): trigger on processing_jobs +
+# 5-minute pg_cron sweep, pg_net POST; migration 20261203000000). verify_jwt = false: the caller is pg_net, which
+# authenticates with the shared header x-pipeline-secret (secret PIPELINE_SECRET, same value as the Vault secret
+# pipeline_run_secret). Service-role key from the platform env, server-side only. Secrets: PIPELINE_SECRET, the four
+# R2 read variables, ANTHROPIC_API_KEY only once Q21 allows it (without it labels stay off and label jobs stay
+# queued). Contract: functions/pipeline-run/README.md. Deploy: functions deploy pipeline-run --no-verify-jwt.
+[functions.pipeline-run]
+enabled = true
+verify_jwt = false

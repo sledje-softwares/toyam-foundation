@@ -1,4 +1,4 @@
-# 10 — Processing Pipeline (D21, D30, D34, D35, D37, D38, D56)
+# 10 — Processing Pipeline (D21, D30, D34, D35, D37, D38, D56, D76)
 
 Every file that reaches a case (field thread, staff upload, insurer attachment) is read and labelled so that the report workspace can place it beside the right section and offer its text for tap-to-fill. The developer optimises the implementation; this document fixes the **contract** so stages can be replaced without touching the apps.
 
@@ -11,7 +11,7 @@ Volume (revised 2026-11-14): 250–300 files per case × ~300 cases ≈ 75–90k
 ## Models and order (D34)
 
 1. **Label first, each image on its own, at low resolution** (~512 px long edge, D73). At small-model prices a single low-resolution image costs a fraction of a paisa; labelling all 90k images costs ≈ $7 a month on Haiku 5.5 with the prompt cached. **Numbered 6×6 collages are tested as a bake-off arm (D36)** and adopted only if they meet the same pass marks; even then, files an operator is waiting on go singly.
-2. **OCR only where it is needed**, after the label (`ocr_wanted()`). Device OCR (ML Kit) sent with the file is used first; server OCR is a dedicated OCR model (PaddleOCR family) on the fixed-cost CPU worker. Dedicated OCR models read documents better than general vision models and invent fewer characters.
+2. **OCR only where it is needed**, after the label (`ocr_wanted()`). Device OCR (ML Kit) sent with the file is used first; server OCR is a dedicated OCR model (PaddleOCR family) on the fixed-cost CPU worker (container only; **dropped on the edge runner, D76**). Dedicated OCR models read documents better than general vision models and invent fewer characters.
 3. **Numbers come from OCR + rules; the vision model is a second opinion** (below).
 4. **Escalate uncertain labels (D37)**: below the confidence threshold chosen in the bake-off, the image goes immediately to Claude Sonnet 5.5 on the standard API under a new `pipeline_version`; the Sonnet label replaces Haiku's (Haiku's row is deactivated, kept) (expected ~10 % of images). No Batch API: labels must arrive within seconds. **D56:** Sonnet gets a high-resolution image (the field app's 1024 px copy, else a legacy 1600 px copy or the original shrunk to `LABEL_ESCALATION_EDGE`, default 1024, at most 2576; D73), and written statements are always escalated so Sonnet can transcribe them.
 5. ~~Embedding classifier later~~ — not planned (D35): every image needs the LLM call for its field matches anyway.
@@ -48,13 +48,54 @@ Jobs are created automatically when evidence is inserted (`trg_evidence_enqueue`
 - **Escalation (D37):** when the top confidence is below the bake-off threshold, label again immediately with Claude Sonnet 5.5 on the standard API under a new `pipeline_version`; the Sonnet label replaces Haiku's (Haiku's row deactivated, kept). No Batch API.
 - **Transcripts (D56):** the first answer calls for one when its labels include a statement category (`STATEMENT_CATEGORIES` = `written_statement`; pipeline `LABEL_TRANSCRIBE_CATEGORIES`) or `needs_detail` is set with a `detail_reason` naming handwritten prose (`TRANSCRIBE_REASON`: "handwritten…", "declaration", "statement by…"). Such a file is escalated even when confident (not a PDF with a text layer: its text is already stored). The escalation request always uses the high-resolution image (1600 px copy; else the original or a scanned PDF's page 1 at `LABEL_ESCALATION_EDGE`; a lower edge shrinks the copy) and `TRANSCRIBE_INSTRUCTION`; the answer's optional `transcript` is the text verbatim in its original language (Hindi in Devanagari), paragraphs kept, `[illegible]` for unreadable words, at most 8000 characters; the description then says briefly what the text is ("…; transcript below"). Only the escalation model's transcript is stored (the 384 px answer's is dropped). Stored in **`evidence_labels.transcript`** on the first row of the answer (`record_llm_labels`, `20261128300000_label_transcript.sql`; only `llm` rows may carry one; immutable like the rest of the row). **Staff-only (rule 4):** staff in scope read it on `evidence_labels`; field users no longer select `evidence_labels` and read their files' labels through `v_field_evidence_labels` (category, source, description; no transcript, confidence or model). After an office relabel the LLM rows are inactive: read the transcript from the latest `llm` row regardless of `is_active`.
 
-## Worker (D38)
+## Runner (D76; supersedes the container of D38)
 
-One always-on container (Mumbai region, Dockerfile, provider-neutral) runs `services/pipeline`: job polling, `label` (Node, reuses `services/labeller/src`), `ocr` (PaddleOCR, Python) and the field-value rules. The service-role key stays server-side.
+The pipeline runs as the Supabase edge function **`pipeline-run`** (contract `supabase/functions/pipeline-run/README.md`),
+not as an always-on container. The database wakes it:
 
-**What exists (2026-11-19, `services/pipeline`, run / env / deploy in its README; not deployed):**
+- a statement-level trigger on `processing_jobs` (every insert; an update that leaves a job `queued` with
+  `run_after <= now()`) and the `pg_cron` job `pipeline-sweep` every 5 minutes (back-off ended, stale `running` jobs,
+  lost wakes) call **`private.wake_pipeline()`**: nothing to do → return; Vault secrets `pipeline_run_url` /
+  `pipeline_run_secret` missing → return (local stack); at most one call per 10 s (`FOR UPDATE SKIP LOCKED` on a
+  one-row state table, never blocks an inserter); `net.http_post` with the header `x-pipeline-secret`; any error is a
+  WARNING, never the caller's failure (migration `20261203000000_pipeline_runner.sql`, pgTAP 56);
+- the function checks the secret in constant time, answers **202** and works in `EdgeRuntime.waitUntil` under a
+  deadline: `PIPELINE_DEADLINE_S` (110 s; free plan wall clock 150 s, 2 s CPU, 256 MB). It claims with
+  `claim_processing_jobs` (2 at a time) until `PIPELINE_CLAIM_CUTOFF_S` (45 s) before the deadline, polls an empty queue
+  for `PIPELINE_MIN_RUN_S` (15 s: absorbs debounced wakes), completes with `complete_processing_job`; at the deadline
+  the running jobs (and their model calls) are aborted and handed back with **`release_processing_job`** (queued at
+  once, the attempt counted; `failed` once `max_attempts` is reached; log `deadline_exceeded` with a hint). A run that
+  ran out of time with work done POSTs to itself for the next run. Stale `running` jobs older than `STALE_MINUTES`
+  (5 on the edge) are handed back with `complete_processing_job('failed')`.
+- **Job sources:** the evidence stages are one `JobSource` (`services/pipeline/src/job-source.ts`,
+  `evidence-source.ts`); another queue (e.g. mail analysis) is added with one line in the function's `SOURCES`.
 
-- **Loop** (`src/worker.ts`): `claim_processing_jobs` for the enabled stages up to `PIPELINE_CONCURRENCY`, idle and error back-off (`POLL_MS` → `POLL_MAX_MS`), `complete_processing_job` with a short machine-readable reason in `last_error` (also for `skipped`), stale `running` jobs handed back (this worker's own at start, others after `STALE_MINUTES`), SIGTERM drain with a grace period, then abort and hand back. Health `GET /healthz`. JSON logs with ids, counts and durations only.
+The container entry (`services/pipeline/src/main.ts`, Dockerfile) runs the same core (`EvidenceJobSource`) without a
+deadline and keeps what the edge cannot: sharp resizing, page-1 rendering of scans, the PaddleOCR sidecar, the manual
+model. Do not run both against one database without reason (stale timeouts differ: 30 min vs 5 min).
+
+**Edge differences (D76):** server OCR is dropped (`ocr` jobs end `skipped` unless they wait behind `label`); no
+resizer — the 512 / 1024 copies are sent as they are, an original without a copy is sent as is when jpeg / png / gif /
+webp, ≤ `LABEL_ORIGINAL_MAX_MB` (7.5) and ≤ 8000 px a side, with EXIF / XMP / IPTC / text chunks removed byte-wise
+(`src/image-asis.ts`; a sideways original stays sideways), else `skipped` (`original_too_large_no_resizer`,
+`original_too_large_px_no_resizer`, `unsupported_image_type`, `unreadable_image`); no renderer — a PDF without a
+text layer goes to the model as a **document block** (`input_source` `pdf_document`, ≤ `LABEL_PDF_DOCUMENT_MAX_MB`
+10, Anthropic / Gemini only; else `pdf_without_text_layer_no_renderer` / `pdf_too_large_for_document`); the PDF text
+layer uses pdf.js 6.5.438 from jsDelivr (lazy, first PDF only; `PIPELINE_PDF_TEXT=off` skips it with `pdf_text_off`).
+
+**Free-plan wall clock and long transcriptions.** A statement escalation to Sonnet with a high
+`LABEL_ESCALATION_MAX_TOKENS` can run past the deadline. The job's abort signal is the model call's timeout (the
+remaining budget). An escalation cut this way keeps the first answer and is queued as its own `<version>+esc` job,
+which gets a whole run (≥ 45 s, up to 110 s) for the one call; if that overruns too, it is handed back and ends
+`failed` after `max_attempts` (5) with `deadline: …` in `last_error`. The function warns at start when the cap is
+above 16 000. Remedies: lower the cap, run the container for transcripts, or a batch path later (the escalation model
+is one injected `LabelModel`, so a Message Batches implementation can replace it without touching the stage).
+
+
+
+**Stages as built (`services/pipeline`, run / env / deploy in its README; edge function not deployed yet). The descriptions below are the container path; the edge differences are above:**
+
+- **Loop** (`src/worker.ts`): `claim_processing_jobs` for the enabled stages up to `PIPELINE_CONCURRENCY`, idle and error back-off (`POLL_MS` → `POLL_MAX_MS`), `complete_processing_job` with a short machine-readable reason in `last_error` (also for `skipped`), stale `running` jobs handed back (this worker's own at start, others after `STALE_MINUTES`), SIGTERM drain with a grace period, then abort and hand back with `release_processing_job` (D76; no back-off). Since D76 the loop is a thin wrapper around the shared `EvidenceJobSource` (`src/evidence-source.ts`) that the edge function runs too. Health `GET /healthz`. JSON logs with ids, counts and durations only.
 - **`text_extract`**: pdf.js text layer → `evidence_ocr` (engine `pdf_text_layer`, blocks in page points, top-left origin), one row per page with text; `skipped` / `no_text_layer` for scans, `not_pdf` otherwise.
 - **`label`**: input is the field app's 512 px copy (`evidence_derivatives`, hash-checked; else a legacy 384 px copy); without one the original is fetched, hash-checked and shrunk to 512 with sharp (EXIF and GPS dropped); a PDF with a text layer is labelled from its text (same cached system prompt, text in the user turn), a scan from page 1 rendered at 512 px. **OCR text the file already has** (device OCR first, else server OCR or the text layer) goes after the image as an excerpt (`LABEL_OCR_EXCERPT_CHARS`, default 600; whatever exists when the job runs — device OCR arriving later is not waited for), so a 512 px screenshot of a document is labelled correctly; text is sent as read (D55: no masking before the report step; the system prompt tells the model not to copy personal numbers into its output). File names are not sent. **Operator comments (D54) are not sent:** they are for the office and the AI report drafting step (later phase); a comment does not re-queue or re-run labelling. The system prompt is built once per template version (all active categories, the template's fields by section) and cached in memory; the Anthropic adapter marks it `cache_control`. The answer goes through `parseLabelAnswer()` and is written atomically by **`record_llm_labels()`** (migration `20261119300000_pipeline_writers.sql`): earlier active `llm` labels deactivated, one row per label with `needs_detail` / `detail_reason`, `description` on the first row, `model` = `provider/model-id`; the file's **LLM** field matches replaced by the answer's (rows whose model is one of the file's LLM label models; the table has no `is_active` and readers take every row); matches from other sources, e.g. the per-template category → field map (model `category_map`, for files labelled by file name, operator or office), are never replaced, and an LLM match that collides with one is not written; stored **inactive** when the office has already set a `human` label. **Escalation (D37, D56):** top confidence below `LABEL_ESCALATION_THRESHOLD` (default 0.6, from the 2026-11-26 Haiku test), an unusable answer, or a statement (D56, above) → the escalation model at once, with the high-resolution input (`input_source` `copy_1024` / `copy_1600` (legacy) / `resized_original` / `pdf_render`, `input_edge` and `escalation_reason` in the `model_call` log; `transcript_chars`, never the text) and `LABEL_ESCALATION_MAX_TOKENS` (default 16000) output room, under `<version>+esc`; the first answer is stored inactive in the same transaction. If the escalation call itself fails, the first answer is kept and a `label` job for `<version>+esc` is queued (`enqueue_reprocessing`), which then uses the escalation model only. Defaults: `anthropic/claude-haiku-5-5` → `anthropic/claude-sonnet-5-5`. **Without a model key (or `LABEL_PROVIDER=off`) the worker does not claim `label` jobs**: they stay queued, and the later stages of those files wait behind them. **`manual` provider** for development (Q21 not approved): request + image / PDF text + prompt are written to a folder outside the repository and the answer is read from a JSON file (README); escalation requests (`LABEL_MANUAL_ESCALATION`, default on) get the high-resolution image and the transcript instruction too.
 - **`ocr`**: `skipped` when `ocr_wanted()` is false (`ocr_not_wanted`), when a PDF text layer exists (`pdf_text_layer`) or a current device OCR row exists (`mlkit_device`, made on the phone from the original, Latin + Devanagari: `device_ocr_present`) unless its mean confidence is below `OCR_DEVICE_MIN_CONFIDENCE` (default 0.5; no confidence reported counts as present). Server OCR is therefore for insurer attachments, scans and low-confidence device reads (where insurer attachments are OCR'd is still open). Pluggable engine: `none` (default) completes as `skipped` / `no_ocr_engine_configured`; `http` posts the original at full resolution to the PaddleOCR sidecar (`services/pipeline/ocr-sidecar`, contract in `src/ocr-engine.ts`) and stores one `evidence_ocr` row per page. The sidecar's HTTP contract is tested in a fake-engine mode; **PaddleOCR itself has not been run** (not installed in the development environment).
@@ -86,6 +127,12 @@ select * from public.claim_processing_jobs(array['ocr','label']::processing_stag
 
 -- finish: done | skipped | failed (failed re-queues with 2^attempts minutes back-off until max_attempts)
 select public.complete_processing_job(:job_id, 'done');
+
+-- hand back a claimed job that could not finish (deadline, shutdown; D76): queued now, attempt kept; failed at max_attempts
+select public.release_processing_job(:job_id, 'deadline: …');
+
+-- wake the edge runner (trigger + 5-minute pg_cron sweep call it; not executable by API roles)
+select private.wake_pipeline();
 
 -- re-run stages with a new pipeline version (e.g. improved labeller) — previous outputs stay
 select public.enqueue_reprocessing(array[:evidence_ids], array['label']::processing_stage[], 'v2');
