@@ -787,6 +787,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"email_analysis_jobs": {
+                  Row: {
+                    "attempts": number,"calls": number,"case_id": string,"created_at": string,"email_id": string,"files_labelled": (string)[],"files_sent": (string)[],"files_skipped": NonNullable<Json>,"finished_at": string | null,"id": number,"last_error": string | null,"locked_at": string | null,"locked_by": string | null,"max_attempts": number,"model": string | null,"prompt_version": string | null,"run_after": string,"started_at": string | null,"status": Database["public"]['Enums']["job_status"],"suggestions": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"calls"?: number,"case_id": string,"created_at"?: string,"email_id": string,"files_labelled"?: (string)[],"files_sent"?: (string)[],"files_skipped"?: NonNullable<Json>,"finished_at"?: string | null,"id"?: never,"last_error"?: string | null,"locked_at"?: string | null,"locked_by"?: string | null,"max_attempts"?: number,"model"?: string | null,"prompt_version"?: string | null,"run_after"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["job_status"],"suggestions"?: number
+                  }
+                  Update: {
+                    "attempts"?: number,"calls"?: number,"case_id"?: string,"created_at"?: string,"email_id"?: string,"files_labelled"?: (string)[],"files_sent"?: (string)[],"files_skipped"?: NonNullable<Json>,"finished_at"?: string | null,"id"?: never,"last_error"?: string | null,"locked_at"?: string | null,"locked_by"?: string | null,"max_attempts"?: number,"model"?: string | null,"prompt_version"?: string | null,"run_after"?: string,"started_at"?: string | null,"status"?: Database["public"]['Enums']["job_status"],"suggestions"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "email_analysis_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "email_analysis_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "email_analysis_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "email_analysis_jobs_email_id_fkey"
+      columns: ["email_id"]
+isOneToOne: false
+      referencedRelation: "emails"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"email_attachments": {
                   Row: {
                     "content_id": string | null,"created_at": string,"email_id": string,"filename": string,"id": string,"is_evidence": boolean,"is_inline": boolean,"mime_type": string | null,"ocr_text": string | null,"sha256": string,"size_bytes": number | null,"storage_path": string
@@ -1310,6 +1348,74 @@ isOneToOne: false
       columns: ["template_id"]
 isOneToOne: false
       referencedRelation: "case_templates"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"mail_field_suggestions": {
+                  Row: {
+                    "action": string,"case_id": string,"category_id": string | null,"checklist_item_id": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision": string | null,"dedupe_key": string,"duplicate_of_item_id": string | null,"email_id": string,"id": string,"job_id": number,"model": string,"position": number,"prompt_version": string,"reason": string,"task_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"case_id": string,"category_id"?: string | null,"checklist_item_id"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"dedupe_key": string,"duplicate_of_item_id"?: string | null,"email_id": string,"id"?: string,"job_id": number,"model": string,"position": number,"prompt_version": string,"reason": string,"task_id"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"case_id"?: string,"category_id"?: string | null,"checklist_item_id"?: string | null,"created_at"?: string,"decided_at"?: string | null,"decided_by"?: string | null,"decision"?: string | null,"dedupe_key"?: string,"duplicate_of_item_id"?: string | null,"email_id"?: string,"id"?: string,"job_id"?: number,"model"?: string,"position"?: number,"prompt_version"?: string,"reason"?: string,"task_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "mail_field_suggestions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_category_id_fkey"
+      columns: ["category_id"]
+isOneToOne: false
+      referencedRelation: "evidence_categories"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_duplicate_of_item_id_fkey"
+      columns: ["duplicate_of_item_id"]
+isOneToOne: false
+      referencedRelation: "checklist_template_items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_email_id_fkey"
+      columns: ["email_id"]
+isOneToOne: false
+      referencedRelation: "emails"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_job_id_fkey"
+      columns: ["job_id"]
+isOneToOne: false
+      referencedRelation: "email_analysis_jobs"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
       referencedColumns: ["id"]
     }
                   ]
@@ -2125,6 +2231,9 @@ isOneToOne: false
 "add_field_checklist_item":
 { Args: { "p_client_item_id": string,"p_description": string,"p_task_id": string }; Returns: string
                            },
+"add_mail_suggestion_to_task":
+{ Args: { "p_category_id"?: string,"p_description"?: string,"p_is_mandatory"?: boolean,"p_suggestion_id": string,"p_task_id": string }; Returns: string
+                           },
 "add_task_checklist_item":
 { Args: { "p_category_id"?: string,"p_description": string,"p_is_mandatory"?: boolean,"p_source_item_id"?: string,"p_task_id": string }; Returns: string
                            },
@@ -2177,6 +2286,35 @@ isOneToOne: false
               "draft_id": string,"field_key": string,"section_key": string
             }[]
                            },
+"claim_email_analysis_jobs":
+{ Args: { "p_lease_minutes"?: number,"p_limit": number,"p_worker": string }; Returns: {
+              "attempts": number,
+"calls": number,
+"case_id": string,
+"created_at": string,
+"email_id": string,
+"files_labelled": (string)[],
+"files_sent": (string)[],
+"files_skipped": NonNullable<Json>,
+"finished_at": string | null,
+"id": number,
+"last_error": string | null,
+"locked_at": string | null,
+"locked_by": string | null,
+"max_attempts": number,
+"model": string | null,
+"prompt_version": string | null,
+"run_after": string,
+"started_at": string | null,
+"status": Database["public"]['Enums']["job_status"],
+"suggestions": number
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "email_analysis_jobs"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "claim_intake_retries":
 { Args: { "p_limit"?: number }; Returns: {
               "id": string,"raw_storage_path": string
@@ -2213,6 +2351,9 @@ isOneToOne: false
 "close_case":
 { Args: { "p_case_id": string,"p_note"?: string }; Returns: undefined
                            },
+"complete_email_analysis_job":
+{ Args: { "p_error"?: string,"p_job_id": number,"p_status": Database["public"]['Enums']["job_status"],"p_worker": string }; Returns: undefined
+                           },
 "complete_field_task":
 { Args: { "p_note"?: string,"p_task_id": string }; Returns: undefined
                            },
@@ -2239,6 +2380,9 @@ isOneToOne: false
 "device_derivative_target":
 { Args: { "p_originals": (string)[],"p_task_id": string }; Returns: Json
                            },
+"dismiss_mail_suggestion":
+{ Args: { "p_suggestion_id": string }; Returns: undefined
+                           },
 "drain_authorize_upload":
 { Args: { "p_device_captured_at": string,"p_device_id": string,"p_secret": string,"p_sha256": string,"p_task_id": string }; Returns: string
                            },
@@ -2260,6 +2404,12 @@ isOneToOne: false
 { Args: { "p_device_id": string,"p_secret": string }; Returns: {
               "deactivated_at": string,"drain_until": string,"state": string
             }[]
+                           },
+"email_analysis_context":
+{ Args: { "p_job_id": number }; Returns: Json
+                           },
+"enqueue_email_analysis":
+{ Args: { "p_email_id": string }; Returns: number
                            },
 "enqueue_reprocessing":
 { Args: { "p_evidence_ids": (string)[],"p_pipeline_version": string,"p_stages": (Database["public"]['Enums']["processing_stage"])[] }; Returns: number
@@ -2317,6 +2467,9 @@ isOneToOne: false
 "is_staff":
 { Args: Record<PropertyKey, never>; Returns: boolean
                            },
+"link_mail_suggestions":
+{ Args: { "p_links": Json,"p_task_id": string }; Returns: number
+                           },
 "load_assist_limits":
 { Args: { "p_config": Json }; Returns: Json
                            },
@@ -2327,6 +2480,9 @@ isOneToOne: false
                            },
 "load_evidence_categories":
 { Args: { "p_categories": Json }; Returns: number
+                           },
+"mail_analysis_pending":
+{ Args: { "p_evidence_id": string }; Returns: boolean
                            },
 "mark_fields_reviewed":
 { Args: { "p_case_id": string,"p_field_keys": (string)[] }; Returns: number
@@ -2364,6 +2520,9 @@ isOneToOne: false
 "record_device_ocr":
 { Args: { "p_blocks": Json,"p_case_id": string,"p_description": string,"p_engine_version": string,"p_lang": string,"p_mean_confidence": number,"p_original_sha256": string,"p_source_width": number,"p_text": string }; Returns: Json
                            },
+"record_email_analysis":
+{ Args: { "p_job_id": number,"p_result": Json,"p_worker": string }; Returns: Json
+                           },
 "record_field_suggestions":
 { Args: { "p_evidence_id": string,"p_rows": Json }; Returns: number
                            },
@@ -2381,6 +2540,9 @@ isOneToOne: false
                            },
 "reject_intake":
 { Args: { "p_extraction_id": string,"p_reason": string }; Returns: undefined
+                           },
+"release_email_analysis_job":
+{ Args: { "p_job_id": number,"p_worker": string }; Returns: undefined
                            },
 "remove_field_checklist_item":
 { Args: { "p_item_id": string }; Returns: undefined
@@ -2444,6 +2606,9 @@ isOneToOne: false
                            },
 "set_report_photo_choices":
 { Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
+                           },
+"skip_pending_email_analysis":
+{ Args: { "p_reason"?: string }; Returns: number
                            },
 "staff_workload":
 { Args: Record<PropertyKey, never>; Returns: {
