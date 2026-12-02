@@ -152,6 +152,37 @@ Spec: docs/11 "Device OCR and description".
   done. Drain mode: neither read nor sent.
 - `whenIdle()` resolves once no copy job, OCR job or sending pass is left (tests).
 
+## Videos (D74): compressed on the phone, `media`, poster frame
+
+Gallery / shared videos (up to 2 GB) enter the outbox as picked; the engine prepares each one before its message may go
+(`OutboxDeps.prepareVideo` = `prepareVideo()` in `src/capture/video.ts` over the native `videoEngine`, wired in `runtime.ts`).
+
+- **State:** `OutboxFile.video` = `{stage: 'pending'|'ready', media, frame, attempts, problem}` (persisted in the item JSON).
+  While `pending`, the file fields describe the picked file and `nextQueued()` skips the message (other messages go
+  meanwhile; own chain, one video at a time, never blocks photo copies). On `ready` the file fields are swapped for the
+  compressed MP4 (or stay, when kept byte for byte), the picked file is deleted, and the frame becomes the file's only
+  copy (`copies = [512 px JPEG]`, seeded into the thread cache as `<upload sha256>-w512`).
+- **Keep vs compress:** kept when MP4 / H.264, short edge ≤ 720 and average ≤ ~3 Mbit/s (and ≤ 300 MB); else Transformer
+  (`modules/toyam-media`). Refused at pick time (clear snackbar) when over 2 GB, too long to fit 300 MB compressed
+  (~14 min at 2.5 Mbit/s), or when the phone lacks room (estimate + 200 MB reserve; picker / inbox copies are moved, not
+  copied).
+- **Order per video:** compress → video PUT → `post_thread_message` with `media` → frame presign / PUT →
+  `record_device_derivative` (width 512, original = the uploaded video's hash). Same backoff and drop rules as copies.
+- **`media`** (videos only, `toPostMessage`): `{duration_ms, width, height, recorded_at, original_sha256,
+  original_size_bytes, original_mime, transcoded}` — size / duration of the uploaded file, upright; `recorded_at` = the
+  source's creation time converted to ISO with `Z` (MP4's `20261130T101530.000Z` form converted; 1904 / 1970 placeholders,
+  zone-less or future values → null); original_* = the file as picked (for a kept file that is the uploaded hash). Exactly
+  these keys, integers as JSON numbers (`validMedia`); an incomplete object (size unknown) is not sent. A 22023 refusal holds
+  the message (`rejected`), never retried forever.
+- **Progress:** `snapshot.compressing[fileId]` 0..1 → thread chip "Compressing 45 %", row label "Compressing video 45 %".
+- **Failures:** no space → retried in 5 min (attempts not counted); transcode errors → retried with backoff, on the 3rd
+  try a file the server takes (≤ 300 MB) is sent as picked, else set aside. Refused / set aside = `held` with reason
+  `video` and `video.problem` shown as is (thread status, 🕓 sheet, Outbox row); "Send now" skips it; the operator removes
+  it. Other files of the same message go on alone.
+- **Restart:** a video still `pending` is prepared again from the picked file on `init()` (the half output is overwritten);
+  nothing is uploaded before `ready`. Removed while compressing → the result and its frame are deleted.
+- Tests: `video.test.ts` here, `src/capture/video.test.ts`, `src/thread/model.test.ts` / `sources.test.ts` (tiles).
+
 ## File comments (D54): sibling queue, not an item kind
 
 Comments on a file are not thread messages, so they do not go through this engine: `src/comments/queue.ts`

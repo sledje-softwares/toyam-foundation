@@ -15,7 +15,7 @@ import type { Enums } from "@/lib/database.types";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
-import { aiTextFromLabels, isMissingColumn } from "@/lib/evidence-item";
+import { aiTextFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
 import { assistRefIds, type UnreviewedItem } from "@/lib/report-review";
 import {
@@ -133,7 +133,7 @@ async function loadGapExtras(supabase: Supabase, caseId: string, templateId: str
 }
 
 const PANEL_EVIDENCE =
-  "id, case_id, sha256, size_bytes, evidence_type, mime_type, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, size_bytes, evidence_type, mime_type, media_info, original_filename, storage_backend, storage_path, capture_source, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE.replace(" transcript,", "");
 
 /**
@@ -282,6 +282,8 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       matchFrom: null,
       // Thumbnails / previews load in the browser through the hash-checked file cache (no links signed per render).
       file: e.storage_path ? toCachedFile(e) : null,
+      // D74: a video's length for its tile (null for other types and older APKs).
+      media: e.evidence_type === "video" ? parseVideoMedia(e.media_info) : null,
     };
   });
 

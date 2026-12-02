@@ -116,7 +116,7 @@ export interface UploadFile {
 }
 /** Long edge of a copy: 512 / 1024 since D73; 384 / 1600 from APKs before D73 (still accepted). */
 export type DerivativeWidth = 384 | 512 | 1024 | 1600;
-/** A shrunk JPEG copy of an image the same user uploaded (D51, D73). */
+/** A shrunk JPEG copy of an image the same user uploaded (D51, D73), or a video's poster frame (width 512, D74). */
 export interface DerivativeFile {
   original_sha256: string;
   width: DerivativeWidth;
@@ -124,6 +124,30 @@ export interface DerivativeFile {
   size: number;
 }
 export const DERIVATIVE_WIDTHS: readonly number[] = [384, 512, 1024, 1600];
+/** D74: a video gets one poster frame (JPEG, long edge ≤ 512), recorded as its 512 px copy; no other width. */
+export const VIDEO_FRAME_WIDTH = 512;
+
+/**
+ * What `device_derivative_target` says about one original: the widths already recorded and the widths a copy may
+ * have. Its `originals` map holds, per usable original, either a plain list of recorded widths (a photo; the answer
+ * before D74) or `{ evidence_type, widths }` (D74: photos and videos). A photo takes every copy width, a video only
+ * its 512 px frame; anything else (missing, another type, malformed) is null: the copy is skipped.
+ */
+export function copyRule(entry: unknown): { recorded: number[]; accepts: readonly number[] } | null {
+  const widths = (v: unknown): number[] | null => (Array.isArray(v) && v.every((w) => typeof w === 'number') ? (v as number[]) : null);
+  if (Array.isArray(entry)) {
+    const w = widths(entry);
+    return w ? { recorded: w, accepts: DERIVATIVE_WIDTHS } : null;
+  }
+  if (typeof entry !== 'object' || entry === null) return null;
+  const e = entry as Record<string, unknown>;
+  const recorded = widths(e.widths ?? []);
+  if (!recorded) return null;
+  const type = e.evidence_type ?? e.type;
+  if (type === 'photo') return { recorded, accepts: DERIVATIVE_WIDTHS };
+  if (type === 'video') return { recorded, accepts: [VIDEO_FRAME_WIDTH] };
+  return null;
+}
 export const MAX_DERIVATIVES = 60;
 /** Largest accepted copy (a 1600 px JPEG at quality 0.8 is well below this). */
 export const MAX_DERIVATIVE_BYTES = 3 * MB;

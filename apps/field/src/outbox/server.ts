@@ -1,7 +1,7 @@
 // Server calls the outbox needs, behind interfaces so the engine is tested with fakes.
 // Real implementations: signedInServer.ts (JWT, post_thread_message / report_outbox_status) and
 // drainServer.ts (field-drain edge function after remote sign-out).
-import type { CopyWidth, LegacyCopyWidth, OcrBlock } from './types';
+import type { CopyWidth, LegacyCopyWidth, MediaInfo, OcrBlock } from './types';
 
 /**
  * transient     network, 5xx, timeouts: retry with backoff
@@ -60,6 +60,8 @@ export interface PostItem {
   category_code: string | null;
   device_info?: Record<string, unknown>;
   exif?: Record<string, unknown>;
+  /** D74: videos only — duration, upright size, creation time and the picked file's hash / size / type. */
+  media?: MediaInfo;
 }
 
 export interface PostMessage {

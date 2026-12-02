@@ -58,7 +58,8 @@ Ticks only move forward. The bubble's meta line shows **"{N} files"** (from 2 fi
 Every message with files shows them, own messages and office messages posted to the field alike (RLS: a field user reads only evidence of their own cases' visible messages, never staff-only ones; rule 4, D32).
 
 - **Images:** a grid of square thumbnails (1 large; 2 or 4 as 2 across; 3, 5, 6 as 3 across). With more than 6 images the 6th tile shows **"+N"** (N = images not shown, the covered tile included). Thumbnails use the **512 px copy** (a legacy 384 px copy if that is all there is) and decode at tile size (`resizeMethod="resize"`); the server's full-size original is never loaded for a tile (only a small original ≤ 1.5 MB when there is no copy, e.g. an office photo; otherwise a placeholder tile that opens the viewer).
-- **Documents, audio, video:** a chip with an icon, the file name and size ("bill.pdf · 1.2 MB"). Duration is not stored, so it is not shown.
+- **Documents, audio:** a chip with an icon, the file name and size ("bill.pdf · 1.2 MB").
+- **Videos (D74):** a video the office / phone has a poster frame for shows as a thumbnail (the 512 px frame) with a play glyph and its length ("1:23", from `evidence.media_info.duration_ms`); without a frame (insurer email videos, older APKs) it stays a chip as above. Tapping opens the video as before.
 - **Viewer:** tap a tile → full screen, black, swipe between the message's images ("2 of 7"), pinch to zoom (1–4×), drag to pan while zoomed, double-tap to toggle 2.5×. It uses the **1024 px copy** (legacy 1600 px copy, or a small original ≤ 15 MB without copies), the thumbnail as a last resort. Gestures are React Native's own PanResponder: no native gesture library, so no rebuild. Below the photo: its **details and comments** panel (see "File details and comments"); **Hide** gives the photo the whole screen, a bar **"Details and comments (n)"** brings it back.
 - **One bubble, state in place (user feedback 2026-11-19):** a sent message appears at once at the bottom and never disappears or jumps. Its state text changes in place next to the tick: **"Saved on this phone"** 🕓 → **"Sending {k} of {n} files"** 🕓 (per-file progress on the thumbnails) → **"Sent"** ✓ → **"Processed"** ✓✓ → **"Seen by the office"** blue ✓✓; held: **"Waiting for the office"**. The text shows on items still on the phone and on the newest own message; older messages keep the tick only.
 - **While on the phone:** the bubble shows the phone's own files (the 512 px copy as soon as it is made, the original before that) and a state per file: 🕓 waiting, **"{p}%"** with a bar while sending, ✓ sent, ⏸ waiting for the office (held). When something is in the way, a line under the caption says why (gap 30), never "failed": **"Waiting for network"**, **"No connection to the server — will retry"**, **"Upload refused — will retry"** (R2 / function answered an error; the engine retries with backoff), **"Checking your sign-in — will retry"**, **"Waiting to send · next try in {m} min"** (backing off), held: **"Waiting for the office — they can see these files"**; with a **Retry** button (send now: resets the backoff, retries held files) while online. Tap the bubble → the 🕓 sheet (spec 2), which repeats the reason; **Outbox** is also in the thread's ⋮ menu.
@@ -130,6 +131,17 @@ Principle: the phone is a safe place for files. Nothing the operator captured is
 
 Accepted only for files captured (device clock) before `profiles.deactivated_at`, within the operator's hold on the task, within 7 days of deactivation; text-only messages are not drained. Every presign and file is audited.
 
+## Videos (D74, 2026-12-01)
+
+Compression is done **on the phone only**, in the outbox, before the upload (`src/capture/video.ts`, engine `src/media/native.ts`, local Expo module `modules/toyam-media` with Media3 Transformer / effect 1.9.0 in its Gradle file; same version as the media3 libraries expo-camera brings).
+
+- **Pick / share limits:** a video may be up to **2 GB** (larger: "This video is larger than 2 GB and cannot be sent. Trim it and try again."). The uploaded file must fit the server's 300 MB cap: a clip whose compressed size would pass it is refused at once with its longest length ("about N minutes at most"); not enough free space to compress is refused with "Not enough space on the phone…".
+- **Compression:** MP4 H.264 + AAC, short edge ≤ 720 px (never enlarged, upright), ~2.5 Mbit/s, ≤ 30 fps. A video already MP4 / H.264, short edge ≤ 720, ≤ 3 Mbit/s and ≤ 300 MB is kept as it is. One video at a time; photos and other messages never wait for it, the message with the video does.
+- **Progress:** the video's chip shows "Compressing 45 %" (the message line "Compressing video 45 %"). The work restarts from the picked file after an app restart.
+- **Failures:** no free space: retried every 5 minutes. Other errors: back-off, 3 tries; then the picked file is sent as it is if it is a video type the server takes and ≤ 300 MB, else the video is set aside: its message is held (reason `video`) and the Outbox shows why; the other files of a message go on alone.
+- **What goes up:** the compressed file (its SHA-256 is the evidence hash), a `media` object (duration, upright size, recorded time, hash / size / type of the file as picked, whether it was compressed) and one poster frame from the middle (JPEG, long edge ≤ 512, recorded as the 512 px copy). The frame is what the AI labels (docs/10).
+- **Without the module** (older build): videos go as picked, with no frame and no media, as before.
+
 ## Share to Toyam (5.6)
 
 "Toyam Field" appears in Android's share sheet for photos, videos, audio and PDFs (one file or several).
@@ -144,7 +156,7 @@ Accepted only for files captured (device clock) before `profiles.deactivated_at`
 
 - **Receiving:** the sender's `content://` URI is used (a MediaStore file path is usually unreadable without storage
   permission, which the app does not ask for). Type and size are checked first with the same caps as `evidence-upload`
-  (image 20 MB, PDF 25 MB, audio 50 MB, video 300 MB; at most 100 files per share); accepted files are copied into the
+  (image 20 MB, PDF 25 MB, audio 50 MB, video 2 GB before compression (D74; 300 MB goes up); at most 100 files per share); accepted files are copied into the
   share inbox at once, because the sender's read grant ends with the share. Refused files are listed under "Not added"
   with the composer's wording. Shared text / links are refused ("Only photos, videos, audio and PDF files…").
 - **Signed out:** the files wait in the inbox; after sign-in the share screen opens by itself. A remote sign-out drain
@@ -256,5 +268,5 @@ New task, request (re-investigation), office reply, case reassigned. Tokens in `
 
 ## Build notes
 
-- Expo with a custom development build (share intent handling and ML Kit need native modules). ML Kit lives in the local Expo module `modules/toyam-ocr` (autolinked; no config plugin needed).
+- Expo with a custom development build (share intent handling and ML Kit need native modules). ML Kit lives in the local Expo module `modules/toyam-ocr` (autolinked; no config plugin needed). Video compression and poster frames live in `modules/toyam-media` (autolinked; its `build.gradle` adds `androidx.media3:media3-transformer`, `-effect`, `-common` 1.9.0; first Gradle build not yet run, see its README).
 - Test on the operators' actual phones early (Android versions and OEM share sheets differ).

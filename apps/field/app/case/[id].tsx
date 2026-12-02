@@ -278,9 +278,12 @@ export default function CaseScreen() {
 
   const send = { online, paused: snapshot.paused, next_retry_at: snapshot.next_retry_at };
   const thread = useMemo(
-    () => mergeThread({ server: msgs, files: files.files, outbox: deliveryItems(tracked, id), me, staffLastReadAt: files.staff_last_read_at, send, now }),
+    () => mergeThread({
+      server: msgs, files: files.files, outbox: deliveryItems(tracked, id), me, staffLastReadAt: files.staff_last_read_at, send, now,
+      compressing: snapshot.compressing, // D74: "Compressing 45 %" on a video still on the phone
+    }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is rebuilt from these snapshot fields
-    [msgs, files, tracked, me, online, snapshot.paused, snapshot.next_retry_at, now],
+    [msgs, files, tracked, me, online, snapshot.paused, snapshot.next_retry_at, snapshot.compressing, now],
   );
   // rows already on screen keep their order through the outbox → server hand-over (no jumps)
   const [order, setOrder] = useState<string[]>([]);

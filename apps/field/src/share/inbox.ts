@@ -4,7 +4,11 @@
 // case (app/share.tsx) or removes them. Cleared on sign-out / drain wipe.
 import * as FS from 'expo-file-system/legacy';
 import { newUuid } from '../outbox/runtime';
-import { checkFile } from '../capture/limits';
+import { checkFile, evidenceTypeFor } from '../capture/limits';
+import { VIDEO_TEXT } from '../capture/video';
+import { videoEngine } from '../media/native';
+import { LOW_STORAGE_BLOCK_BYTES } from '../outbox/selectors';
+import { freeDiskBytes } from '../outbox/transport';
 import { inboxName, mergeInbox, parseSharePayload, screenShared, TEXT_ONLY_MESSAGE, type InboxFile, type Rejected, type ShareInbox } from './intent';
 
 export const INBOX_DIR = `${FS.documentDirectory ?? ''}share-inbox/`;
@@ -47,7 +51,8 @@ async function save(inbox: ShareInbox | null): Promise<void> {
 /** Copy the shared files of one intent into the inbox. Returns the inbox (null = nothing usable). */
 export async function receiveShare(payload: unknown): Promise<ShareInbox | null> {
   const parsed = parseSharePayload(payload);
-  const { accepted, rejected } = screenShared(parsed.files);
+  // D74: videos up to 2 GB when this build can compress them
+  const { accepted, rejected } = screenShared(parsed.files, videoEngine !== null);
   if (parsed.files.length === 0 && parsed.text) rejected.push({ name: 'Shared text', message: TEXT_ONLY_MESSAGE });
   await FS.makeDirectoryAsync(INBOX_DIR, { intermediates: true }).catch(() => {});
   const files: InboxFile[] = [];
@@ -55,10 +60,15 @@ export async function receiveShare(payload: unknown): Promise<ShareInbox | null>
   for (const f of accepted) {
     const to = `${INBOX_DIR}${inboxName(newUuid(), f.mime)}`;
     try {
+      // D74: a large video needs room for its copy here and, later, for the compressed file
+      if (videoEngine && evidenceTypeFor(f.mime) === 'video' && (f.size ?? 0) > 0 && (await freeDiskBytes()) < (f.size ?? 0) + LOW_STORAGE_BLOCK_BYTES) {
+        failed.push({ name: f.name ?? 'A shared video', message: VIDEO_TEXT.noSpace });
+        continue;
+      }
       await FS.copyAsync({ from: f.uri, to });
       const info = await FS.getInfoAsync(to);
       const real = info.exists ? info.size : f.size ?? 0;
-      const check = checkFile(f.mime, real);
+      const check = checkFile(f.mime, real, videoEngine !== null);
       if (!check.ok) {
         await FS.deleteAsync(to, { idempotent: true }).catch(() => {});
         failed.push({ name: f.name ?? 'A shared file', message: check.message });

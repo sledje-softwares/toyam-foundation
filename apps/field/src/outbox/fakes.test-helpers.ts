@@ -1,5 +1,5 @@
 // Test fakes for the outbox (not a test file itself).
-import { Outbox } from './outbox';
+import { Outbox, type OutboxDeps } from './outbox';
 import {
   type DerivativePresign, type DerivativePresignRequest, type DerivativeRecord, type OcrRecord, type OutboxReport, type PostMessage, type Presigned, type PresignRequest,
   type Server, ServerError, type Transport,
@@ -148,6 +148,7 @@ export function setup(opts: {
   store?: MemoryStore; server?: FakeServer; clock?: Clock; deviceId?: string | null;
   makeCopies?: (f: OutboxFile) => Promise<OutboxCopy[]>;
   readOcr?: (f: OutboxFile, it: OutboxItem) => Promise<OutboxOcr | null>;
+  prepareVideo?: OutboxDeps['prepareVideo'];
 } = {}) {
   const store = opts.store ?? new MemoryStore();
   const server = opts.server ?? new FakeServer();
@@ -163,6 +164,7 @@ export function setup(opts: {
     deviceId: opts.deviceId === undefined ? 'dev-1' : opts.deviceId,
     makeCopies: opts.makeCopies,
     readOcr: opts.readOcr,
+    prepareVideo: opts.prepareVideo,
     now: clock.now,
     random: () => 0.5,
     uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,

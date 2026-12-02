@@ -3,7 +3,7 @@
 // client carrying the CALLER's JWT: no service-role key is used (rule 4). The database decides who
 // may upload (can_upload_evidence_at, evidence_upload_target); this layer validates, maps errors and
 // presigns R2 PUTs bound to each file's SHA-256, size and type.
-import { type DbErrorLike, type Failure, fail, mapDbError, parseRequest, type UploadRequest } from './logic.ts';
+import { copyRule, type DbErrorLike, type Failure, fail, mapDbError, parseRequest, type UploadRequest } from './logic.ts';
 import { derivativeKey, evidenceKey, presignEvidencePut, type R2Config } from '../r2/presign.ts';
 
 export const MAX_BODY_CHARS = 64_000;
@@ -104,8 +104,9 @@ export async function handleEvidenceUpload(
 type CallFn = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown } | Reply>;
 
 /**
- * Shrunk copies of photos the caller already stored (D51). A rebuildable cache, so a copy whose
- * original is not usable is answered `skipped` (the app drops it) instead of failing the request.
+ * Shrunk copies of photos the caller already stored (D51), and the poster frame of a video (512 px only, D74). A
+ * rebuildable cache, so a copy whose original is not usable, or a width the original does not take, is answered
+ * `skipped` (the app drops it) instead of failing the request.
  * The upload rule is the one that lets the database record the copy (device_derivative_target).
  */
 async function handleDerivatives(
@@ -130,13 +131,15 @@ async function handleDerivatives(
   const derivatives = [];
   for (const d of req.derivatives) {
     const base = { original_sha256: d.original_sha256, width: d.width, sha256: d.sha256 };
-    const recorded = known[d.original_sha256];
-    if (!Array.isArray(recorded)) {
-      derivatives.push({ ...base, status: 'skipped' }); // not a photo of the caller's on this case
+    const rule = copyRule(Object.prototype.hasOwnProperty.call(known, d.original_sha256) ? known[d.original_sha256] : undefined);
+    // Not a photo / video of the caller's on this case, or a width that original does not take (a video has only its
+    // 512 px frame, D74): the app drops the copy.
+    if (!rule || !rule.accepts.includes(d.width)) {
+      derivatives.push({ ...base, status: 'skipped' });
       continue;
     }
     const storage_path = derivativeKey(req.case_id, d.original_sha256, d.width, d.sha256);
-    if (recorded.includes(d.width)) {
+    if (rule.recorded.includes(d.width)) {
       derivatives.push({ ...base, status: 'already_stored', storage_path });
       continue;
     }

@@ -6,7 +6,7 @@ import { clampPan, doubleTapScale, isDoubleTap, MAX_SCALE, pinchScale } from './
 
 const tf = (over: Partial<ThreadFile> = {}): ThreadFile => ({
   key: 'sha1', sha256: 'sha1', evidenceId: null, kind: 'image', name: 'a.jpg', sizeBytes: 5_000_000, mime: 'image/jpeg',
-  local: null, copies: [], state: null, progress: null, labels: [], comments: [], processing: null, ...over,
+  local: null, copies: [], state: null, progress: null, labels: [], comments: [], processing: null, frame: false, durationMs: null, compressing: null, ...over,
 });
 
 describe('sourcePlan', () => {
@@ -171,5 +171,20 @@ describe('zoom maths', () => {
     expect(isDoubleTap({ t: 0, p: { x: 10, y: 10 } }, 200, { x: 15, y: 12 })).toBe(true);
     expect(isDoubleTap({ t: 0, p: { x: 10, y: 10 } }, 500, { x: 10, y: 10 })).toBe(false);
     expect(isDoubleTap(null, 0, { x: 0, y: 0 })).toBe(false);
+  });
+});
+
+describe('sourcePlan: video frames (D74)', () => {
+  it('a video tile never loads the video file or an original: frame cache, frame on the phone, server 512 copy', () => {
+    const v = tf({ kind: 'video', mime: 'video/mp4', sizeBytes: 900_000, evidenceId: 'e1', copies: [512], local: { original: 'file:///v.mp4', w512: 'file:///f.jpg', w1024: null } });
+    expect(sourcePlan(v, 'thumb')).toEqual([
+      { type: 'cache', key: 'sha1-w512' },
+      { type: 'local', uri: 'file:///f.jpg' },
+      { type: 'remote', evidenceId: 'e1', variant: 'w512', key: 'sha1-w512' },
+    ]);
+  });
+  it('no frame recorded: never asks the server (it would answer with the video itself)', () => {
+    const v = tf({ kind: 'video', mime: 'video/mp4', sizeBytes: 900_000, evidenceId: 'e1', copies: [] });
+    expect(sourcePlan(v, 'thumb')).toEqual([{ type: 'cache', key: 'sha1-w512' }]);
   });
 });

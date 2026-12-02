@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-  mapDbError, MAX_BYTES, MIME_EXT, maxBytesFor, normaliseMime, parseRequest,
+  copyRule, mapDbError, MAX_BYTES, MIME_EXT, maxBytesFor, normaliseMime, parseRequest,
 } from '../../../supabase/functions/_shared/evidence-upload/logic.ts';
 import { type Gateway, handleEvidenceUpload, MAX_BODY_CHARS } from '../../../supabase/functions/_shared/evidence-upload/handler.ts';
 import { presignEvidencePut } from '../../../supabase/functions/_shared/r2/presign.ts';
@@ -216,7 +216,7 @@ const CSHA = 'c1'.repeat(32);
 const CSHA2 = 'c2'.repeat(32);
 const deriv = (over: Record<string, unknown> = {}) => ({ original_sha256: SHA, width: 1600, sha256: CSHA, size: 250_000, ...over });
 const dbody = (derivatives: unknown[], over: Record<string, unknown> = {}) => ({ task_id: TASK, case_id: CASE, files: [], derivatives, ...over });
-const target = (originals: Record<string, number[]>, over: Record<string, unknown> = {}): Record<string, Res> => ({
+const target = (originals: Record<string, unknown>, over: Record<string, unknown> = {}): Record<string, Res> => ({
   device_derivative_target: { data: { case_id: CASE, allowed: true, originals, ...over }, error: null },
 });
 
@@ -313,5 +313,44 @@ describe('evidence-upload copies: handler', () => {
     assert.equal((await post(down.gw, dbody([deriv()]))).status, 502);
     const odd = fakeGateway({ device_derivative_target: { data: null, error: null } });
     assert.equal((await post(odd.gw, dbody([deriv()]))).status, 502);
+  });
+});
+
+// ---- video poster frames (D74) ----
+describe('evidence-upload copies: video frames (D74)', () => {
+  it('copyRule: a plain list is a photo (all widths), {evidence_type, widths} names the type, anything else is null', () => {
+    assert.deepEqual(copyRule([512]), { recorded: [512], accepts: [384, 512, 1024, 1600] });
+    assert.deepEqual(copyRule({ evidence_type: 'photo', widths: [] })?.accepts, [384, 512, 1024, 1600]);
+    assert.deepEqual(copyRule({ evidence_type: 'video', widths: [] }), { recorded: [], accepts: [512] });
+    assert.deepEqual(copyRule({ type: 'video' }), { recorded: [], accepts: [512] });
+    for (const bad of [undefined, null, 'x', 5, { evidence_type: 'document', widths: [] }, { evidence_type: 'video', widths: 'x' }, ['512']]) {
+      assert.equal(copyRule(bad), null, JSON.stringify(bad));
+    }
+  });
+  it('signs a video\'s 512 px frame under the copy key; other widths of a video are skipped', async () => {
+    const { gw } = fakeGateway(target({ [SHA]: { evidence_type: 'video', widths: [] } }));
+    const r = await post(gw, dbody([deriv({ width: 512, size: 40_000 }), deriv({ width: 1024, sha256: CSHA2 }), deriv({ width: 384, sha256: CSHA2 })]));
+    assert.equal(r.status, 200);
+    const [frame, big, small] = r.body.derivatives as Record<string, unknown>[];
+    assert.equal(frame.status, 'upload');
+    assert.equal(frame.storage_path, `derived/${CASE}/${SHA}/w512-${CSHA}.jpg`);
+    assert.deepEqual(frame.headers, { 'content-type': 'image/jpeg', 'x-amz-content-sha256': CSHA });
+    assert.deepEqual(big, { original_sha256: SHA, width: 1024, sha256: CSHA2, status: 'skipped' });
+    assert.equal(small.status, 'skipped');
+    assert.ok(!('url' in big) && !('url' in small));
+  });
+  it('a recorded frame is already_stored; a photo in the new shape still takes every width', async () => {
+    const { gw } = fakeGateway(target({ [SHA]: { evidence_type: 'video', widths: [512] }, [SHA2]: { evidence_type: 'photo', widths: [512] } }));
+    const r = await post(gw, dbody([deriv({ width: 512 }), deriv({ original_sha256: SHA2, width: 1024, sha256: CSHA2 })]));
+    const [frame, photo] = r.body.derivatives as Record<string, unknown>[];
+    assert.equal(frame.status, 'already_stored');
+    assert.equal(photo.status, 'upload');
+    assert.equal(photo.storage_path, `derived/${CASE}/${SHA2}/w1024-${CSHA2}.jpg`);
+  });
+  it('the frame obeys the same window rule and size cap as photo copies', async () => {
+    const closed = fakeGateway(target({ [SHA]: { evidence_type: 'video', widths: [] } }, { allowed: false }));
+    assert.equal((await post(closed.gw, dbody([deriv({ width: 512 })]))).status, 403);
+    const big = parseRequest(dbody([deriv({ width: 512, size: 3 * 1024 * 1024 + 1 })]));
+    assert.equal(big.ok, false);
   });
 });

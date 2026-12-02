@@ -80,7 +80,7 @@ export function isForbiddenSharePath(uri: string): boolean {
 }
 
 /** Type and size checks before anything is copied (same caps as evidence-upload, capture/limits.ts). */
-export function screenShared(files: readonly SharedSource[]): { accepted: SharedSource[]; rejected: Rejected[] } {
+export function screenShared(files: readonly SharedSource[], videoInput = false): { accepted: SharedSource[]; rejected: Rejected[] } {
   const accepted: SharedSource[] = [];
   const rejected: Rejected[] = [];
   for (const f of files) {
@@ -94,7 +94,7 @@ export function screenShared(files: readonly SharedSource[]): { accepted: Shared
       continue;
     }
     // unknown size: decided after the copy (finish() checks the copied bytes)
-    const check = checkFile(f.mime, f.size ?? 1);
+    const check = checkFile(f.mime, f.size ?? 1, videoInput);
     if (!check.ok) rejected.push({ name, message: check.message });
     else accepted.push(f);
   }

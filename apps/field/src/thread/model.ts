@@ -11,6 +11,7 @@ import { formatBytes, HELD_TEXT } from '../outbox/selectors';
 import { tickRank } from '../outbox/stateMachine';
 import { isPending, type OutboxFile, type OutboxItem } from '../outbox/types';
 import { FULL_WIDTHS, THUMB_WIDTHS } from './sources';
+import { compressingText, formatDuration } from '../capture/video';
 
 /** v_evidence_processing.state */
 export type ProcState = 'none' | 'pending' | 'processing' | 'failed' | 'done';
@@ -31,6 +32,8 @@ export interface ServerFile {
   labels?: FileLabel[];
   /** Comments on the file (evidence_comments, D54). Absent in old caches. */
   comments?: ServerComment[];
+  /** D74: a video's duration (evidence.media_info.duration_ms); absent / null when unknown. */
+  duration_ms?: number | null;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -87,6 +90,12 @@ export interface ThreadFile {
   labels: FileLabel[];
   comments: ServerComment[];
   processing: ProcState | null;
+  /** D74: a video whose poster frame exists (on the phone or as the server's 512 px copy): shown as a tile. */
+  frame: boolean;
+  /** D74: video duration in ms; null when unknown. */
+  durationMs: number | null;
+  /** D74: 0–1 while the video is being compressed on the phone; null otherwise. */
+  compressing: number | null;
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -101,7 +110,11 @@ export interface ThreadRow {
   withdrawn: boolean;
   /** Server time for stored messages, phone time for items still on the phone. */
   at: string;
+  /** Photos (the viewer's list; index = viewer index). */
   images: ThreadFile[];
+  /** The grid: photos and videos with a frame (D74), in the message's order. */
+  tiles: ThreadFile[];
+  /** Chips: everything that is not a tile. */
   others: ThreadFile[];
   fileCount: number;
   /** Own messages only. */
@@ -186,7 +199,7 @@ export function outboxFileStates(it: Pick<OutboxItem, 'state' | 'files'>): { sta
   });
 }
 
-function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<FileState, null>; progress: number | null }): ThreadFile {
+function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<FileState, null>; progress: number | null }, compressing?: Readonly<Record<string, number>>): ThreadFile {
   const kind = fileKind(f.evidence_type, f.mime_type);
   const copy = (widths: readonly number[]) => {
     for (const w of widths) {
@@ -211,6 +224,9 @@ function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<Fi
     labels: [],
     comments: [],
     processing: null,
+    frame: kind === 'video' && f.video?.frame === true,
+    durationMs: kind === 'video' ? f.video?.media?.duration_ms || null : null,
+    compressing: kind === 'video' && isPending(it) ? compressing?.[f.id] ?? null : null,
   };
 }
 
@@ -231,8 +247,32 @@ function serverThreadFile(f: ServerFile): ThreadFile {
     labels: f.labels ?? [],
     comments: f.comments ?? [],
     processing: f.processing,
+    // D74: the poster frame is recorded as the video's 512 px copy
+    frame: kind === 'video' && f.copies.includes(512),
+    durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0 ? f.duration_ms : null,
+    compressing: null,
   };
 }
+
+/** A server file the phone also knows: the server's data, the phone's local files, the frame / duration of either. */
+function bothThreadFile(server: ServerFile, phone: ThreadFile): ThreadFile {
+  const s = serverThreadFile(server);
+  return { ...s, local: phone.local, frame: s.frame || phone.frame, durationMs: s.durationMs ?? phone.durationMs };
+}
+
+// ------------------------------------------------------------------ video tiles (D74)
+
+/** What a video tile shows: the play glyph always, the duration pill only when known ("1:23"). */
+export function videoTile(f: Pick<ThreadFile, 'durationMs'>): { duration: string | null } {
+  return { duration: formatDuration(f.durationMs) };
+}
+
+/** A file shown in the grid: a photo, or a video whose frame exists. */
+export const isTile = (f: Pick<ThreadFile, 'kind' | 'frame'>): boolean => f.kind === 'image' || (f.kind === 'video' && f.frame);
+
+/** The chip's state text: "Compressing 45 %" while a video is compressed on the phone, else null. */
+export const chipCompressing = (f: Pick<ThreadFile, 'compressing'>): string | null =>
+  f.compressing === null ? null : compressingText(f.compressing);
 
 // ------------------------------------------------------------------ status line (gap 30)
 
@@ -259,6 +299,7 @@ export const LABEL = {
   processed: 'Processed',
   seen: 'Seen by the office',
   duplicate: 'Already sent earlier',
+  videoHeld: 'Not sent',
 } as const;
 
 function nextTry(nextRetryAt: string | null, now: Date): string {
@@ -275,6 +316,7 @@ function nextTry(nextRetryAt: string | null, now: Date): string {
  */
 export function pendingStatus(it: Pick<OutboxItem, 'state' | 'files' | 'last_error' | 'held_reason'>, ctx: SendContext, now: Date): string | null {
   if (!isPending(it as OutboxItem)) return null;
+  if (it.state === 'held' && it.held_reason === 'video') return videoProblem(it) ?? HELD_TEXT;
   if (it.state === 'held') return it.held_reason === 'drain_text' ? STATUS.drainText : HELD_TEXT;
   if (it.state === 'uploading') return null;
   if (!ctx.online) return STATUS.offline;
@@ -289,12 +331,21 @@ export function pendingStatus(it: Pick<OutboxItem, 'state' | 'files' | 'last_err
   return later ? STATUS.waiting + later : null;
 }
 
-/** The in-place state text of an own message. */
-export function ownLabel(tick: Tick, it: Pick<OutboxItem, 'state' | 'files'> | null): string {
+/** D74: why a set-aside video cannot be sent (shown as is), or null. */
+export function videoProblem(it: Pick<OutboxItem, 'files'>): string | null {
+  return it.files.find((f) => f.video?.problem)?.video?.problem ?? null;
+}
+
+/**
+ * The in-place state text of an own message. `compressing`: progress of a video of this message being compressed
+ * on the phone (D74) — "Compressing video 45 %" while the message waits for it.
+ */
+export function ownLabel(tick: Tick, it: Pick<OutboxItem, 'state' | 'files'> | null, compressing: number | null = null): string {
   if (tick === 'seen') return LABEL.seen;
   if (tick === 'processed') return LABEL.processed;
   if (tick === 'stored') return LABEL.sent;
-  if (it?.state === 'held') return LABEL.held;
+  if (it?.state === 'held') return it.files.some((f) => f.video?.problem) ? LABEL.videoHeld : LABEL.held;
+  if (compressing !== null && it?.state === 'queued') return compressingText(compressing, true);
   if (it?.state === 'uploading') {
     const n = it.files.length;
     if (n === 0) return 'Sending…';
@@ -442,10 +493,12 @@ export interface MergeInput {
   staffLastReadAt: string | null;
   send: SendContext;
   now: Date;
+  /** D74: videos being compressed on the phone, by outbox file id (OutboxSnapshot.compressing). */
+  compressing?: Readonly<Record<string, number>>;
 }
 
-function split(files: ThreadFile[]): { images: ThreadFile[]; others: ThreadFile[] } {
-  return { images: files.filter((f) => f.kind === 'image'), others: files.filter((f) => f.kind !== 'image') };
+function split(files: ThreadFile[]): { images: ThreadFile[]; tiles: ThreadFile[]; others: ThreadFile[] } {
+  return { images: files.filter((f) => f.kind === 'image'), tiles: files.filter(isTile), others: files.filter((f) => !isTile(f)) };
 }
 
 /** Rows oldest first. Items still on the phone (or not fetched yet) come after every server message. */
@@ -479,12 +532,12 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
       files = it.files.map((o) => {
         const phone = outboxThreadFile(it, o, { state: 'sent', progress: null });
         const here = own.get(o.sha256);
-        if (here) return { ...serverThreadFile(here), local: phone.local };
+        if (here) return bothThreadFile(here, phone);
         const earlier = bySha.get(o.sha256);
         if (earlier) {
           // post_thread_message skipped a file the case already holds (rule 6): show it, marked
           dup = true;
-          return { ...serverThreadFile(earlier), local: phone.local, state: 'duplicate' as const };
+          return { ...bothThreadFile(earlier, phone), state: 'duplicate' as const };
         }
         return phone; // server files not fetched yet (old cache)
       });
@@ -524,9 +577,10 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
     .sort((a, b) => a.created_at.localeCompare(b.created_at));
   for (const it of rest) {
     const states = outboxFileStates(it);
-    const files = it.files.map((f, i) => outboxThreadFile(it, f, states[i] ?? { state: 'waiting', progress: null }));
+    const files = it.files.map((f, i) => outboxThreadFile(it, f, states[i] ?? { state: 'waiting', progress: null }, input.compressing));
     const tick = outboxTick(it);
     const status = pendingStatus(it, input.send, input.now);
+    const squeezing = files.find((f) => f.compressing !== null)?.compressing ?? null;
     rows.push({
       key: it.client_message_id,
       messageId: it.message_id,
@@ -539,10 +593,10 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
       ...split(files),
       fileCount: files.length,
       tick,
-      label: ownLabel(tick, it),
+      label: ownLabel(tick, it, squeezing),
       status,
       pending: isPending(it),
-      retry: isPending(it) && status !== null && input.send.online && it.held_reason !== 'drain_text',
+      retry: isPending(it) && status !== null && input.send.online && it.held_reason !== 'drain_text' && it.held_reason !== 'video',
       hasDuplicates: false,
       fromServer: false,
     });

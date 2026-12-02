@@ -65,7 +65,7 @@ export function createSupabaseDb(sb: SupabaseClient): PipelineDb {
 
     async getEvidence(id) {
       const row = must('evidence', await sb.from('evidence')
-        .select('id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, cases(template_id)')
+        .select('id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, original_filename, media_info, cases(template_id)')
         .eq('id', id).maybeSingle()) as (Omit<Evidence, 'template_id'> & { cases: { template_id: string | null } | null }) | null;
       if (!row) return null;
       const { cases, ...rest } = row;

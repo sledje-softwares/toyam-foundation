@@ -61,8 +61,9 @@ export function cacheFileName(key: string): string | null {
 }
 
 /** Ordered candidates for one image. The UI takes the first that exists / loads. */
-export function sourcePlan(f: Pick<ThreadFile, 'sha256' | 'evidenceId' | 'local' | 'copies' | 'sizeBytes' | 'key'>, use: Use): Source[] {
+export function sourcePlan(f: Pick<ThreadFile, 'sha256' | 'evidenceId' | 'local' | 'copies' | 'sizeBytes' | 'key'> & { kind?: ThreadFile['kind'] }, use: Use): Source[] {
   const id = f.sha256 ?? f.evidenceId ?? f.key;
+  if (f.kind === 'video') return videoFramePlan(f, id);
   const hasThumb = f.copies.some((w) => THUMB_WIDTHS.includes(w));
   const hasFull = f.copies.some((w) => FULL_WIDTHS.includes(w));
   const thumbRemote: Source | null = f.evidenceId
@@ -93,6 +94,17 @@ export function sourcePlan(f: Pick<ThreadFile, 'sha256' | 'evidenceId' | 'local'
   out.push({ type: 'cache', key: cacheKey(id, 'w512') }, { type: 'cache', key: cacheKey(id, 'w384') });
   if (f.local?.w512) out.push({ type: 'local', uri: f.local.w512 });
   if (thumbRemote && hasThumb) out.push(thumbRemote);
+  return out;
+}
+
+/**
+ * D74: a video's tile shows its poster frame only: the cache slot of a 512 px copy, the frame still on the phone, or
+ * the server's 512 px copy. Never the video file itself (not an image) and never the server's original fallback.
+ */
+function videoFramePlan(f: Pick<ThreadFile, 'evidenceId' | 'local' | 'copies'>, id: string): Source[] {
+  const out: Source[] = [{ type: 'cache', key: cacheKey(id, 'w512') }];
+  if (f.local?.w512) out.push({ type: 'local', uri: f.local.w512 });
+  if (f.evidenceId && f.copies.includes(512)) out.push({ type: 'remote', evidenceId: f.evidenceId, variant: 'w512', key: cacheKey(id, 'w512') });
   return out;
 }
 

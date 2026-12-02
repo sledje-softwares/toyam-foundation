@@ -176,7 +176,7 @@ describe('label stage: input', () => {
     assert.equal(s.primary.requests[0].image!.longEdge, 512);
   });
 
-  test('skips withdrawn files, audio and video, and unknown evidence', async () => {
+  test('skips withdrawn files, audio, and unknown evidence', async () => {
     const s = setup();
     s.db.evidence.set('e1', evidence({ withdrawn_at: '2026-11-18T10:00:00Z' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'withdrawn' });
@@ -186,6 +186,51 @@ describe('label stage: input', () => {
     s.db.evidence.set('e1', evidence({ mime_type: 'image/heic' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'unsupported_image_type' });
     assert.equal(s.primary.requests.length, 0);
+  });
+});
+
+describe('label stage: videos (D74)', () => {
+  const video = (over = {}) => evidence({ evidence_type: 'video', mime_type: 'video/mp4', storage_path: 'cases/case1/tasks/t1/clip.mp4', original_filename: 'clip.mp4', media_info: { duration_ms: 12400 }, ...over });
+
+  test('a video is labelled from its 512 px frame, with a note that it is one frame of a clip', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    s.db.evidence.set('e1', video());
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.resizer.calls, 0);
+    const req = s.primary.requests[0];
+    assert.equal(Buffer.from(req.image!.base64, 'base64').toString(), 'copy-512');
+    assert.equal(req.meta.input_source, 'video_frame');
+    assert.match(req.instruction, /^Label this image\./);
+    assert.match(req.instruction, /single frame taken from the middle of a video named "clip\.mp4" \(12 s long\)/);
+    assert.equal(s.db.recorded.length, 1);
+  });
+
+  test('the note leaves out the name and duration when unknown', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    s.db.evidence.set('e1', video({ original_filename: null, media_info: null }));
+    withCopy(s.db, s.store);
+    await s.run(job());
+    assert.match(s.primary.requests[0].instruction, /single frame taken from the middle of a video\. Label the video clip/);
+  });
+
+  test('without a frame the job is skipped (no_video_frame)', async () => {
+    const s = setup();
+    s.db.evidence.set('e1', video());
+    assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'no_video_frame' });
+    assert.equal(s.primary.requests.length, 0);
+  });
+
+  test('escalation uses the same 512 px frame and the plain instruction (no transcript); a written-statement label does not force escalation', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.4]])], escalation: [answer([['vehicle_photo', 0.9]])] });
+    s.db.evidence.set('e1', video());
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    const req = s.escalation!.requests[0];
+    assert.equal(req.image!.longEdge, 512);
+    assert.equal(req.meta.input_source, 'video_frame');
+    assert.doesNotMatch(req.instruction, /transcript/);
+    assert.equal(s.resizer.calls, 0);
   });
 });
 

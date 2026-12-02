@@ -229,6 +229,9 @@ const PREVIEW_COPIES = [512, 384, 1024, 1600];
  * most MAX_IMAGE_BYTES.
  */
 export function imageSources(f: PreparedFile, mode: Mode): SourcePlan {
+  // D74: a video's only copy is its 512 px poster frame. Videos (and audio) never go into photo sections; prepare
+  // lists photos only, and this keeps a frame from being embedded if a non-photo row ever reaches here.
+  if (f.evidence_type === 'video' || f.evidence_type === 'audio') return { sources: [], skip: `${f.evidence_type} files cannot be placed in a report` };
   const doc = mode === 'generate' && f.category_needs_ocr === true;
   const copies = f.derivatives ?? [];
   const widths = mode === 'preview' ? PREVIEW_COPIES : doc ? DOCUMENT_COPIES : GENERATE_COPIES;

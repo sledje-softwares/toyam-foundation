@@ -14,7 +14,7 @@ export interface ImageUri {
 }
 
 export function useImageUri(f: ThreadFile, use: Use, online: boolean): ImageUri {
-  const sig = `${use}|${f.key}|${f.evidenceId ?? ''}|${f.local?.original ?? ''}|${f.local?.w512 ?? ''}|${f.local?.w1024 ?? ''}|${f.copies.join(',')}|${f.sizeBytes ?? ''}`;
+  const sig = `${use}|${f.kind}|${f.key}|${f.evidenceId ?? ''}|${f.local?.original ?? ''}|${f.local?.w512 ?? ''}|${f.local?.w1024 ?? ''}|${f.copies.join(',')}|${f.sizeBytes ?? ''}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `sig` covers every field the plan reads
   const plan = useMemo(() => sourcePlan(f, use), [sig]);
   const [failed, setFailed] = useState<{ sig: string; list: Source[] }>({ sig, list: [] });

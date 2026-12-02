@@ -17,7 +17,7 @@ const sfile = (id: string, over: Partial<ServerFile> = {}): ServerFile => ({
 });
 const tf = (over: Partial<ThreadFile> = {}): ThreadFile => ({
   key: 'k', sha256: 'k', evidenceId: 'e1', kind: 'image', name: 'a.jpg', sizeBytes: 1, mime: 'image/jpeg', local: null, copies: [],
-  state: null, progress: null, labels: [], comments: [], processing: 'done', ...over,
+  state: null, progress: null, labels: [], comments: [], processing: 'done', frame: false, durationMs: null, compressing: null, ...over,
 });
 const pending = (id: string, over: Partial<PendingComment> = {}): PendingComment => ({
   client_comment_id: id, case_id: 'c1', evidence_id: 'e1', body: `body ${id}`, created_at: '2026-11-27T11:58:00Z', state: 'queued',

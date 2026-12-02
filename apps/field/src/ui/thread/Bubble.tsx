@@ -42,7 +42,15 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
   }
 
   const mine = row.mine;
-  const media = row.images.length > 0 || row.others.length > 0;
+  const media = row.tiles.length > 0 || row.others.length > 0;
+  // a tile is a photo (viewer at that photo) or a video with its frame (D74: opens like its chip did)
+  const openTile = (i: number) => {
+    const f = row.tiles[i];
+    if (!f) return;
+    if (f.kind !== 'video') onOpenImage(row, Math.max(0, row.images.indexOf(f)));
+    else if (row.pending && row.clientMessageId) onPending(row.clientMessageId);
+    else onOpenFile(row, f);
+  };
   // text bubble: white on blue (own) / text on white (office); media: no bubble, on the grey screen
   const onBlue = mine && !media;
   const fg = onBlue ? colors.onAction : colors.text;
@@ -61,9 +69,9 @@ export const Bubble = memo(function Bubble({ row, width, online, now, onOpenImag
   const body = (
     <View style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '84%', marginHorizontal: space.md, marginTop: space.sm, ...frame }}>
       {!mine ? <Text style={[typo.label, { marginBottom: 2 }]}>{row.kind === 'request' ? 'Office · request' : 'Office'}</Text> : null}
-      {row.images.length > 0 ? (
+      {row.tiles.length > 0 ? (
         <ImageGrid
-          images={row.images} width={media ? width + 20 : width} online={online} onOpen={(i) => onOpenImage(row, i)}
+          images={row.tiles} width={media ? width + 20 : width} online={online} onOpen={openTile}
           serverTick={mine && showLabel ? row.tick : null} tileRadius={12} alignEnd={mine}
         />
       ) : null}

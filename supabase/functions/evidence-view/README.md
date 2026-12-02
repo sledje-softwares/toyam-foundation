@@ -38,6 +38,13 @@ serves its stand-in, then the original:
 | `w1024` | `w1024`, `w1600`, original |
 | `w1600` | `w1600`, `w1024`, original |
 
+**Videos (D74).** A video's poster frame (JPEG, long edge ≤ 512, made by the field app) is recorded as the video's
+`w512` copy. `w512` (and `w384`, whose stand-in is `w512`) on a video therefore serves the frame as `image/jpeg`, named
+`{name}-w512.jpg`, with `variant: "w512"`; a video without a recorded frame (older APK, frame not sent yet) gets the
+video itself with `variant: "original"` and its own type, as before. `w1024` / `w1600` on a video always serve the video
+(no large copies exist), so the office viewer and "open" keep playing the clip. The copy lookup is the same for every
+evidence type; the reply's `variant` / `mime` say which bytes were served.
+
 For every **visible** evidence row (step 3 below) the function reads `evidence_derivatives` at those widths **with the
 caller's client** (RLS policies `p_derivatives_staff_r`: staff on cases they manage, and
 `p_derivatives_field_r` (`20261119810000`): field users for evidence they can see, i.e. their own files and

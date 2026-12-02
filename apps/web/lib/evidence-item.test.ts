@@ -6,19 +6,23 @@ import {
   cardStates,
   confidenceLevel,
   fileTypeTag,
+  formatClipDuration,
   groupByPrimaryLabel,
   isDimmed,
   isMissingColumn,
   itemDescription,
   labelOrigin,
   labelPercent,
+  parseVideoMedia,
   primaryLabel,
   servedLabel,
   shortHash,
   sortLabels,
+  spokenClipDuration,
   stepIndex,
   transcriptParagraphs,
   viewerKeyAction,
+  videoLabel,
   viewerSources,
   zoomScroll,
   UNLABELLED_GROUP,
@@ -268,3 +272,35 @@ describe("isMissingColumn", () => {
     expect(isMissingColumn(null, "transcript")).toBe(false);
   });
 });
+
+describe("videos (D74)", () => {
+  it("parseVideoMedia reads duration_ms defensively", () => {
+    expect(parseVideoMedia({ duration_ms: 83_400, width: 1280, height: 720, recorded_at: null, transcoded: true })).toEqual({ durationMs: 83_400 });
+    expect(parseVideoMedia({ duration_ms: "7000" })).toEqual({ durationMs: 7000 });
+    for (const bad of [0, -5, Number.NaN, Infinity, "7s", null, undefined, 25 * 3600 * 1000]) {
+      expect(parseVideoMedia({ duration_ms: bad })).toEqual({ durationMs: null });
+    }
+    for (const raw of [null, undefined, "x", 5, [1, 2]]) expect(parseVideoMedia(raw)).toBeNull();
+  });
+  it("formats the clip length for the pill and for screen readers", () => {
+    expect(formatClipDuration(83_400)).toBe("1:23");
+    expect(formatClipDuration(7_000)).toBe("0:07");
+    expect(formatClipDuration(300)).toBe("0:01");
+    expect(formatClipDuration(3_723_000)).toBe("1:02:03");
+    expect(formatClipDuration(600_000)).toBe("10:00");
+    expect(formatClipDuration(null)).toBeNull();
+    expect(formatClipDuration(0)).toBeNull();
+    expect(spokenClipDuration(83_400)).toBe("1 min 23 s");
+    expect(spokenClipDuration(7_000)).toBe("7 s");
+    expect(spokenClipDuration(120_000)).toBe("2 min");
+    expect(spokenClipDuration(3_723_000)).toBe("1 h 2 min 3 s");
+    expect(spokenClipDuration(undefined)).toBeNull();
+  });
+  it("videoLabel names videos only, with the length when known", () => {
+    expect(videoLabel({ type: "video", media: { durationMs: 83_000 } })).toBe("Video, 1 min 23 s");
+    expect(videoLabel({ type: "video", media: { durationMs: null } })).toBe("Video");
+    expect(videoLabel({ type: "video" })).toBe("Video");
+    expect(videoLabel({ type: "photo", media: { durationMs: 5000 } })).toBeNull();
+  });
+});
+

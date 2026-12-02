@@ -61,7 +61,7 @@ export function isEscalationVersion(v: string): boolean {
 export interface Input {
   image: ImageInput | null;
   instruction: string;
-  source: 'copy' | 'copy_1024' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
+  source: 'copy' | 'video_frame' | 'copy_1024' | 'copy_1600' | 'resized_original' | 'pdf_text' | 'pdf_render';
   edge: number | null;                 // long edge of the image sent (null for text)
 }
 
@@ -106,6 +106,7 @@ function withOcr(instruction: string, rows: OcrRow[], max: number): string {
 export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'resizer' | 'pdf' | 'maxOriginalBytes' | 'pdfTextChars' | 'ocrExcerptChars'>,
                                    signal?: AbortSignal, opts: InputOptions = {}): Promise<Input | { skip: string }> {
   if (!ev.storage_path) return { skip: 'no_file' };
+  if (ev.evidence_type === 'video') return prepareVideoInput(ev, deps, signal);
   const high = opts.high === true;
   const edge = high ? Math.min(Math.max(Math.round(opts.edge ?? DEFAULT_ESCALATION_EDGE), LABEL_EDGE), MAX_ESCALATION_EDGE) : LABEL_EDGE;
   const base = high ? TRANSCRIBE_INSTRUCTION : USER_INSTRUCTION;
@@ -160,6 +161,23 @@ export async function prepareInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 's
   const small = await deps.resizer.toJpeg(bytes, edge);
   const long = Math.max(small.width, small.height);
   return { image: { base64: b64(small.bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: withOcr(base, ocr, excerptChars), source: 'resized_original', edge: long };
+}
+
+/** Short-lived note for the user turn: the image is one frame of a video (D74). File name and duration only when known. */
+export function videoNote(ev: Pick<Evidence, 'original_filename' | 'media_info'>): string {
+  const name = (ev.original_filename ?? '').replace(/[\u0000-\u001f\u007f<>]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const ms = ev.media_info?.duration_ms;
+  const dur = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ` (${Math.max(1, Math.round(ms / 1000))} s long)` : '';
+  return `Note: this image is a single frame taken from the middle of a video${name ? ` named "${name}"` : ''}${dur}. Label the video clip, not just the still.`;
+}
+
+/** D74: a video is labelled from the poster frame the field app uploads (512 px copy, same frame for the escalation model). */
+async function prepareVideoInput(ev: Evidence, deps: Pick<LabelDeps, 'db' | 'store' | 'ocrExcerptChars'>, signal?: AbortSignal): Promise<Input | { skip: string }> {
+  const frame = await deps.db.getDerivative(ev.id, LABEL_EDGE);
+  if (!frame) return { skip: 'no_video_frame' };
+  const bytes = await getVerified(deps.store, 'r2', frame.storage_path, frame.sha256, { maxBytes: 2_000_000, signal });
+  const long = Math.max(frame.pixel_width ?? LABEL_EDGE, frame.pixel_height ?? 0) || LABEL_EDGE;
+  return { image: { base64: b64(bytes), mimeType: 'image/jpeg', longEdge: long }, instruction: `${USER_INSTRUCTION}\n${videoNote(ev)}`, source: 'video_frame', edge: long };
 }
 
 function b64(bytes: Uint8Array): string {
@@ -221,7 +239,7 @@ export function createLabelStage(deps: LabelDeps) {
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
-    if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
+    if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document' && ev.evidence_type !== 'video') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
 
     const v = job.pipeline_version;
     const queuedEscalation = isEscalationVersion(v);
@@ -245,7 +263,7 @@ export function createLabelStage(deps: LabelDeps) {
     const first = await ask(deps.primary, 'primary', job, ev, ctx, input, v, signal);
     const top = first.answer.labels[0]?.confidence ?? 0;
     // PDFs with a text layer are not escalated for a transcript: their text is already stored (pdf_text_layer OCR)
-    const statement = input.source !== 'pdf_text' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
+    const statement = input.source !== 'pdf_text' && input.source !== 'video_frame' && first.answer.ok && wantsTranscript(first.answer, transcribeCategories);
     const reason: EscalationReason | null = !first.answer.ok ? 'unusable' : top < deps.threshold ? 'low_confidence' : statement ? 'statement' : null;
     const wantEscalation = deps.escalation !== null && reason !== null;
 
@@ -260,7 +278,7 @@ export function createLabelStage(deps: LabelDeps) {
     let second: { reply: LabelReply; answer: LabelAnswer } | null = null;
     try {
       // the high-resolution input; if none can be prepared, the first model's input is used
-      const hi = input.source === 'pdf_text' ? input : await prepareInput(ev, deps, signal, high);
+      const hi = input.source === 'pdf_text' || input.source === 'video_frame' ? input : await prepareInput(ev, deps, signal, high);
       second = await ask(deps.escalation as LabelModel, 'escalation', job, ev, ctx, 'skip' in hi ? input : hi, escVersion, signal, reason ?? undefined);
     } catch (err) {
       if (!first.answer.ok || signal?.aborted) throw err;

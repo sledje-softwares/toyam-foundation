@@ -81,11 +81,22 @@ handle copies).
   Then call `record_device_derivative(case_id, original_sha256, width, storage_path, sha256, size_bytes,
   pixel_width, pixel_height)` (`recorded: false` = already recorded, fine).
 - `already_stored`: the copy of that width is already recorded: nothing to do.
-- `skipped`: the original is not usable here (not the caller's photo, a document, withdrawn): drop the copy.
+- `skipped`: the original is not usable here (not the caller's photo or video, a document, withdrawn), or the
+  width is one that original does not take (a video takes only 512): drop the copy.
 - The key contains the copy's own hash, so a re-upload with different bytes gets another key and can never
   overwrite a recorded copy.
 - Image JPEG only, at most 3 MB per copy (`MAX_DERIVATIVE_BYTES`; 413 `file_too_large`). Closed window or no
   access: 403 `upload_window_closed` / `forbidden`; the app drops its copies silently.
+
+### Video poster frames (D74)
+
+The app transcodes a video to ≤ 720p MP4 and makes **one** poster frame of it: a JPEG, long edge ≤ 512 px. It travels
+exactly like a photo's copy, as a `derivatives` entry with `width: 512` and the **video's** SHA-256 as
+`original_sha256`, signed under the same key scheme (`derived/{case_id}/{video_sha256}/w512-{frame_sha256}.jpg`,
+`image/jpeg`, 3 MB cap), then recorded with `record_device_derivative(…, width 512, …)`. Any other width for a video is
+`skipped`. `device_derivative_target` lists the caller's usable videos next to their photos: each entry of `originals`
+is either a plain list of recorded widths (a photo; the answer before D74) or `{ "evidence_type": "photo" | "video",
+"widths": [...] }` (`copyRule` in `_shared/evidence-upload/logic.ts`; any other type or shape is `skipped`).
 
 ## Errors `{ok:false, error:{code, message, field?}}`
 

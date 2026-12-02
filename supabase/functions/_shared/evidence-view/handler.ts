@@ -4,7 +4,7 @@
 // storage.objects policies, so no service-role key is used (rule 4). A row the caller cannot read
 // is reported as `not_found`, exactly like a row that does not exist.
 //
-// Variants (`w384` / `w512` / `w1024` / `w1600`): the shrunk copy's key is read from `evidence_derivatives`
+// Variants (`w384` / `w512` / `w1024` / `w1600`; a video's poster frame is its w512 copy, D74): the shrunk copy's key is read from `evidence_derivatives`
 // with the caller's client, only for evidence rows the caller can already see, and is signed only when it
 // matches the strict key scheme AND names that row's case, original hash, the served width and the
 // copy's own recorded hash. A copy that is not recorded falls back to its stand-in width (copyFallbacks:

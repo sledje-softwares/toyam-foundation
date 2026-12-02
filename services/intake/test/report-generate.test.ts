@@ -53,6 +53,18 @@ describe('report-generate image choice', () => {
     const p = imageSources(photo(1), 'preview');
     assert.deepEqual(p.sources.map((s) => s.kind), ['copy384', 'copy1600', 'original']);
   });
+  it('D74: a video (with its 512 px poster frame) or an audio file is never embedded, in preview or generate', () => {
+    const frame = photoD73(1).derivatives!.filter((d) => d.width === 512);
+    const video = photoD73(1, { evidence_type: 'video', mime_type: 'video/mp4', storage_path: originalKey(1, 'mp4'), derivatives: frame });
+    for (const mode of ['preview', 'generate'] as const) {
+      const r = imageSources(video, mode);
+      assert.deepEqual(r.sources, [], mode);
+      assert.equal(r.skip, 'video files cannot be placed in a report');
+    }
+    assert.deepEqual(imageSources({ ...video, evidence_type: 'audio' }, 'preview').sources, []);
+    // a photo with the same copy still previews from it
+    assert.equal(imageSources({ ...video, evidence_type: 'photo' }, 'preview').sources[0].kind, 'copy512');
+  });
   it('D73 photo: generate uses the 1024 copy, preview the 512 copy; a document prints from the original', () => {
     const g = imageSources(photoD73(1), 'generate');
     assert.deepEqual(g.sources.map((s) => s.kind), ['copy1024', 'original']);

@@ -1,7 +1,7 @@
 // Thumbnails grid and file chips of one thread message (docs/11 "Thread attachments").
 import { memo } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
-import { chipLabel, gridLayout, KIND_ICON, LABEL, type FileState, type ThreadFile, type Tick } from '../../thread/model';
+import { chipCompressing, chipLabel, gridLayout, KIND_ICON, LABEL, videoTile, type FileState, type ThreadFile, type Tick } from '../../thread/model';
 import { colors } from '../../theme';
 import { commentBadge } from '../../ui-logic/fileInfo';
 import { PressableScale } from '../ux';
@@ -21,12 +21,12 @@ const STATE_TEXT: Record<Exclude<FileState, null>, string> = {
  * Per-file state: 🕓 waiting, "p%" sending, ✓ sent, ⏸ held, "Sent earlier"; on the server (own newest message only)
  * ✓ stored / ✓✓ read and labelled.
  */
-function StateBadge({ state, progress, server }: { state: FileState; progress: number | null; server?: '✓' | '✓✓' | null }) {
+function StateBadge({ state, progress, server, top = false }: { state: FileState; progress: number | null; server?: '✓' | '✓✓' | null; top?: boolean }) {
   if (state === null && !server) return null;
   const mark = state === null ? server : state === 'sent' ? '✓' : state === 'sending' ? `${Math.round((progress ?? 0) * 100)}%`
     : state === 'held' ? '⏸' : state === 'duplicate' ? 'Sent earlier' : '🕓';
   return (
-    <View style={{ position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+    <View style={{ position: 'absolute', right: 4, ...(top ? { top: 4 } : { bottom: 4 }), backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
       <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{mark}</Text>
     </View>
   );
@@ -43,6 +43,35 @@ function CommentBadge({ f }: { f: ThreadFile }) {
   );
 }
 
+/**
+ * D74: a video tile — the frame with a centred play glyph in a dark translucent circle (tells clips from photos at a
+ * glance, outdoors) and the duration bottom-right on a dark pill ("1:23"; hidden when unknown). On a video tile the
+ * state badge (🕓 / % / ✓) moves to the top-right corner so the duration keeps its place.
+ */
+function VideoMarks({ f, size }: { f: ThreadFile; size: number }) {
+  const d = videoTile(f).duration;
+  const circle = Math.max(36, Math.min(56, Math.round(size * 0.28)));
+  return (
+    <>
+      <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ width: circle, height: circle, borderRadius: circle / 2, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+          {/* a plain triangle: no icon font needed, crisp at any size */}
+          <View style={{
+            marginLeft: Math.round(circle * 0.08), width: 0, height: 0,
+            borderTopWidth: circle * 0.2, borderBottomWidth: circle * 0.2, borderLeftWidth: circle * 0.32,
+            borderTopColor: 'transparent', borderBottomColor: 'transparent', borderLeftColor: '#fff',
+          }} />
+        </View>
+      </View>
+      {d ? (
+        <View pointerEvents="none" style={{ position: 'absolute', right: 4, bottom: 4, backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+          <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] }}>{d}</Text>
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 /** ✓✓ once this file is read and labelled, ✓ while the office's reading is still pending. */
 function serverMark(f: ThreadFile, tick: Tick | null | undefined): '✓' | '✓✓' | null {
   if (!tick || f.state !== null || tick === 'clock') return null;
@@ -54,11 +83,14 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick, radius =
 }) {
   const img = useImageUri(f, 'thumb', online);
   const comments = f.comments.length;
+  const video = f.kind === 'video';
+  const duration = video ? videoTile(f).duration : null;
+  const server = serverMark(f, tick);
   return (
     <PressableScale
-      onPress={onPress} accessibilityRole="imagebutton" scaleTo={0.95}
-      accessibilityLabel={more > 0 ? `${more} more photos` : `${f.name}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${comments > 0 ? `, ${comments} ${comments === 1 ? 'comment' : 'comments'}` : ''}`}
-      accessibilityHint="Opens the photo"
+      onPress={onPress} accessibilityRole={video ? 'button' : 'imagebutton'} scaleTo={0.95}
+      accessibilityLabel={more > 0 ? `${more} more files` : `${video ? `Video${duration ? ` ${duration}` : ''}, ` : ''}${f.name}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${comments > 0 ? `, ${comments} ${comments === 1 ? 'comment' : 'comments'}` : ''}`}
+      accessibilityHint={video ? 'Opens the video' : 'Opens the photo'}
       style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.track }}
     >
       {img.uri ? (
@@ -66,7 +98,7 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick, radius =
         <Image source={{ uri: img.uri }} style={{ width: size, height: size }} resizeMode="cover" resizeMethod="resize" onError={img.onError} fadeDuration={0} />
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          {img.loading ? <ActivityIndicator color={colors.text3} /> : <Text style={{ fontSize: 28 }}>{KIND_ICON.image}</Text>}
+          {img.loading ? <ActivityIndicator color={colors.text3} /> : <Text style={{ fontSize: 28 }}>{KIND_ICON[video ? 'video' : 'image']}</Text>}
         </View>
       )}
       {f.state === 'sending' ? (
@@ -80,15 +112,16 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick, radius =
         </View>
       ) : (
         <>
+          {video ? <VideoMarks f={f} size={size} /> : null}
           <CommentBadge f={f} />
-          <StateBadge state={f.state} progress={f.progress} server={serverMark(f, tick)} />
+          <StateBadge state={f.state} progress={f.progress} server={server} top={video} />
         </>
       )}
     </PressableScale>
   );
 });
 
-/** Up to 6 tiles; the 6th shows "+N" when there are more. Tap → viewer at that image. */
+/** Up to 6 tiles (photos and videos with a frame); the 6th shows "+N" when there are more. Tap → that tile's file. */
 export function ImageGrid({ images, width, online, onOpen, serverTick, tileRadius = 8, alignEnd = false }: {
   images: readonly ThreadFile[]; width: number; online: boolean; onOpen: (index: number) => void;
   /** own newest message on the server: per-file ✓ / ✓✓ on the tiles */
@@ -129,15 +162,15 @@ export function FileChips({ files, onOpen, onDark }: {
       {files.map((f) => (
         <PressableScale
           key={f.key} disabled={!onOpen} onPress={() => onOpen?.(f)} accessibilityRole={onOpen ? 'button' : undefined}
-          accessibilityLabel={`${chipLabel(f)}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${f.comments.length > 0 ? `, ${f.comments.length} comments` : ''}`}
+          accessibilityLabel={`${chipLabel(f)}${f.state ? `, ${chipCompressing(f) ?? STATE_TEXT[f.state]}` : ''}${f.comments.length > 0 ? `, ${f.comments.length} comments` : ''}`}
           accessibilityHint={onOpen ? 'Shows details and comments' : undefined}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 10, borderRadius: 12, backgroundColor: onDark ? 'rgba(255,255,255,0.16)' : colors.card, borderWidth: onDark ? 0 : 1, borderColor: colors.border }}
         >
           <Text style={{ fontSize: 22 }}>{KIND_ICON[f.kind]}</Text>
           <Text style={{ flex: 1, fontSize: 16, color: onDark ? colors.onAction : colors.text }} numberOfLines={1}>{chipLabel(f)}</Text>
           {f.state ? (
-            <Text style={{ fontSize: 13, color: onDark ? '#DCE4FB' : colors.text3 }}>
-              {f.state === 'sending' ? `${Math.round((f.progress ?? 0) * 100)}%` : STATE_TEXT[f.state]}
+            <Text style={{ fontSize: 13, color: onDark ? '#DCE4FB' : colors.text3 }} accessibilityLiveRegion={f.compressing !== null ? 'polite' : undefined}>
+              {f.state === 'sending' ? `${Math.round((f.progress ?? 0) * 100)}%` : chipCompressing(f) ?? STATE_TEXT[f.state]}
             </Text>
           ) : commentBadge(f) ? (
             <Text style={{ fontSize: 13, color: onDark ? '#DCE4FB' : colors.text3 }}>{commentBadge(f)}</Text>

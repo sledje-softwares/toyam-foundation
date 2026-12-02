@@ -9,6 +9,7 @@ import {
   CAPTURE_LABELS,
   cardStates,
   fileTypeTag,
+  formatClipDuration,
   labelOrigin,
   labelPercent,
   servedLabel,
@@ -227,6 +228,9 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
     ["Received", formatDmyHm(f.server_received_at)],
     ...(f.taskTitle ? ([["Task", f.taskTitle]] as [string, React.ReactNode][]) : []),
     ["Type", [f.mime, fileSize(size)].filter(Boolean).join(" · ") || "—"],
+    ...(f.type === "video" && formatClipDuration(f.media?.durationMs)
+      ? ([["Length", formatClipDuration(f.media?.durationMs)]] as [string, React.ReactNode][])
+      : []),
     ...(ready ? ([["Showing", servedLabel(ready.variant, ready.variant === "original" ? null : ready.naturalWidth)]] as [string, React.ReactNode][]) : []),
   ];
   return (

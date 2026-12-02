@@ -363,6 +363,34 @@ describe('evidence-view variants', () => {
     assert.deepEqual(files(await post(gw, { evidence_ids: [E1], variant: 'w1024' }))[0], { kind: 'evidence', id: E1, error: 'unavailable' });
     assert.ok(logs.some((l) => l.includes('derivative key mismatch') && l.includes('w1600')));
   });
+  it('D74: w512 of a video serves its poster frame as a JPEG; without a frame, or at w1024, the video itself', async () => {
+    const video = r2Row({
+      evidence_type: 'video', storage_path: evidenceKey(CASE, TASK, SHA, 'mp4'), mime_type: 'video/mp4', original_filename: 'CCTV gate.mp4', size_bytes: 48_000_000,
+    });
+    const frame = copyRow({ width: 512, storage_path: copyKey(512, COPY512), sha256: COPY512, size_bytes: 41_000, pixel_width: 512 });
+    const ask = async (derivatives: DerivativeRow[], variant: string) => {
+      const { gw, calls } = fakeGateway({ evidence: [video], derivatives });
+      return { f: files(await post(gw, { evidence_ids: [E1], variant }))[0], calls };
+    };
+    let r = await ask([frame], 'w512');
+    assert.deepEqual(
+      [r.f.variant, r.f.sha256, r.f.width, r.f.mime, r.f.content_type, r.f.file_name, r.f.disposition, r.f.size_bytes],
+      ['w512', COPY512, 512, 'image/jpeg', 'image/jpeg', 'CCTV gate-w512.jpg', 'inline', 41_000],
+    );
+    assert.equal(new URL(String(r.f.url)).pathname, `/evidence/${copyKey(512, COPY512)}`);
+    // the copy lookup is the same for every evidence type (no photo-only filter)
+    assert.ok(r.calls.some((c) => c.fn === 'selectDerivatives'));
+    // no frame recorded (older APK, frame not sent yet): the video, as today, and the reply says so
+    r = await ask([], 'w512');
+    assert.deepEqual([r.f.variant, r.f.sha256, r.f.mime, r.f.width], ['original', SHA, 'video/mp4', null]);
+    assert.equal(new URL(String(r.f.url)).pathname, `/evidence/${evidenceKey(CASE, TASK, SHA, 'mp4')}`);
+    // the viewer's w1024 never gets the frame: the video plays from the original
+    r = await ask([frame], 'w1024');
+    assert.deepEqual([r.f.variant, r.f.mime], ['original', 'video/mp4']);
+    // a frame row whose key names another file is refused, never signed
+    r = await ask([{ ...frame, storage_path: copyKey(512, COPY384) }], 'w512');
+    assert.equal(r.f.error, 'unavailable');
+  });
   it('reports the original with its hash and size', async () => {
     const { gw, calls } = fakeGateway({ evidence: [r2Row()], derivatives: [copyRow()] });
     const [f] = files(await post(gw, { evidence_ids: [E1] }));

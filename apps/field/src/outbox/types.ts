@@ -10,7 +10,8 @@ export type ItemState = 'queued' | 'uploading' | 'stored' | 'processed' | 'seen'
 export type HeldReason =
   | 'upload_window_closed' // D43 late-upload rule refused the file (single-file message)
   | 'rejected' // other server refusal (invalid input, duplicate, ...) — kept for the office / logs
-  | 'drain_text'; // remote sign-out: text-only messages are not drained
+  | 'drain_text' // remote sign-out: text-only messages are not drained
+  | 'video'; // D74: a video that cannot be sent (too long even compressed, or not readable); `OutboxVideo.problem` says why
 
 export type CaptureSource = 'camera' | 'gallery' | 'share';
 export type EvidenceType = 'photo' | 'video' | 'audio' | 'document';
@@ -80,6 +81,41 @@ export interface OutboxCopy {
   attempts: number;
 }
 
+/**
+ * D74: what is sent with a video in post_thread_message (`media` key of the file object), because compressing drops the
+ * container metadata. width / height / duration_ms are of the uploaded file, upright; the original_* fields describe the
+ * file as it was picked (its SHA-256 computed on the phone).
+ */
+export interface MediaInfo {
+  duration_ms: number;
+  width: number;
+  height: number;
+  /** The source's creation time (ISO), null when it has none. */
+  recorded_at: string | null;
+  original_sha256: string;
+  original_size_bytes: number;
+  original_mime: string;
+  /** false = the picked file is uploaded byte for byte. */
+  transcoded: boolean;
+}
+
+/**
+ * D74: a video's preparation on the phone. While `stage` is 'pending' the file fields (local_path, sha256, size, mime,
+ * ext) describe the video as picked and the message waits; once 'ready' they describe the file to upload (the
+ * compressed MP4 or the picked file kept as is). Absent on items saved before D74 or without the media module: sent as
+ * picked, without `media` or a frame.
+ */
+export interface OutboxVideo {
+  stage: 'pending' | 'ready';
+  media: MediaInfo | null;
+  /** The poster frame (512 px JPEG) was made; it waits in `copies` until recorded and is in the thread cache. */
+  frame: boolean;
+  /** Failed preparations (no space, transcode errors). */
+  attempts: number;
+  /** Set when the video cannot be sent (the item is held, reason 'video'); shown to the operator as is. */
+  problem: string | null;
+}
+
 /** A copy is tried this many times (each failure counts) before it is dropped silently. */
 export const MAX_COPY_ATTEMPTS = 6;
 
@@ -111,7 +147,9 @@ export interface OutboxFile {
    * to send (read failed, not a photo, already recorded or dropped), object = to record.
    */
   ocr?: OutboxOcr | null;
-  /** Shrunk copies still to send (images only); absent on items saved before copies existed. */
+  /** D74: videos only (see OutboxVideo). */
+  video?: OutboxVideo;
+  /** Shrunk copies still to send (photos; a video's poster frame); absent on items saved before copies existed. */
   copies?: OutboxCopy[];
   /** Set once the PUT to R2 succeeded; a stored file is never uploaded again. */
   storage_path: string | null;

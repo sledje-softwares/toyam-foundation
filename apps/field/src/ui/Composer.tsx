@@ -9,6 +9,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, Text, TextInput, View 
 import { attachState } from '../capture/context';
 import { drafts } from '../capture/draft';
 import { buildNewItems, fileCountLine, MAX_FILES_PER_MESSAGE, MAX_TEXT, NO_TASK_TEXT, type PreparedFile } from '../capture/item';
+import { videoEngine } from '../media/native';
 import { CaptureError, discardPrepared, preparePicked, prepareScanPage, type Picked } from '../capture/prepare';
 import { useCaptureContext } from '../capture/useCaptureContext';
 import { scanner, type ScannedPage } from '../scan/native';
@@ -76,7 +77,8 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
     setMenu(false);
     if (!guardCapture()) return;
     const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: MAX_FILES_PER_MESSAGE, exif: true, quality: 1,
+      // D74: videos too when this build can compress them (src/media/native.ts)
+      mediaTypes: videoEngine ? ['images', 'videos'] : ['images'], allowsMultipleSelection: true, selectionLimit: MAX_FILES_PER_MESSAGE, exif: true, quality: 1,
     });
     if (res.canceled) return;
     await addPicked(res.assets.map((a) => ({
@@ -176,7 +178,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
           {draft.files.length > 3 ? <Text style={s.muted}>{fileCountLine(draft.files.length)}</Text> : null}
           {draft.files.map((f) => (
             <View key={f.sha256} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 48 }}>
-              <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{f.original_filename ?? (f.evidence_type === 'document' ? 'Document' : 'Photo')}</Text>
+              <Text style={[s.text, { flex: 1 }]} numberOfLines={1}>{f.original_filename ?? (f.evidence_type === 'document' ? 'Document' : f.evidence_type === 'video' ? 'Video' : 'Photo')}</Text>
               <Pressable onPress={() => void removeFile(f)} accessibilityRole="button" accessibilityLabel={`Remove ${f.original_filename ?? 'this file'}`} style={{ minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ fontSize: 22, color: colors.muted }}>×</Text>
               </Pressable>

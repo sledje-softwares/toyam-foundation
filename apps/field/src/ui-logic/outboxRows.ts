@@ -57,7 +57,8 @@ export function outboxRows(items: readonly OutboxItem[], online: boolean): Outbo
       messageId: it.client_message_id, caseId: it.case_id, state, icon: icon[state],
       title: total === 0 ? 'Message' : total === 1 ? '1 file' : `${total} files`,
       stateText: text[state],
-      detail: state === 'held' ? HELD_TEXT : state === 'stuck' ? stuckReason(it.last_error, online) : null,
+      // D74: a video set aside says why instead of "waiting for the office"
+      detail: state === 'held' ? it.files.find((f) => f.video?.problem)?.video?.problem ?? HELD_TEXT : state === 'stuck' ? stuckReason(it.last_error, online) : null,
       size: formatBytes(it.files.reduce((b, f) => b + f.size_bytes, 0)),
       canRetry: online && (state === 'stuck' || state === 'queued'),
       canRemove: total > 0,

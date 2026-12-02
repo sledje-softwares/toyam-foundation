@@ -12,6 +12,7 @@ const EMPTY: OutboxSnapshot = {
   last_success_at: null,
   last_prompt_at: null,
   next_retry_at: null,
+  compressing: {},
 };
 const noop = () => () => {};
 
