@@ -95,6 +95,8 @@ export function createPdfTools(loaders: PdfLoaders): PdfTools {
   const load = () => (pdfjs ??= loaders.loadPdfjs());
   const open = async (bytes: Uint8Array) => {
     const lib = await load();
+    // version known once pdf.js is loaded (lazily: an edge isolate that never sees a PDF never loads it)
+    tools.version = `pdfjs-dist ${lib.version ?? ''}`.trim();
     // pdf.js may transfer the buffer: give it a copy so the caller's bytes stay usable
     return lib.getDocument({ data: bytes.slice(), isEvalSupported: false, verbosity: 0, useSystemFonts: false });
   };
@@ -143,7 +145,6 @@ export function createPdfTools(loaders: PdfLoaders): PdfTools {
       }
     },
   };
-  void load().then((lib) => { tools.version = `pdfjs-dist ${lib.version ?? ''}`.trim(); }).catch(() => {});
   return tools;
 }
 

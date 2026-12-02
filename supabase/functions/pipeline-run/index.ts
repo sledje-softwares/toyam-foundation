@@ -79,5 +79,8 @@ log.log('info', 'starting', { ...describeConfig(config), stages, sources: SOURCE
 const state = createRunnerState();
 Deno.serve((req) => handlePipelineRequest(req, {
   edge, sources: SOURCES, log, configErrors: errors, signal: shutdown.signal,
-  waitUntil: (p) => { if (typeof EdgeRuntime !== 'undefined' && EdgeRuntime) EdgeRuntime.waitUntil(p); },
+  // hosted user workers have EdgeRuntime.waitUntil; elsewhere (a bare main service) the promise just runs on
+  waitUntil: (p) => {
+    if (typeof EdgeRuntime !== 'undefined' && typeof EdgeRuntime?.waitUntil === 'function') EdgeRuntime.waitUntil(p);
+  },
 }, state));
