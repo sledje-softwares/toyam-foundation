@@ -3,7 +3,7 @@
 import { useActionState, useMemo, useRef, useState } from "react";
 import { formatDate } from "@/lib/format";
 import { INSTRUCTIONS_MAX, LOCATION_MAX, REASON_MAX, REQUEST_MIN, TITLE_MAX, TITLE_MIN, type TaskFormValues, type TaskMode } from "@/lib/tasks-form";
-import { TASK_KIND_LABELS, type ChecklistOption } from "@/lib/tasks";
+import { TASK_KIND_LABELS, defaultKind, type ChecklistOption } from "@/lib/tasks";
 import type { CategoryOption, ChecklistItemOption } from "@/lib/task-items";
 import type { MailJobState, MailSuggestion } from "@/lib/mail-suggestions";
 import { defaultOperator, suggestionReason } from "@/lib/case-flow";
@@ -111,7 +111,8 @@ export function TaskForm({
   const confirm = useConfirm();
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const activeCategoryIds = useMemo(() => new Set(categories.map((c) => c.id)), [categories]);
-  const selection = useItemSelection(checklistItems, v.checklist_id, mailSuggestions, activeCategoryIds);
+  // A later field task on the case (one is already allotted, or a re-investigation) starts with every item unticked.
+  const selection = useItemSelection(checklistItems, v.checklist_id, mailSuggestions, activeCategoryIds, reinv || defaultKind(previous) === "other");
   const standardCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && !i.is_extra).length;
   const extraCount = (id: string) => checklistItems.filter((i) => i.checklist_id === id && i.is_extra).length;
   const onChecklist = async (id: string) => {

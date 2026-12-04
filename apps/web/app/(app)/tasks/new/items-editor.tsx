@@ -9,9 +9,14 @@ import { linkRefs, newTaskRows, suggestionRowKey, type MailJobState, type MailSu
 type Pick = { checked: boolean; description: string; is_mandatory: boolean };
 type Custom = { key: string; description: string; category_id: string; is_mandatory: boolean };
 
-function defaults(items: ChecklistItemOption[], checklistId: string): Record<string, Pick> {
+/**
+ * Starting picks for a checklist. The first field task of a case starts with the standard items ticked; a later task
+ * (`untickAll`: the case already has a field task) starts with nothing ticked, so the office picks only what is still
+ * needed.
+ */
+function defaults(items: ChecklistItemOption[], checklistId: string, untickAll = false): Record<string, Pick> {
   const out: Record<string, Pick> = {};
-  for (const i of items) if (i.checklist_id === checklistId) out[i.id] = { checked: !i.is_extra, description: i.description, is_mandatory: i.is_mandatory };
+  for (const i of items) if (i.checklist_id === checklistId) out[i.id] = { checked: !untickAll && !i.is_extra, description: i.description, is_mandatory: i.is_mandatory };
   return out;
 }
 
@@ -34,9 +39,10 @@ export function useItemSelection(
   initialChecklistId: string,
   suggestions: MailSuggestion[] = NO_SUGGESTIONS,
   activeCategoryIds: ReadonlySet<string> = NO_IDS,
+  untickAll = false,
 ) {
   const [checklistId, setChecklistId] = useState(initialChecklistId);
-  const [picks, setPicks] = useState(() => defaults(items, initialChecklistId));
+  const [picks, setPicks] = useState(() => defaults(items, initialChecklistId, untickAll));
   const [customs, setCustoms] = useState<Custom[]>([]);
   const [sugg, setSugg] = useState(() => suggestionDefaults(suggestions));
   const seq = useRef(0);
@@ -46,13 +52,13 @@ export function useItemSelection(
   const extra = own.filter((i) => i.is_extra);
 
   const edited = useMemo(() => {
-    const base = defaults(items, checklistId);
+    const base = defaults(items, checklistId, untickAll);
     return own.some((i) => {
       const p = picks[i.id];
       const b = base[i.id];
       return !p || p.checked !== b.checked || p.description.trim() !== b.description || p.is_mandatory !== b.is_mandatory;
     });
-  }, [items, checklistId, own, picks]);
+  }, [items, checklistId, own, picks, untickAll]);
 
   /** How each suggestion shows against the chosen checklist (its own item, ticks a checklist item, already on it). */
   const mailRows = useMemo(
@@ -62,11 +68,12 @@ export function useItemSelection(
   const mailTicked = useMemo(() => mailRows.filter((r) => r.kind === "custom" && sugg[r.s.id]?.checked).map((r) => r.s), [mailRows, sugg]);
 
   /**
-   * Payload in the order the database stores: ticked standard, ticked extra, ticked suggestions, custom. Each entry
-   * remembers its row.
+   * Payload in the order the database stores (the operator's checklist order): custom, ticked standard, ticked extra,
+   * ticked suggestions. Each entry remembers its row.
    */
   const entries = useMemo(() => {
     const out: { rowKey: string; item: PayloadItem }[] = [];
+    for (const c of customs) out.push({ rowKey: c.key, item: { source_item_id: null, description: c.description, category_id: c.category_id || null, is_mandatory: c.is_mandatory } });
     for (const i of [...standard, ...extra]) {
       const p = picks[i.id];
       if (p?.checked) out.push({ rowKey: i.id, item: { source_item_id: i.id, description: p.description, category_id: i.category_id, is_mandatory: p.is_mandatory } });
@@ -76,7 +83,6 @@ export function useItemSelection(
       const category = s.category_id && activeCategoryIds.has(s.category_id) ? s.category_id : null;
       out.push({ rowKey: suggestionRowKey(s.id), item: { source_item_id: null, description: p.description, category_id: category, is_mandatory: p.is_mandatory } });
     }
-    for (const c of customs) out.push({ rowKey: c.key, item: { source_item_id: null, description: c.description, category_id: c.category_id || null, is_mandatory: c.is_mandatory } });
     return out;
   }, [standard, extra, picks, mailTicked, sugg, activeCategoryIds, customs]);
 
@@ -105,7 +111,7 @@ export function useItemSelection(
     summary,
     switchTo: (id: string) => {
       setChecklistId(id);
-      setPicks(defaults(items, id));
+      setPicks(defaults(items, id, untickAll));
     },
     setPick: (id: string, patch: Partial<Pick>) => setPicks((p) => ({ ...p, [id]: { ...p[id], ...patch } })),
     /** Ticking a suggestion that repeats a checklist item ticks that item (never the same thing twice). */
@@ -309,31 +315,6 @@ export function ItemsEditor({
         </p>
       )}
 
-      {s.standard.length > 0 && <ul className="space-y-2">{s.standard.map(row)}</ul>}
-
-      {s.extra.length > 0 && (
-        <details className="rounded-lg border border-dashed border-border px-3 py-1" open={s.extra.some((i) => s.picks[i.id]?.checked || rowError.has(i.id))}>
-          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-9">More items (used less often)</summary>
-          <ul className="space-y-2 pb-2">{s.extra.map(row)}</ul>
-        </details>
-      )}
-
-      {(s.mailRows.length > 0 || mailJob === "pending") && (
-        <section aria-labelledby={`${uid}-mail`} className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <h4 id={`${uid}-mail`} className="text-sm font-medium">
-              Suggested from the insurer&apos;s mail
-            </h4>
-            <AiChip />
-          </div>
-          {s.mailRows.length === 0 ? (
-            <p className="text-sm text-text-muted">{PENDING_TEXT}</p>
-          ) : (
-            <ul className="space-y-2">{s.mailRows.map(mailRow)}</ul>
-          )}
-        </section>
-      )}
-
       {s.customs.length > 0 && (
         <ul className="space-y-2">
           {s.customs.map((c) => {
@@ -407,6 +388,32 @@ export function ItemsEditor({
         Add custom item
       </Button>
       {full && <p className="text-xs text-text-muted">A task can have at most {ITEMS_MAX} items.</p>}
+
+      {s.standard.length > 0 && <ul className="space-y-2">{s.standard.map(row)}</ul>}
+
+      {s.extra.length > 0 && (
+        <details className="rounded-lg border border-dashed border-border px-3 py-1" open={s.extra.some((i) => s.picks[i.id]?.checked || rowError.has(i.id))}>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium sm:min-h-9">More items (used less often)</summary>
+          <ul className="space-y-2 pb-2">{s.extra.map(row)}</ul>
+        </details>
+      )}
+
+      {(s.mailRows.length > 0 || mailJob === "pending") && (
+        <section aria-labelledby={`${uid}-mail`} className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h4 id={`${uid}-mail`} className="text-sm font-medium">
+              Suggested from the insurer&apos;s mail
+            </h4>
+            <AiChip />
+          </div>
+          {s.mailRows.length === 0 ? (
+            <p className="text-sm text-text-muted">{PENDING_TEXT}</p>
+          ) : (
+            <ul className="space-y-2">{s.mailRows.map(mailRow)}</ul>
+          )}
+        </section>
+      )}
+
       <input type="hidden" name="items_json" value={JSON.stringify(s.entries.map((e) => e.item))} />
       {s.links.length > 0 && <input type="hidden" name="mail_links_json" value={JSON.stringify(s.links)} />}
     </div>
