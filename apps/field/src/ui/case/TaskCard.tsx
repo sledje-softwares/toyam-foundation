@@ -18,18 +18,32 @@ export interface TaskSwitcher {
   /** null at the first / last task */
   onPrev: (() => void) | null;
   onNext: (() => void) | null;
+  /** a task on that side still has items left: a dot on the arrow (caseScreen switchDots) */
+  prevDot?: boolean;
+  nextDot?: boolean;
 }
 
 const progressColor = (p: ProgressSummaryView) =>
   p.tone === 'needs' ? tones.needs.fg : p.tone === 'done' ? tones.done.fg : colors.text2;
 
-function Step({ icon, label, onPress }: { icon: IconName; label: string; onPress: (() => void) | null }) {
+function Step({ icon, label, onPress, dot = false }: { icon: IconName; label: string; onPress: (() => void) | null; dot?: boolean }) {
   return (
     <PressableScale
-      onPress={onPress ?? undefined} disabled={!onPress} haptic="selection" accessibilityLabel={label}
+      onPress={onPress ?? undefined} disabled={!onPress} haptic="selection" accessibilityLabel={dot ? `${label}, has items left` : label}
       style={{ width: size.touch, height: size.touch, borderRadius: size.touch / 2, alignItems: 'center', justifyContent: 'center' }}
     >
-      <Icon name={icon} size={size.iconSmall} color={onPress ? colors.action : colors.text3} />
+      <View>
+        <Icon name={icon} size={size.iconSmall} color={onPress ? colors.action : colors.text3} />
+        {dot ? (
+          <View
+            testID="task-step-dot"
+            style={{
+              position: 'absolute', top: -3, right: -5, width: 9, height: 9, borderRadius: 4.5,
+              backgroundColor: tones.needs.fg, borderWidth: 1.5, borderColor: colors.card,
+            }}
+          />
+        ) : null}
+      </View>
     </PressableScale>
   );
 }
@@ -82,9 +96,9 @@ export function TaskCard({ title, due, done, progress, facts, freshness, switche
     <Card style={{ marginHorizontal: space.gutter, marginTop: space.md }}>
       {switcher ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: -space.md, marginBottom: -space.xs, marginHorizontal: -space.md }}>
-          <Step icon="back" label="Previous task" onPress={switcher.onPrev} />
+          <Step icon="back" label="Previous task" onPress={switcher.onPrev} dot={!!switcher.prevDot && !!switcher.onPrev} />
           <Text style={[typo.label, { flex: 1, textAlign: 'center' }]} accessibilityLiveRegion="polite">{switcher.label}</Text>
-          <Step icon="chevron-right" label="Next task" onPress={switcher.onNext} />
+          <Step icon="chevron-right" label="Next task" onPress={switcher.onNext} dot={!!switcher.nextDot && !!switcher.onNext} />
         </View>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>

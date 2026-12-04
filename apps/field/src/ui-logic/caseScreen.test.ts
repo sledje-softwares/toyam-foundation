@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   anyChecking, captureLine, currentTask, defaultTab, doneIsPrimary, doneThumbs, dueChip, groupChecklist,
-  isOpenTask, openTasksInOrder, rowsForTask, stepTask, TabMemory, taskFacts, taskSwitch, unreadCount,
+  isOpenTask, itemsLeftNotice, openTasksInOrder, rowsForTask, stepTask, switchDots, TabMemory, taskFacts, taskSwitch, unreadCount,
+  type TaskLeft,
 } from './caseScreen';
 import type { ChecklistRow, TickState } from './offline';
 
@@ -84,6 +85,34 @@ describe('task card', () => {
     expect(isOpenTask(t('a', '1', 'pending'))).toBe(true);
     expect(isOpenTask(t('a', '1', 'completed'))).toBe(false);
     expect(isOpenTask(null)).toBe(false);
+  });
+  it('items left: arrow dots point at other open tasks with items left', () => {
+    const t = (id: string, created: string, status = 'pending') => ({ id, created_at: created, status });
+    const three = [t('a', '1'), t('b', '2'), t('c', '3'), t('x', '0', 'completed')];
+    const left = (m: Record<string, number>) => new Map<string, TaskLeft>(Object.entries(m).map(([k, n]) => [k, { left: n, requiredLeft: 0 }]));
+    expect(switchDots(taskSwitch(three, null), left({ a: 2, c: 1 }))).toEqual({ prev: true, next: false });
+    expect(switchDots(taskSwitch(three, 'b'), left({ a: 0, c: 1 }))).toEqual({ prev: false, next: true });
+    expect(switchDots(taskSwitch(three, 'a'), left({ a: 3, b: 0, c: 0 }))).toEqual({ prev: false, next: false });
+    // a completed task never carries a dot (it is not in the switch)
+    expect(switchDots(taskSwitch(three, 'a'), left({ x: 4 }))).toEqual({ prev: false, next: false });
+  });
+  it('items left: notice on the Messages tab until every item of every open task is ticked', () => {
+    const t = (id: string, created: string, status = 'pending') => ({ id, created_at: created, status });
+    const L = (left: number, requiredLeft = 0): TaskLeft => ({ left, requiredLeft });
+    const one = taskSwitch([t('a', '1')], null);
+    expect(itemsLeftNotice(one, new Map([['a', L(3, 2)]]))).toEqual({ text: '3 items left · 2 required', tone: 'needs', taskId: 'a' });
+    expect(itemsLeftNotice(one, new Map([['a', L(1)]]))).toEqual({ text: '1 item left', tone: 'info', taskId: 'a' });
+    expect(itemsLeftNotice(one, new Map([['a', L(0)]]))).toBeNull();
+    expect(itemsLeftNotice(one, new Map())).toBeNull();
+    const two = [t('a', '1'), t('b', '2')];
+    // shown task (b, the latest) is done: the notice names the other task and opens it
+    expect(itemsLeftNotice(taskSwitch(two, null), new Map([['a', L(2, 1)], ['b', L(0)]])))
+      .toEqual({ text: '2 items left on Task 1 · 1 required', tone: 'needs', taskId: 'a' });
+    // both have items left: totals, and the shown task is opened
+    expect(itemsLeftNotice(taskSwitch(two, null), new Map([['a', L(2)], ['b', L(3, 1)]])))
+      .toEqual({ text: '5 items left on 2 tasks · 1 required', tone: 'needs', taskId: 'b' });
+    // no open task (all completed): nothing
+    expect(itemsLeftNotice(taskSwitch([t('a', '1', 'completed')], null), new Map([['a', L(2)]]))).toBeNull();
   });
   it('task switch: current by default, the chosen one while it is open, "Task 1 of 2" only with several open', () => {
     const t = (id: string, created: string, status: string) => ({ id, created_at: created, status });

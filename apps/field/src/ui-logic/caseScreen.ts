@@ -156,6 +156,58 @@ export function stepTask(sw: Pick<TaskSwitch<TaskLike>, 'index' | 'open'>, step:
   return next ? next.id : null;
 }
 
+/** Items of one open task not ticked yet (a pending tick still counts as left: D41, the server ticks). */
+export interface TaskLeft { left: number; requiredLeft: number }
+
+/**
+ * Dots on the "Task 1 of 2" arrows: an arrow carries one while a task on that side still has items left, so a second
+ * task is not forgotten while the operator works on the other one.
+ */
+export function switchDots(
+  sw: Pick<TaskSwitch<TaskLike>, 'index' | 'open'>, left: ReadonlyMap<string, TaskLeft>,
+): { prev: boolean; next: boolean } {
+  const has = (t: TaskLike) => (left.get(t.id)?.left ?? 0) > 0;
+  return { prev: sw.open.slice(0, sw.index).some(has), next: sw.open.slice(sw.index + 1).some(has) };
+}
+
+export interface ItemsLeftNotice {
+  /** "3 items left · 2 required", "1 item left on Task 2", "5 items left on 2 tasks · 1 required" */
+  text: string;
+  /** needs = a required item is left (amber); info = only optional items are left */
+  tone: 'needs' | 'info';
+  /** the task the checklist opens on: the shown one if it has items left, else the first open task with items left */
+  taskId: string;
+}
+
+const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
+
+/**
+ * Notice on the Messages tab while any open task the operator holds has checklist items left; null once every item
+ * of every open task is ticked (or no task is open). Tapping it opens the checklist on `taskId`.
+ */
+export function itemsLeftNotice(
+  sw: Pick<TaskSwitch<TaskLike>, 'task' | 'open'>, left: ReadonlyMap<string, TaskLeft>,
+): ItemsLeftNotice | null {
+  const withLeft = sw.open.filter((t) => (left.get(t.id)?.left ?? 0) > 0);
+  if (withLeft.length === 0) return null;
+  let total = 0;
+  let required = 0;
+  for (const t of withLeft) {
+    const l = left.get(t.id)!;
+    total += l.left;
+    required += l.requiredLeft;
+  }
+  const where = sw.open.length < 2
+    ? ''
+    : withLeft.length === 1 ? ` on Task ${sw.open.indexOf(withLeft[0]!) + 1}` : ` on ${withLeft.length} tasks`;
+  const shownHas = !!sw.task && withLeft.some((t) => t.id === sw.task!.id);
+  return {
+    text: `${items(total)} left${where}${required > 0 ? ` · ${required} required` : ''}`,
+    tone: required > 0 ? 'needs' : 'info',
+    taskId: shownHas ? sw.task!.id : withLeft[0]!.id,
+  };
+}
+
 /**
  * Checklist rows of one task (v_case_checklist has one row per item per task; a case with an initial task and a
  * re-investigation would otherwise show every item twice). `taskId` null = the task is not known yet: rows are

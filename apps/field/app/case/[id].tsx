@@ -17,8 +17,8 @@ import {
 } from '../../src/thread/model';
 import { colors, space, typo } from '../../src/theme';
 import {
-  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, rowsForTask, stepTask, tabMemory, taskFacts,
-  taskSwitch, unreadCount, type CaseTab, type TaskDetails,
+  anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, itemsLeftNotice, rowsForTask, stepTask, switchDots,
+  tabMemory, taskFacts, taskSwitch, unreadCount, type CaseTab, type TaskDetails, type TaskLeft,
 } from '../../src/ui-logic/caseScreen';
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
 import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
@@ -37,6 +37,7 @@ import { FileInfoSheet, type CommentActions } from '../../src/ui/thread/FileInfo
 import { ClockSheet } from '../../src/ui/components';
 import { CaseBottomBar } from '../../src/ui/case/CaseBottomBar';
 import { ChecklistTab, type ChecklistEditing } from '../../src/ui/case/ChecklistTab';
+import { ItemsLeftLine } from '../../src/ui/case/ItemsLeftLine';
 import { TaskCard } from '../../src/ui/case/TaskCard';
 import { ThreadList } from '../../src/ui/thread/ThreadList';
 import {
@@ -319,6 +320,18 @@ export default function CaseScreen() {
     [taskRows, states, caseDelivery, threadFiles, online],
   );
   const progress = progressSummaryFromRows(check.rows);
+  // items not ticked yet on each open task: dots on the task arrows and the notice on the Messages tab
+  const leftByTask = useMemo(() => {
+    const m = new Map<string, TaskLeft>();
+    if (!checkLoaded) return m;
+    for (const t of sw.open) {
+      const p = progressSummaryFromRows(checklistView(rowsForTask(rows, t.id), caseItems, online, null, now).rows);
+      m.set(t.id, { left: p.left, requiredLeft: p.requiredLeft });
+    }
+    return m;
+  }, [checkLoaded, sw.open, rows, caseItems, online, now]);
+  const dots = switchDots(sw, leftByTask);
+  const leftNotice = itemsLeftNotice(sw, leftByTask);
   const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
   const facts = taskFacts(task, header?.insurer_name ?? null);
   const due = taskOpen ? dueChip(task?.due_at, now) : null;
@@ -521,6 +534,8 @@ export default function CaseScreen() {
     label: switchLabel,
     onPrev: prevTaskId ? () => setChosenTaskId(prevTaskId) : null,
     onNext: nextTaskId ? () => setChosenTaskId(nextTaskId) : null,
+    prevDot: dots.prev,
+    nextDot: dots.next,
   } : null;
   const taskCard = (
     <TaskCard
@@ -571,6 +586,13 @@ export default function CaseScreen() {
         <>
           {showCard ? taskCard : null}
           <View style={{ paddingHorizontal: space.gutter, paddingTop: space.md }}>{tabs}</View>
+          {leftNotice && showCard ? (
+            <ItemsLeftLine
+              notice={leftNotice}
+              onPress={() => { setChosenTaskId(leftNotice.taskId); chooseTab('checklist'); }}
+              style={{ marginHorizontal: space.gutter, marginTop: space.sm }}
+            />
+          ) : null}
           <ThreadList
             caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
             loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
