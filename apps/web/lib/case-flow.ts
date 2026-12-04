@@ -369,6 +369,28 @@ export function defaultOperator(operators: OperatorChoice[], place = ""): string
   return ranked[0]?.id ?? "";
 }
 
+function fold(s: string): string {
+  return s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+/**
+ * Operators matching a search typed in the picker: every word must appear in the name or the region (any case,
+ * accents ignored, "ram jai" finds Ram Kumar in Jaipur). Operators where every word starts a word come first;
+ * otherwise the list keeps its order. An empty search returns the list unchanged.
+ */
+export function searchOperators<T extends Pick<OperatorChoice, "full_name" | "region">>(operators: T[], query: string): T[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (words.length === 0) return operators;
+  const hits: { op: T; prefix: boolean; i: number }[] = [];
+  operators.forEach((op, i) => {
+    const hay = fold(`${op.full_name} ${op.region ?? ""}`);
+    if (!words.every((w) => hay.includes(w))) return;
+    const starts = hay.split(/[^\p{L}\p{N}]+/u);
+    hits.push({ op, prefix: words.every((w) => starts.some((s) => s.startsWith(w))), i });
+  });
+  return hits.sort((a, b) => Number(b.prefix) - Number(a.prefix) || a.i - b.i).map((h) => h.op);
+}
+
 /** Short reason shown next to the suggested operator. */
 export function suggestionReason(op: OperatorChoice, operators: OperatorChoice[], place = ""): string {
   if (op.availability !== null) return "Suggested";

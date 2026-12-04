@@ -7,6 +7,7 @@ import {
   headerAction,
   nextStep,
   regionMatches,
+  searchOperators,
   showNextStepCard,
   stepCountLabel,
   stepIndex,
@@ -279,5 +280,38 @@ describe("default operator", () => {
   it("falls back to name order and to nobody", () => {
     expect(defaultOperator([op({ id: "b", full_name: "Bina" }), op({ id: "a", full_name: "Anil" })])).toBe("a");
     expect(defaultOperator([])).toBe("");
+  });
+});
+
+describe("operator search", () => {
+  const op = (id: string, full_name: string, region: string | null = null): OperatorChoice => ({ id, full_name, region, open_tasks: 0, availability: null });
+  const ops = [
+    op("a", "Anil Verma", "Pune"),
+    op("b", "Ramesh Kumar", "Jaipur"),
+    op("c", "Vikram Singh", "Jaipur"),
+    op("d", "Sonali Pāṭil", null),
+  ];
+  const ids = (q: string) => searchOperators(ops, q).map((o) => o.id);
+
+  it("returns the list unchanged for an empty search", () => {
+    expect(searchOperators(ops, "  ")).toBe(ops);
+  });
+
+  it("matches name or region, any case, every word", () => {
+    expect(ids("JAIPUR")).toEqual(["b", "c"]);
+    expect(ids("ram jai")).toEqual(["b", "c"]);
+    expect(ids("ram pune")).toEqual([]);
+  });
+
+  it("puts word-start matches first, otherwise keeps the order", () => {
+    // "ram" starts "Ramesh" but sits inside "Vikram".
+    expect(ids("ram")).toEqual(["b", "c"]);
+    expect(ids("kram")).toEqual(["c"]);
+    expect(ids("si")).toEqual(["c"]);
+    expect(searchOperators([op("x", "Kasim"), op("y", "Sita")], "si").map((o) => o.id)).toEqual(["y", "x"]);
+  });
+
+  it("ignores accents", () => {
+    expect(ids("patil")).toEqual(["d"]);
   });
 });
