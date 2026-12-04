@@ -2,16 +2,17 @@
 
 Vision labelling for the processing pipeline, and the **bake-off** that chooses its model.
 
-One call per image returns three things (D35):
+One call per image returns (D35, D56, D75, D78):
 
 1. **Labels** — the template's evidence categories, with confidence.
 2. **Field matches** — the report fields the image is evidence for (at most 5); its sections follow from those fields and from the categories (`sectionsFor()`).
 3. **A short description, only where needed** — damage and where it is, a scene, a person, or an uncertain / "other" image; `null` for routine documents.
 
-It also says whether the image must be read at full resolution (`needs_detail`). It does **not** read values — OCR and rules do that.
+It also says whether the image must be read at full resolution (`needs_detail`).
 
 4. **A transcript, only when asked for (D56)** — the escalation request (`TRANSCRIBE_INSTRUCTION`, high resolution) asks for it: when the image shows a written or handwritten statement, letter, declaration or other substantial prose (not ID cards, RC, DL, bills, estimates, policy copies or printed forms), `transcript` is the text verbatim in its original language and script (Hindi stays Devanagari, nothing translated), paragraphs separated by a blank line, unreadable words as `[illegible]`; otherwise `null`. The description then names the text briefly and ends with "transcript below". The first (512 px) request uses `USER_INSTRUCTION` and is told to leave `transcript` null; collage prompts have no transcript field. `parseLabelAnswer()` trims it, turns CRLF into LF and caps it at `MAX_TRANSCRIPT` (8000 characters, the database check), never splitting a surrogate pair.
 5. **Its English translation (D75)** — in the same escalation answer, `transcript_en` is a faithful, complete English translation of a transcript that is not entirely in English (first person kept, names / places / numbers / dates as written, `[illegible]` kept); `null` when the transcript is in English or there is none. Parsed like the transcript, capped at `MAX_TRANSCRIPT_EN` (12 000, the database check), dropped when there is no transcript. The report draft reads it instead of the original (prompt `label-v4`).
+6. **Details: the values read in the file (D78, prompt `label-v5`)** — `details` is a list (at most `MAX_DETAILS` = 20, most important first) of `{"kind", "value", "label"}`. Kinds (`DETAIL_KINDS`): `registration_no`, `chassis_no`, `engine_no`, `odometer_km`, `stamp_datetime`, `stamp_place`, `stamp_gps`, `document_no`, `document_date`, `amount`, `aadhaar_no`, `pan_no`, `dl_no`, `phone_no`, `handwritten_note`, `other`. `value` is copied as written, never guessed (an unreadable value is left out; `needs_detail` says what is left to read): at most 200 characters, a `handwritten_note` (verbatim, original script, `[illegible]`, lines kept) at most 1000. `label` is a short context (≤ 60), required for `other` (e.g. "Garage name"). A whole written statement is not copied into details (it goes the D56 transcript route). `parseLabelAnswer()` / `parseDetails()` drop unknown kinds, empty values and `other` without a label (noted in `error`, never making `ok` false), collapse whitespace (notes keep their lines), cap lengths without splitting a surrogate pair, keep identical kind + value once, and look at no more than 100 entries. `fields` stays relevance only; the description does not repeat values. The rules and the format (`detailRules()`, `DETAILS_FORMAT`) are shared with the mail analysis prompt (D77).
 
 | Path | What it is |
 |---|---|

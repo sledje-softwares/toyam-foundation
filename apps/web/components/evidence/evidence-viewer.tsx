@@ -8,6 +8,8 @@ import type { Variant } from "@/lib/evidence-view-core";
 import {
   CAPTURE_LABELS,
   cardStates,
+  detailName,
+  LONG_DETAIL_KINDS,
   fileTypeTag,
   formatClipDuration,
   labelOrigin,
@@ -20,6 +22,7 @@ import {
   viewerKeyAction,
   viewerSources,
   zoomScroll,
+  type EvidenceDetail,
   type EvidenceItem,
 } from "@/lib/evidence-item";
 import { Badge, buttonClass, ModalDialog } from "@/components/ui";
@@ -276,6 +279,12 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
         </Section>
       )}
 
+      {f.details && f.details.length > 0 && (
+        <Section title="Details read by AI">
+          <AiDetails details={f.details} />
+        </Section>
+      )}
+
       {f.comments.length > 0 && (
         <Section title="Operator comments">
           <OperatorComments comments={f.comments} />
@@ -385,6 +394,27 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
  *   const [openId, setOpenId] = useState<string | null>(null);
  *   <EvidenceViewer items={list} openId={openId} onOpenIdChange={setOpenId} />
  */
+/** D78: the values the AI read from the file; long text (handwritten notes) full-width under its name. */
+export function AiDetails({ details }: { details: EvidenceDetail[] }) {
+  return (
+    <dl className="space-y-2" data-testid="ai-details">
+      {details.map((d, i) =>
+        LONG_DETAIL_KINDS.has(d.kind) ? (
+          <div key={i}>
+            <dt className="text-xs text-text-muted">{detailName(d)}</dt>
+            <dd className="mt-0.5 select-text whitespace-pre-wrap break-words text-text">{d.value}</dd>
+          </div>
+        ) : (
+          <div key={i} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-3">
+            <dt className="text-xs text-text-muted">{detailName(d)}</dt>
+            <dd className="select-text break-words font-mono text-sm tabular-nums text-text">{d.value}</dd>
+          </div>
+        ),
+      )}
+    </dl>
+  );
+}
+
 export function EvidenceViewer({
   items,
   openId,

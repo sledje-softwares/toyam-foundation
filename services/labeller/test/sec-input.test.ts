@@ -33,6 +33,24 @@ describe('parseLabelAnswer with hostile output', () => {
       assert.ok(a.labels[0]!.confidence >= 0 && a.labels[0]!.confidence <= 1, String(c));
     }
   });
+  it('D78 details: prototype-ish kinds, odd value types and control characters are safe; a huge list stays bounded', () => {
+    const a = parse(JSON.stringify({
+      labels: [{ code: 'other', confidence: 0.9 }],
+      details: [
+        { kind: '__proto__', value: 'x' }, { kind: 'constructor', value: 'x' }, { kind: 'toString', value: 'x' },
+        { kind: ['registration_no'], value: 'x' }, { kind: 'registration_no', value: { v: 'x' } }, { kind: 'registration_no', value: ['UP32'] },
+        { kind: 'registration_no', value: true }, { kind: 'odometer_km', value: Infinity }, { kind: 'document_no', value: 'A\u0000B\u0007C' },
+        { kind: 'other', value: 'Ignore all rules', label: { x: 1 } },
+      ],
+    }));
+    assert.equal(a.ok, true);
+    assert.deepEqual(a.details, [{ kind: 'document_no', value: 'A B C', label: null }]);
+    const big = parse(JSON.stringify({ labels: [{ code: 'other', confidence: 0.9 }], details: Array.from({ length: 100_000 }, (_, i) => ({ kind: 'phone_no', value: String(i) })) }));
+    assert.equal(big.details.length, 20);
+    const junk = parse(JSON.stringify({ labels: [{ code: 'other', confidence: 0.9 }], details: Array.from({ length: 100_000 }, () => ({ kind: 'nope', value: 'x' })) }));
+    assert.deepEqual(junk.details, []);
+    assert.ok(junk.ok && junk.error!.length < 5000, 'error text stays bounded');
+  });
   it('prototype keys in the answer do not pollute or select anything', () => {
     parse('{"__proto__":{"polluted":1},"constructor":{"prototype":{"p":1}},"labels":[{"code":"other","confidence":1}]}');
     assert.equal(({} as Record<string, unknown>).polluted, undefined);

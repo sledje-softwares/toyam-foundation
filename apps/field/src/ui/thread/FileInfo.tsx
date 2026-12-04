@@ -8,7 +8,7 @@ import { COMMENT_MAX } from '../../comments/types';
 import { chipLabel, KIND_ICON, type ThreadFile } from '../../thread/model';
 import { colors } from '../../theme';
 import {
-  COMMENT_PLACEHOLDER, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, TRANSLATION_MORE, TRANSLATION_TITLE,
+  COMMENT_PLACEHOLDER, DETAILS_TITLE, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, TRANSLATION_MORE, TRANSLATION_TITLE,
   type FileInfoView, type InfoComment,
 } from '../../ui-logic/fileInfo';
 import { BottomSheet, haptic, PressableScale } from '../ux';
@@ -146,6 +146,24 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
           ) : null}
         </View>
         {view.description ? <Text style={{ fontSize: 16, color: p.text, marginTop: 8 }}>{view.description}</Text> : null}
+        {view.details.length > 0 ? (
+          <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }} accessibilityLabel="Details read by AI">
+            <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{DETAILS_TITLE}</Text>
+            {view.details.map((d) => (
+              d.block ? (
+                <View key={d.key} testID="detail-block" style={{ paddingVertical: 4 }}>
+                  <Text style={{ fontSize: 14, color: p.muted, fontWeight: '600' }}>{d.name}</Text>
+                  <Text selectable style={{ fontSize: 16, lineHeight: 23, color: p.text }}>{d.value}</Text>
+                </View>
+              ) : (
+                <View key={d.key} testID="detail-row" style={{ flexDirection: 'row', gap: 10, paddingVertical: 4 }}>
+                  <Text style={{ width: 120, fontSize: 14, color: p.muted, fontWeight: '600' }}>{d.name}</Text>
+                  <Text selectable style={{ flex: 1, fontSize: 16, color: p.text }}>{d.value}</Text>
+                </View>
+              )
+            ))}
+          </View>
+        ) : null}
         {view.generating ? <Text style={{ fontSize: 15, color: p.muted, fontStyle: 'italic', marginTop: 8 }}>{GENERATING_TEXT}</Text> : null}
         {view.transcript ? <TranscriptBlock key={file.key} text={view.transcript} collapsible={view.transcriptCollapsible} dark={dark} /> : null}
         {view.transcriptEn ? (

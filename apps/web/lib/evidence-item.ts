@@ -51,6 +51,8 @@ export type EvidenceItem = {
   transcript?: string | null;
   /** D75: English translation of a non-English transcript (evidence_labels.transcript_en, same row), null when none. */
   transcriptEn?: string | null;
+  /** D78: values the AI read from the file (evidence_labels.details, same row as the description). */
+  details?: EvidenceDetail[];
   capturedAt?: string | null;
   uploader?: string | null;
   size?: number | null;
@@ -339,6 +341,50 @@ export function groupByPrimaryLabel<E extends Pick<EvidenceItem, "labels">>(item
   return [...groups.values()].sort((a, b) => (a.key === UNLABELLED_GROUP ? 1 : b.key === UNLABELLED_GROUP ? -1 : a.title.localeCompare(b.title)));
 }
 
+export type EvidenceDetail = { kind: string; value: string; label: string | null };
+
+const DETAIL_NAMES: Record<string, string> = {
+  registration_no: "Registration no.",
+  chassis_no: "Chassis no.",
+  engine_no: "Engine no.",
+  odometer_km: "Odometer (km)",
+  stamp_datetime: "Photo date/time",
+  stamp_place: "Photo place",
+  stamp_gps: "GPS",
+  document_no: "Document no.",
+  document_date: "Document date",
+  amount: "Amount",
+  aadhaar_no: "Aadhaar no.",
+  pan_no: "PAN",
+  dl_no: "DL no.",
+  phone_no: "Phone",
+  handwritten_note: "Handwritten note",
+};
+
+/** Kinds shown full-width under their name (multi-line verbatim text) instead of in the value cell. */
+export const LONG_DETAIL_KINDS: ReadonlySet<string> = new Set(["handwritten_note"]);
+
+/** Tolerant read of evidence_labels.details: keeps well-formed entries (string kind and non-empty value), at most 20. */
+export function parseDetails(raw: unknown): EvidenceDetail[] {
+  if (!Array.isArray(raw)) return [];
+  const out: EvidenceDetail[] = [];
+  for (const e of raw) {
+    if (!e || typeof e !== "object") continue;
+    const { kind, value, label } = e as Record<string, unknown>;
+    if (typeof kind !== "string" || typeof value !== "string" || value.trim() === "") continue;
+    out.push({ kind, value: kind === "handwritten_note" ? value.trim().slice(0, 1000) : value.trim(), label: typeof label === "string" && label.trim() !== "" ? label.trim() : null });
+    if (out.length === 20) break;
+  }
+  return out;
+}
+
+/** Display name of a detail: the fixed name per kind, with the model's label as context ("Amount — Estimate grand total"); "other" shows its label. */
+export function detailName(d: EvidenceDetail): string {
+  const base = DETAIL_NAMES[d.kind];
+  if (!base) return d.label ?? "Other";
+  return d.label ? `${base} — ${d.label}` : base;
+}
+
 type LabelTextRow = {
   source: LabelSource;
   is_active: boolean;
@@ -346,17 +392,18 @@ type LabelTextRow = {
   description: string | null;
   transcript?: string | null;
   transcript_en?: string | null;
+  details?: unknown;
 };
 
 /**
  * The AI description and transcript of a file. Both are stored on the first row of an LLM answer (source 'llm'); an
  * office relabel deactivates those rows, so the newest LLM row that carries either text is used whether or not it is
  * active. Without one: the description of any active label (operator / rule rows), no transcript. The English
- * translation (D75) comes only from the row of the transcript shown.
+ * translation (D75) comes only from the row of the transcript shown; the details read by the AI (D78) come from the same row as the description.
  */
 export function aiTextFromLabels(
   rows: readonly LabelTextRow[] | null | undefined,
-): { description: string | null; transcript: string | null; transcriptEn: string | null } {
+): { description: string | null; transcript: string | null; transcriptEn: string | null; details: EvidenceDetail[] } {
   const has = (v: string | null | undefined) => typeof v === "string" && v.trim() !== "";
   const llm = (rows ?? [])
     .filter((r) => r.source === "llm" && (has(r.description) || has(r.transcript)))
@@ -368,10 +415,11 @@ export function aiTextFromLabels(
       description: has(top.description) ? top.description!.trim() : null,
       transcript,
       transcriptEn: transcript && has(top.transcript_en) ? top.transcript_en! : null,
+      details: parseDetails(top.details),
     };
   }
   const active = (rows ?? []).find((r) => r.is_active && has(r.description));
-  return { description: active ? active.description!.trim() : null, transcript: null, transcriptEn: null };
+  return { description: active ? active.description!.trim() : null, transcript: null, transcriptEn: null, details: [] };
 }
 
 /** Supabase error for a column that does not exist yet (used to read `transcript` before its migration is applied). */

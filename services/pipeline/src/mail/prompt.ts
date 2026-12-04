@@ -2,10 +2,10 @@
 // user turn of one call: the insurer mail (ID numbers removed, D66 redaction shared with report-assist), then the
 // attachments of this call, each introduced by its number, then the instruction. Pure; Deno and Node.
 import { redactIds } from '../../../../supabase/functions/_shared/assist/redact.ts';
-import { MAX_FIELDS, MAX_LABELS } from '../../../labeller/src/prompt.ts';
+import { DETAILS_FORMAT, detailRules, MAX_FIELDS, MAX_LABELS } from '../../../labeller/src/prompt.ts';
 import type { PlannedFile } from './files.ts';
 
-export const MAIL_PROMPT_VERSION = 'mail-v1';
+export const MAIL_PROMPT_VERSION = 'mail-v2';
 export const MAX_SUGGESTIONS = 10;
 export const MAX_ACTION = 200;           // = task checklist item description limit (D57)
 export const MAX_REASON = 300;
@@ -43,8 +43,8 @@ export function buildMailSystemPrompt(t: MailTemplate): string {
     .map((it, i) => `- C${i + 1}: ${oneLine(it.description)}${it.is_extra ? ' (extra item, used when needed)' : ''}${it.category_code ? ` [${it.category_code}]` : ''}`)
     .join('\n');
   const fileFormat = fieldBlocks.length
-    ? '{"n":<file number>,"labels":[{"code":"<category code>","confidence":<0..1>}],"fields":[{"key":"<field key>","confidence":<0..1>}],"needs_detail":<true|false>,"detail_reason":"<short reason or null>","description":"<one factual sentence or null>"}'
-    : '{"n":<file number>,"labels":[{"code":"<category code>","confidence":<0..1>}],"needs_detail":<true|false>,"detail_reason":"<short reason or null>","description":"<one factual sentence or null>"}';
+    ? '{"n":<file number>,"labels":[{"code":"<category code>","confidence":<0..1>}],"fields":[{"key":"<field key>","confidence":<0..1>}],"needs_detail":<true|false>,"detail_reason":"<short reason or null>","description":"<one factual sentence or null>",' + DETAILS_FORMAT + '}'
+    : '{"n":<file number>,"labels":[{"code":"<category code>","confidence":<0..1>}],"needs_detail":<true|false>,"detail_reason":"<short reason or null>","description":"<one factual sentence or null>",' + DETAILS_FORMAT + '}';
   return [
     'You assist a motor and general insurance claim investigation firm in India. An insurer has sent the firm an email about a claim it wants investigated, often with attachments: photos, scanned documents, claim forms, letters.',
     'Each request contains the email and some or all of its attachments, numbered "File 1", "File 2", … across the whole email. You have two tasks.',
@@ -67,8 +67,10 @@ export function buildMailSystemPrompt(t: MailTemplate): string {
     'Rules for the labels:',
     `- labels: best first, at most ${MAX_LABELS}. Use "other" when nothing fits. confidence: lower when the file is blurred, cropped or ambiguous.`,
     '- needs_detail: true when the file carries text, numbers or a small detail a report may need (documents, number plates, odometer, stamped chassis or engine numbers); detail_reason names it in a few words; otherwise false and null.',
-    ...(fieldBlocks.length ? [`- fields: at most ${MAX_FIELDS}, best first; [] when none fits. Do not read or return values.`] : []),
-    '- description: only when it adds something the labels do not say (damage and where, a scene, a person shown, a file labelled "other"); at most 25 words; otherwise null. Never copy personal numbers.',
+    ...(fieldBlocks.length ? [`- fields: at most ${MAX_FIELDS}, best first; [] when none fits. fields only says which report fields the file is relevant to: the values you can read go in details.`] : []),
+    '- description: only when it adds something the labels do not say (damage and where, a scene, a person shown, a file labelled "other"); at most 25 words; otherwise null. Do not repeat numbers, dates or other values in it: they go in details.',
+    ...detailRules('the file'),
+    '- The details of a file are read from that file only, never from the email text or from another file.',
     '- Answer one entry in "files" for each file you are asked to label, with "n" set to its number. Never add entries for other files.',
     '',
     'Rules for the suggestions:',

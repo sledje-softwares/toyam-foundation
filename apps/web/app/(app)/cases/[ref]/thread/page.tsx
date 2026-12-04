@@ -5,7 +5,7 @@ import { chronological, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
-import { aiTextFromLabels, parseVideoMedia } from "@/lib/evidence-item";
+import { aiTextFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
 import { EmptyState, ErrorState } from "@/components/ui";
 import { Composer } from "@/components/cases/composer";
 import { ThreadView, type ThreadFile, type ThreadMessage } from "@/components/cases/thread-view";
@@ -28,14 +28,18 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
   if (!c || c === "error") notFound();
 
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("case_messages")
-    .select(
-      `id, created_at, kind, body, visibility, withdrawn_at, sender:profiles!case_messages_sender_id_fkey(full_name, role), task:tasks!case_messages_task_id_fkey(title, kind, status), files:evidence!evidence_message_id_fkey(${FILE_COLS})`,
-    )
-    .eq("case_id", c.id)
-    .order("created_at", { ascending: false })
-    .limit(THREAD_LIMIT);
+  const loadMessages = (fileCols: typeof FILE_COLS) =>
+    supabase
+      .from("case_messages")
+      .select(
+        `id, created_at, kind, body, visibility, withdrawn_at, sender:profiles!case_messages_sender_id_fkey(full_name, role), task:tasks!case_messages_task_id_fkey(title, kind, status), files:evidence!evidence_message_id_fkey(${fileCols})`,
+      )
+      .eq("case_id", c.id)
+      .order("created_at", { ascending: false })
+      .limit(THREAD_LIMIT);
+  // D78: `details` is a runtime-only column (generated types do not know it yet); read again without it when missing.
+  const withDetails = await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS);
+  const { data, error } = isMissingColumn(withDetails.error, "details") ? await loadMessages(FILE_COLS) : withDetails;
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.
   await supabase.rpc("mark_thread_read", { p_case_id: c.id });

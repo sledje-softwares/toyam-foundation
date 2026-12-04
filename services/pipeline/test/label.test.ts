@@ -246,8 +246,41 @@ describe('label stage: answers and escalation (D37)', () => {
       pipeline_version: 'v1', model: 'anthropic/claude-haiku-5-5',
       labels: [{ code: 'odometer_photo', confidence: 0.92 }, { code: 'vehicle_photo', confidence: 0.3 }],
       fields: [{ key: 'odometer_at_entry', confidence: 0.9 }],
-      needs_detail: true, detail_reason: 'number', description: 'Close-up.', transcript: null, transcript_en: null,
+      needs_detail: true, detail_reason: 'number', description: 'Close-up.', transcript: null, transcript_en: null, details: null,
     });
+  });
+
+  test('D78: details read in the file are recorded with the labels; logs carry only their count', async () => {
+    const s = setup({ primary: [answer([['odometer_photo', 0.92]], [], { details: [
+      { kind: 'odometer_km', value: '45231', label: 'Odometer at survey' },
+      { kind: 'registration_no', value: 'UP32 AB 1234', label: null },
+      { kind: 'not_a_kind', value: 'x', label: null },
+    ] })] });
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.deepEqual(s.db.recorded[0].result.details, [
+      { kind: 'odometer_km', value: '45231', label: 'Odometer at survey' },
+      { kind: 'registration_no', value: 'UP32 AB 1234', label: null },
+    ]);
+    const call = s.log.lines.find((l) => l.event === 'model_call')!;
+    assert.equal(call.details, 2);
+    assert.doesNotMatch(JSON.stringify(s.log.lines), /45231|UP32/);
+  });
+
+  test('D78: on escalation the escalation answer\'s details win; the first answer keeps its own as superseded', async () => {
+    const s = setup({
+      primary: [answer([['vehicle_photo', 0.5]], [], { details: [{ kind: 'registration_no', value: 'UP32 A8 1234', label: null }] })],
+      escalation: [answer([['odometer_photo', 0.96]], [], { details: [
+        { kind: 'engine_no', value: 'K12MN4567890', label: null }, { kind: 'registration_no', value: 'UP32 AB 1234', label: null },
+      ] })],
+    });
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    const r = s.db.recorded[0];
+    assert.deepEqual(r.result.details?.map((d) => d.value), ['K12MN4567890', 'UP32 AB 1234']);
+    assert.deepEqual(r.superseded?.details?.map((d) => d.value), ['UP32 A8 1234']);
+    const none = setup({ primary: [answer([['vehicle_photo', 0.5]], [], { details: [{ kind: 'registration_no', value: 'UP32', label: null }] })],
+                         escalation: [answer([['vehicle_photo', 0.95]])] });
+    await none.run(job());
+    assert.equal(none.db.recorded[0].result.details, null, 'escalation without details: none (not the first model\'s)');
   });
 
   test('low confidence: escalated at once under <version>+esc; the first answer is kept as superseded', async () => {

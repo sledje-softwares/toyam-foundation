@@ -176,6 +176,7 @@ export function mailAnalysisSource(deps: MailSourceDeps): JobSource {
               pipeline_version: MAIL_PROMPT_VERSION, model: modelKey,
               labels: l.answer.labels, fields: l.answer.fields, needs_detail: l.answer.needs_detail,
               detail_reason: l.answer.detail_reason, description: l.answer.description, transcript: null,
+              details: l.answer.details.length ? l.answer.details : null,   // D78
             },
           })),
           suggestions: answer.suggestions,

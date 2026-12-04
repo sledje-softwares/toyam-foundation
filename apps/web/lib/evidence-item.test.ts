@@ -3,6 +3,8 @@ import type { CachedFile } from "@/lib/file-cache/view-core";
 import { formatDmyHm } from "./format";
 import {
   aiTextFromLabels,
+  detailName,
+  parseDetails,
   cardStates,
   confidenceLevel,
   fileTypeTag,
@@ -252,27 +254,56 @@ describe("aiTextFromLabels", () => {
       row({ created_at: "2026-11-20T10:00:00Z" }), // second row of the same answer: no text
       row({ source: "human", created_at: "2026-11-21T10:00:00Z", description: "Staff note" }),
     ];
-    expect(aiTextFromLabels(rows)).toEqual({ description: "New", transcript: "Q: Name?\nA: Ravi", transcriptEn: null });
+    expect(aiTextFromLabels(rows)).toEqual({ description: "New", transcript: "Q: Name?\nA: Ravi", transcriptEn: null, details: [] });
   });
   it("a transcript-only LLM row gives no description from older answers", () => {
-    expect(aiTextFromLabels([row({ description: "  ", transcript: "T" }), row({ created_at: "2026-11-01T00:00:00Z", description: "Older" })])).toEqual({ description: null, transcript: "T", transcriptEn: null });
+    expect(aiTextFromLabels([row({ description: "  ", transcript: "T" }), row({ created_at: "2026-11-01T00:00:00Z", description: "Older" })])).toEqual({ description: null, transcript: "T", transcriptEn: null, details: [] });
   });
   it("falls back to an active non-LLM description, never an inactive one; no transcript", () => {
-    expect(aiTextFromLabels([row({ source: "operator", description: "Tag note", is_active: false }), row({ source: "filename_rule", description: " Rule " })])).toEqual({ description: "Rule", transcript: null, transcriptEn: null });
-    expect(aiTextFromLabels(null)).toEqual({ description: null, transcript: null, transcriptEn: null });
+    expect(aiTextFromLabels([row({ source: "operator", description: "Tag note", is_active: false }), row({ source: "filename_rule", description: " Rule " })])).toEqual({ description: "Rule", transcript: null, transcriptEn: null, details: [] });
+    expect(aiTextFromLabels(null)).toEqual({ description: null, transcript: null, transcriptEn: null, details: [] });
   });
   it("D75: the English translation comes from the row of the transcript shown, never from another answer", () => {
     const rows = [
       row({ created_at: "2026-11-19T10:00:00Z", transcript: "पुराना", transcript_en: "Old translation", is_active: false }),
       row({ created_at: "2026-11-20T10:00:00Z", description: "Statement", transcript: "मैं राम कुमार", transcript_en: "I, Ram Kumar" }),
     ];
-    expect(aiTextFromLabels(rows)).toEqual({ description: "Statement", transcript: "मैं राम कुमार", transcriptEn: "I, Ram Kumar" });
+    expect(aiTextFromLabels(rows)).toEqual({ description: "Statement", transcript: "मैं राम कुमार", transcriptEn: "I, Ram Kumar", details: [] });
     expect(aiTextFromLabels([row({ transcript: "English as written", transcript_en: null }), rows[0]])).toEqual({
       description: null,
       transcript: "English as written",
       transcriptEn: null,
+      details: [],
     });
     expect(aiTextFromLabels([row({ description: "Photo", transcript_en: "orphan" })]).transcriptEn).toBeNull();
+  });
+});
+
+describe("D78 details", () => {
+  const row = (over: Record<string, unknown>) => ({ source: "llm" as const, is_active: true, created_at: "2026-11-20T10:00:00Z", description: null, ...over });
+  it("parses tolerantly: drops malformed entries, caps at 20, trims", () => {
+    const raw = [{ kind: "amount", value: " 1,200 ", label: "Estimate grand total" }, { kind: 5, value: "x" }, null, "s", { kind: "chassis_no", value: "  " }, { kind: "pan_no", value: "ABCDE1234F", label: 3 }];
+    expect(parseDetails(raw)).toEqual([
+      { kind: "amount", value: "1,200", label: "Estimate grand total" },
+      { kind: "pan_no", value: "ABCDE1234F", label: null },
+    ]);
+    expect(parseDetails("nope")).toEqual([]);
+    expect(parseDetails(null)).toEqual([]);
+    expect(parseDetails(Array.from({ length: 30 }, () => ({ kind: "other", value: "v", label: "l" })))).toHaveLength(20);
+    expect(parseDetails([{ kind: "handwritten_note", value: "x".repeat(1500), label: null }])[0].value).toHaveLength(1000);
+  });
+  it("names kinds; label is context except for other", () => {
+    expect(detailName({ kind: "registration_no", value: "v", label: null })).toBe("Registration no.");
+    expect(detailName({ kind: "odometer_km", value: "v", label: null })).toBe("Odometer (km)");
+    expect(detailName({ kind: "amount", value: "v", label: "Estimate grand total" })).toBe("Amount — Estimate grand total");
+    expect(detailName({ kind: "other", value: "v", label: "Policy start" })).toBe("Policy start");
+    expect(detailName({ kind: "other", value: "v", label: null })).toBe("Other");
+    expect(detailName({ kind: "handwritten_note", value: "v", label: "Note on estimate margin" })).toBe("Handwritten note — Note on estimate margin");
+  });
+  it("takes details from the description row", () => {
+    const d = [{ kind: "engine_no", value: "E1", label: null }];
+    expect(aiTextFromLabels([row({ description: "Plate", details: d })]).details).toEqual(d);
+    expect(aiTextFromLabels([row({ source: "operator", description: "Tag", details: d })]).details).toEqual([]);
   });
 });
 

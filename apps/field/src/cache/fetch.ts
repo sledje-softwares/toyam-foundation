@@ -1,5 +1,6 @@
 // Network reads for the cache (thin, untested). RLS limits every query to this operator's cases.
 import { supabase } from '../lib/supabase';
+import { readLabelsWithFallback, type LabelRead, LABEL_COLUMNS } from './labelColumns';
 import type { CaseRow } from '../lib/cases';
 import type { ChecklistRow } from '../ui-logic/offline';
 import type { OpenTaskRow, RpcErrorLike } from '../ui-logic/taskDone';
@@ -74,9 +75,6 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * rule 4: never confidence, model or OCR) and the file comments come from two separate reads, so the thread still loads when either is refused or not deployed
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
-const LABEL_COLUMNS = 'evidence_id, source, description, transcript, transcript_en, category_code, category_name';
-const LABEL_COLUMNS_NO_TRANSLATION = 'evidence_id, source, description, transcript, category_code, category_name';
-
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
   const [ev, proc, st, lab, com, vid] = await Promise.all([
     supabase
@@ -112,9 +110,8 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
   ]);
   if (ev.error) return null;
   // D75: before 20261202000000 is applied the view has no transcript_en; read the labels again without it
-  const labels = lab.error && /transcript_en/.test(lab.error.message ?? '')
-    ? await supabase.from('v_field_evidence_labels').select(LABEL_COLUMNS_NO_TRANSLATION).eq('case_id', caseId).limit(5000)
-    : lab;
+  // D78: and before the `details` column is there, without that first
+  const labels = await readLabelsWithFallback(lab as LabelRead, (cols) => supabase.from('v_field_evidence_labels').select(cols).eq('case_id', caseId).limit(5000));
   const state = new Map<string, ProcState>();
   for (const r of (proc.data ?? []) as { evidence_id: string; state: string }[]) {
     state.set(String(r.evidence_id), (PROC as readonly string[]).includes(r.state) ? (r.state as ProcState) : 'none');

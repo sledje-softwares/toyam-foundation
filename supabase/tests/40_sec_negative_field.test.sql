@@ -90,10 +90,10 @@ select is((select count(*)::int from public.evidence where id = (select v from t
 select is((select count(*)::int from public.v_field_evidence_labels where evidence_id = (select v from t_ids where k = 'a2')), 0,
     'v_field_evidence_labels hides the staff-only file''s label');
 
--- [10-12] v_field_evidence_labels exposes description + transcript (+ its English translation, D75), never confidence / model / OCR
+-- [10-12] v_field_evidence_labels exposes description + transcript (+ its English translation, D75, and the details read from the file, D78), never confidence / model / OCR
 select is((select array_agg(column_name::text order by column_name) from information_schema.columns
             where table_schema = 'public' and table_name = 'v_field_evidence_labels'),
-    array['case_id','category_code','category_id','category_name','created_at','description','evidence_id','label_id','source','transcript','transcript_en'],
+    array['case_id','category_code','category_id','category_name','created_at','description','details','evidence_id','label_id','source','transcript','transcript_en'],
     'v_field_evidence_labels has no confidence, model, pipeline or OCR column');
 select is((select description || '|' || transcript from public.v_field_evidence_labels where evidence_id = (select v from t_ids where k = 'a1')),
     'SN41 desc a1|SN41 transcript', 'T reads the description and transcript of a visible file');

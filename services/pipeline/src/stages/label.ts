@@ -152,7 +152,7 @@ export async function prepareInput(ev: Evidence, deps: InputDeps, signal?: Abort
         edge: null,
         instruction: [
           'This file is a PDF document; instead of an image, here is the text of its first pages.',
-          'Label it with the same rules and answer format.',
+          'Label it with the same rules and answer format; read the details from this text as you would from the image.',
           '<document_text>',
           text.slice(0, deps.pdfTextChars),
           '</document_text>',
@@ -245,7 +245,8 @@ function b64(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
 }
 
-/** `transcript` and its translation (D75) only from the escalation model (it saw the high-resolution image and was asked for one). */
+/** `transcript` and its translation (D75) only from the escalation model (it saw the high-resolution image and was asked for one).
+ * `details` (D78) come from whichever answer is recorded: on escalation the escalation answer's, like the description. */
 function toResult(a: LabelAnswer, model: string, version: string, withTranscript: boolean): LabelResult {
   return {
     pipeline_version: version,
@@ -257,6 +258,7 @@ function toResult(a: LabelAnswer, model: string, version: string, withTranscript
     description: a.description,
     transcript: withTranscript ? a.transcript : null,
     transcript_en: withTranscript && a.transcript ? a.transcript_en : null,
+    details: a.details.length ? a.details.map((d) => ({ kind: d.kind, value: d.value, label: d.label })) : null,
   };
 }
 
@@ -292,6 +294,7 @@ export function createLabelStage(deps: LabelDeps) {
       top_confidence: answer.labels[0]?.confidence ?? null,
       transcript_chars: answer.transcript ? answer.transcript.length : undefined,
       transcript_en_chars: answer.transcript_en ? answer.transcript_en.length : undefined,
+      details: answer.details.length,
       input_tokens: u?.input, cached_read_tokens: u?.cachedRead, cache_write_tokens: u?.cacheWrite, output_tokens: u?.output,
       cost_usd: u ? costOf(reply.model, u) : null, latency_ms: reply.latencyMs,
     });

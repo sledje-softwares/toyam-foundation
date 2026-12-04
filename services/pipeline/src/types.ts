@@ -1,4 +1,5 @@
 // Shared shapes of the pipeline worker. Rows mirror the tables in supabase/migrations (see docs/10).
+import type { Detail } from '../../labeller/src/prompt.ts';
 
 export type Stage = 'text_extract' | 'label' | 'ocr' | 'field_suggest';
 export const STAGES: Stage[] = ['text_extract', 'label', 'ocr', 'field_suggest'];
@@ -104,6 +105,7 @@ export interface LabelResult {
   description: string | null;
   transcript: string | null;           // D56: escalation model only; staff-only in the database
   transcript_en: string | null;        // D75: English translation of a non-English transcript (same answer)
+  details: Detail[] | null;            // D78: values read in the file ({kind, value, label}), most important first; null when none
 }
 
 export interface RecordLabelsOutcome { labels: number; superseded: number; field_matches: number; held_for_review: boolean }

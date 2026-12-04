@@ -111,7 +111,7 @@ describe('mail analysis on the local stack (fake model)', { skip }, () => {
     const sugg = await sb.from('mail_field_suggestions').select('action, decision, case_id, model, prompt_version').eq('email_id', emailId).order('position');
     assert.equal(sugg.data?.length, 2);
     assert.deepEqual(sugg.data![0], { action: 'Collect the FIR copy from Sector 5 police station', decision: null, case_id: caseId,
-      model: 'anthropic/claude-haiku-5-5', prompt_version: 'mail-v1' });
+      model: 'anthropic/claude-haiku-5-5', prompt_version: 'mail-v2' });
     const mc = await sb.from('model_calls').select('feature, ok, cost_usd').eq('feature', 'mail_analysis').eq('case_id', caseId);
     assert.equal(mc.data?.length, 1);
     assert.ok(Number(mc.data![0].cost_usd) > 0);

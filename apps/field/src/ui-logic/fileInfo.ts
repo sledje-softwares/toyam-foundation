@@ -6,6 +6,7 @@
 import { relativeTime } from '../lib/time';
 import type { CommentSnapshot } from '../comments/queue';
 import { isUnsent, type PendingComment } from '../comments/types';
+import { detailName } from '../thread/info';
 import type { FileLabel, ThreadFile } from '../thread/model';
 
 export interface InfoChip {
@@ -44,6 +45,8 @@ export interface FileInfoView {
   transcriptCollapsible: boolean;
   /** D75: the AI's English translation of that transcript (same label); null when the transcript is in English. */
   transcriptEn: string | null;
+  /** D78: details the AI read, named for display; [] when none */
+  details: InfoDetail[];
   transcriptEnCollapsible: boolean;
   comments: InfoComment[];
   /** Comments need the file on the server (an evidence id). */
@@ -56,6 +59,7 @@ export interface FileInfoView {
 
 export const GENERATING_TEXT = 'Description being generated…';
 export const TRANSCRIPT_TITLE = 'Transcript';
+export const DETAILS_TITLE = 'Details read by AI';
 export const TRANSLATION_TITLE = 'English translation (AI)';
 export const TRANSCRIPT_MORE = 'Show full transcript';
 export const TRANSLATION_MORE = 'Show full translation';
@@ -123,6 +127,17 @@ function transcriptLabel(labels: readonly FileLabel[]): FileLabel | undefined {
     ?? labels.find((x) => x.transcript && x.transcript.trim() !== '');
 }
 
+/** D78: one detail line; `block` = long / multi-line text (handwritten note), shown full width under its name. */
+export interface InfoDetail { key: string; name: string; value: string; block: boolean }
+
+/** D78: details of the same label row that carries the description (the LLM's first, like labelDescription). */
+export function labelDetails(labels: readonly FileLabel[]): InfoDetail[] {
+  const order = ['llm', ...SOURCE_ORDER.filter((s) => s !== 'llm')];
+  const r = (s: string) => (order.indexOf(s) < 0 ? order.length : order.indexOf(s));
+  const row = labels.filter((l) => l.details && l.details.length > 0).sort((a, b) => r(a.source) - r(b.source))[0];
+  return (row?.details ?? []).map((d, i) => ({ key: `${i}-${d.kind}`, name: detailName(d), value: d.value, block: d.kind === 'handwritten_note' || d.value.includes('\n') }));
+}
+
 /** Collapse when it would not fit in TRANSCRIPT_LINES lines: more lines than that, or more text than fills them. */
 export function transcriptCollapsible(t: string | null): boolean {
   if (!t) return false;
@@ -179,7 +194,7 @@ export function fileInfoView(
   const canComment = f.evidenceId !== null;
   return {
     chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
-    transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), comments, canComment,
+    transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), details: generating ? [] : labelDetails(f.labels), comments, canComment,
     cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,
   };

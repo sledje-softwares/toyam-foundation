@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CommentSnapshot } from '../comments/queue';
 import type { PendingComment } from '../comments/types';
-import { attachInfo, cleanTranscript, commentsByEvidence, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
+import { attachInfo, cleanTranscript, commentsByEvidence, detailName, parseDetails, labelRowsFromView, labelsByEvidence, serverCommentIds } from '../thread/info';
 import { mergeThread, type ServerFile, type ThreadFile } from '../thread/model';
 import {
   COMMENT_STATUS, commentBadge, commentSignOutView, commentStatus, fileInfoView, labelChips, labelDescription, labelTranscriptEn, labelTranscript, newlySentComments,
@@ -261,5 +261,37 @@ describe('badge, refetch trigger, sign-out', () => {
     expect([v.allowed, v.count, v.title]).toEqual([false, 2, '2 comments not sent yet']);
     expect(v.body).toContain('lost');
     expect(commentSignOutView([pending('a')]).title).toBe('1 comment not sent yet');
+  });
+});
+
+describe('details read by AI (D78)', () => {
+  const row = (details: unknown) => ({ evidence_id: 'e1', source: 'llm', description: 'Plate', details, category_code: 'x', category_name: 'Plate' });
+  const labelsOf = (details: unknown) => labelsByEvidence(labelRowsFromView([row(details)])).get('e1') ?? [];
+
+  it('parses tolerantly: bad entries dropped, max 20, unknown kind -> other, no value -> dropped', () => {
+    const many = Array.from({ length: 25 }, (_, i) => ({ kind: 'amount', value: String(i + 1), label: null }));
+    expect(parseDetails(many)).toHaveLength(20);
+    expect(parseDetails(null)).toEqual([]);
+    expect(parseDetails('nope')).toEqual([]);
+    expect(parseDetails({ kind: 'amount' })).toEqual([]);
+    expect(parseDetails([null, 3, { kind: 'amount', value: '  ' }, { value: 'X1', label: ' ctx ' }, { kind: 'amount', value: 5 }]))
+      .toEqual([{ kind: 'other', value: 'X1', label: 'ctx' }, { kind: 'amount', value: '5', label: null }]);
+  });
+  it('names per kind; label on a known kind is context; other uses its label', () => {
+    expect(detailName({ kind: 'registration_no', value: 'v', label: null })).toBe('Registration no.');
+    expect(detailName({ kind: 'odometer_km', value: 'v', label: null })).toBe('Odometer (km)');
+    expect(detailName({ kind: 'stamp_datetime', value: 'v', label: null })).toBe('Photo date/time');
+    expect(detailName({ kind: 'amount', value: 'v', label: 'Repair estimate' })).toBe('Amount (Repair estimate)');
+    expect(detailName({ kind: 'other', value: 'v', label: 'Colour' })).toBe('Colour');
+    expect(detailName({ kind: 'handwritten_note', value: 'v', label: 'Note on estimate margin' })).toBe('Handwritten note (Note on estimate margin)');
+  });
+  it('view model: rows, handwritten note and multi-line as full-width blocks (line breaks kept, 1000 chars), hidden when empty', () => {
+    const note = 'मरम्मत ठीक\r\nदूसरी लाइन';
+    const file = tf({ labels: labelsOf([{ kind: 'registration_no', value: 'MH12AB1234', label: null }, { kind: 'handwritten_note', value: note, label: 'Margin' }]) });
+    const v = fileInfoView(file, snap(), ME, NOW);
+    expect(v.details.map((d) => [d.name, d.block])).toEqual([['Registration no.', false], ['Handwritten note (Margin)', true]]);
+    expect(v.details[1]?.value).toBe('मरम्मत ठीक\nदूसरी लाइन');
+    expect(parseDetails([{ kind: 'handwritten_note', value: 'a'.repeat(1500) }])[0]?.value).toHaveLength(1000);
+    expect(fileInfoView(tf({ labels: labelsOf(null) }), snap(), ME, NOW).details).toEqual([]);
   });
 });

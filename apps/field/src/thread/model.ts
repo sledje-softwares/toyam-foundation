@@ -47,6 +47,15 @@ export interface FileLabel {
   transcript?: string;
   /** D75: English translation of a non-English transcript, same row. Only set when there is one; absent in old caches. */
   transcriptEn?: string;
+  /** D78: important details the AI read from the file (registration no., odometer, ...), same row. Absent when none / in old caches. */
+  details?: FileDetail[];
+}
+
+/** One detail read by the AI (v_field_evidence_labels.details). */
+export interface FileDetail {
+  kind: string;
+  value: string;
+  label: string | null;
 }
 
 /** One evidence_comments row (part of the file, not a thread message). */

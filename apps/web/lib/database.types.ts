@@ -1137,14 +1137,14 @@ isOneToOne: false
                   ]
                 },"evidence_labels": {
                   Row: {
-                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null,"transcript_en": string | null
+                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"details": Json | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null,"transcript_en": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
+                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
                   }
                   Update: {
-                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
+                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
                   }
                   Relationships: [
                     {
@@ -2184,7 +2184,7 @@ isOneToOne: false
                   ]
                 },"v_field_evidence_labels": {
                   Row: {
-                    "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"evidence_id": string,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null,"transcript": string | null,"transcript_en": string | null
+                    "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"details": Json | null,"evidence_id": string,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null,"transcript": string | null,"transcript_en": string | null
                   }
                   ComputedFields: never
                   Relationships: [

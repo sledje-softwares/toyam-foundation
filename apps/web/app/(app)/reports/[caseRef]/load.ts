@@ -152,7 +152,9 @@ async function loadPanelEvidence(supabase: Supabase, caseId: string) {
       .neq("evidence_type", "note")
       .order("server_received_at", { ascending: false })
       .limit(1000);
-  const first = await run(PANEL_EVIDENCE);
+  // D78: `details` is a runtime-only column (generated types do not know it yet); dropped again when missing.
+  const withDetails = await run(PANEL_EVIDENCE.replace(" transcript_en,", " transcript_en, details,") as typeof PANEL_EVIDENCE);
+  const first = isMissingColumn(withDetails.error, "details") ? await run(PANEL_EVIDENCE) : withDetails;
   if (isMissingColumn(first.error, "transcript_en")) return run(PANEL_EVIDENCE_NO_TRANSLATION as typeof PANEL_EVIDENCE);
   if (!isMissingColumn(first.error, "transcript")) return first;
   return run(PANEL_EVIDENCE_NO_TRANSCRIPT as typeof PANEL_EVIDENCE);

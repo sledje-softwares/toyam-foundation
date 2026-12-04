@@ -5,7 +5,7 @@
 // Rule 4: only category code / name, source, description and transcript are read (from v_field_evidence_labels,
 // D56 as amended 2026-11-28). Confidence, model, pipeline version and OCR are not in that view, so they cannot
 // reach the screen.
-import type { FileLabel, ServerComment, ServerFile } from './model';
+import type { FileDetail, FileLabel, ServerComment, ServerFile } from './model';
 
 /** One `evidence` row with its embedded labels (`labels:evidence_labels(...)`, category embedded as one row). */
 export interface LabelRow {
@@ -16,6 +16,7 @@ export interface LabelRow {
     description?: string | null;
     transcript?: string | null;
     transcript_en?: string | null;
+    details?: unknown;
     category?: { code?: string | null; name?: string | null } | { code?: string | null; name?: string | null }[] | null;
   }[] | null;
 }
@@ -31,6 +32,8 @@ export interface FieldLabelViewRow {
   description?: string | null;
   transcript?: string | null;
   transcript_en?: string | null;
+  /** D78: null or an array of {kind, value, label}; parsed tolerantly */
+  details?: unknown;
   category_code?: string | null;
   category_name?: string | null;
 }
@@ -41,7 +44,7 @@ export function labelRowsFromView(rows: readonly FieldLabelViewRow[]): LabelRow[
   for (const r of rows) {
     const k = String(r.evidence_id);
     const list = by.get(k) ?? [];
-    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, transcript_en: r.transcript_en ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
+    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, transcript_en: r.transcript_en ?? null, details: r.details ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
     by.set(k, list);
   }
   return [...by].map(([id, labels]) => ({ id, labels }));
@@ -71,15 +74,51 @@ export function labelsByEvidence(rows: readonly LabelRow[]): Map<string, FileLab
       if (!name) continue;
       const d = l.description?.trim();
       const t = cleanTranscript(l.transcript);
+      const dt = parseDetails(l.details);
       const te = t ? cleanTranscript(l.transcript_en) : null; // a translation only with its transcript (same row)
       list.push({
         code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null,
-        ...(t ? { transcript: t } : {}), ...(te ? { transcriptEn: te } : {}),
+        ...(t ? { transcript: t } : {}), ...(te ? { transcriptEn: te } : {}), ...(dt.length > 0 ? { details: dt } : {}),
       });
     }
     out.set(String(r.id), list);
   }
   return out;
+}
+
+const MAX_DETAILS = 20;
+const MAX_VALUE = 1000;
+
+/** Tolerant parse of the `details` jsonb: anything but an array gives []; entries without a text value are ignored. */
+export function parseDetails(v: unknown): FileDetail[] {
+  let a = v;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return []; } }
+  if (!Array.isArray(a)) return [];
+  const out: FileDetail[] = [];
+  for (const e of a) {
+    if (out.length >= MAX_DETAILS) break;
+    if (!e || typeof e !== 'object') continue;
+    const o = e as Record<string, unknown>;
+    const value = typeof o.value === 'string' ? o.value.replace(/\r\n?/g, '\n').trim().slice(0, MAX_VALUE) : typeof o.value === 'number' ? String(o.value) : '';
+    if (!value) continue;
+    const kind = typeof o.kind === 'string' && o.kind.trim() ? o.kind.trim() : 'other';
+    const label = typeof o.label === 'string' && o.label.trim() ? o.label.trim() : null;
+    out.push({ kind, value, label });
+  }
+  return out;
+}
+
+const DETAIL_NAMES: Record<string, string> = {
+  registration_no: 'Registration no.', chassis_no: 'Chassis no.', engine_no: 'Engine no.', odometer_km: 'Odometer (km)',
+  stamp_datetime: 'Photo date/time', stamp_place: 'Photo place', stamp_gps: 'GPS', document_no: 'Document no.',
+  document_date: 'Document date', handwritten_note: 'Handwritten note', amount: 'Amount', aadhaar_no: 'Aadhaar no.', pan_no: 'PAN', dl_no: 'DL no.', phone_no: 'Phone',
+};
+
+/** Plain name of a detail: the kind's name (a label on a known kind is context, in brackets); `other` uses its label. */
+export function detailName(d: FileDetail): string {
+  const base = DETAIL_NAMES[d.kind];
+  if (!base) return d.label ?? 'Other';
+  return d.label && d.label.toLowerCase() !== base.toLowerCase() ? `${base} (${d.label})` : base;
 }
 
 /**

@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DEFAULT_LIMITS, fileKind, planFiles, sha256Hex, sniffImage, toBase64 } from '../src/mail/files.ts';
 import type { MailFile } from '../src/mail/files.ts';
-import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, fileIntro } from '../src/mail/prompt.ts';
+import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, fileIntro, MAIL_PROMPT_VERSION } from '../src/mail/prompt.ts';
+import { DETAILS_FORMAT } from '../../labeller/src/prompt.ts';
 import type { MailTemplate } from '../src/mail/prompt.ts';
 import { parseMailAnswer, cleanText } from '../src/mail/parse.ts';
 import { anthropicMailBody, createAnthropicMailModel, ModelHttpError, readAnthropic } from '../src/mail/model.ts';
@@ -122,6 +123,13 @@ describe('prompt', () => {
     assert.match(s, /- C2: FIR copy \(extra item, used when needed\)/);
     assert.equal(s, buildMailSystemPrompt(JSON.parse(JSON.stringify(TEMPLATE))));
     assert.doesNotMatch(s, /item-1/);
+    // D78: per-file answers carry details in the per-file labeller's format and rules
+    assert.ok(s.includes(`"description":"<one factual sentence or null>",${DETAILS_FORMAT}}`));
+    assert.ok(s.includes('- details: the important values you can read in the file'));
+    assert.ok(s.includes('never from the email text or from another file'));
+    assert.doesNotMatch(s, /Do not read or return values|Never copy personal numbers/);
+    assert.match(s, /Never include phone numbers, Aadhaar, PAN, account or other ID numbers\./, 'suggestions stay free of ID numbers');
+    assert.equal(MAIL_PROMPT_VERSION, 'mail-v2');
     assert.deepEqual([...checklistKeys(TEMPLATE.checklist)], [['C1', 'item-1'], ['C2', 'item-2']]);
   });
 
@@ -211,6 +219,7 @@ describe('answer parser', () => {
     assert.equal(a.labels[0].evidence_id, 'ev-2');
     assert.deepEqual(a.labels[0].answer.labels.map((l) => l.code), ['fir_police_document']);
     assert.deepEqual(a.labels[0].answer.fields.map((f) => f.key), ['fir_no']);
+    assert.deepEqual(a.labels[0].answer.details, [], 'no details given: []');
     assert.ok(a.problems.some((p) => p.includes('not asked for')));
   });
 
@@ -312,7 +321,8 @@ const ctx = (deadline = Date.now() + 120_000, signal = new AbortController().sig
 const answerFor = (req: MailRequest): string => {
   const ins = (req.content[req.content.length - 1] as { text: string }).text;
   const nums = (ins.match(/Label files ([\d, ]+)\./)?.[1] ?? '').split(',').map((s) => Number(s.trim())).filter(Boolean);
-  return JSON.stringify({ files: nums.map((n) => ({ n, labels: [{ code: 'vehicle_photo', confidence: 0.9 }], needs_detail: false })),
+  return JSON.stringify({ files: nums.map((n) => ({ n, labels: [{ code: 'vehicle_photo', confidence: 0.9 }], needs_detail: false,
+    details: n === 2 ? [{ kind: 'registration_no', value: 'UP32 AB 1234', label: null }, { kind: 'made_up', value: 'x' }] : [] })),
     suggestions: [{ action: 'Photograph the chassis number plate', reason: 'Mail asks for the chassis', category: 'vehicle_photo', duplicate_of: null }] });
 };
 
@@ -341,7 +351,10 @@ describe('mail analysis source', () => {
     const rec = db.records[0].rec;
     assert.deepEqual(rec.sent, ['a', 'b', 'c']);
     assert.deepEqual(rec.labels.map((l) => l.evidence_id), ['b', 'c']);
-    assert.equal(rec.labels[0].result.pipeline_version, 'mail-v1');
+    assert.equal(rec.labels[0].result.pipeline_version, 'mail-v2');
+    // D78: each labelled file's details travel inside its result (null when none) to record_llm_labels
+    assert.deepEqual(rec.labels[0].result.details, [{ kind: 'registration_no', value: 'UP32 AB 1234', label: null }]);
+    assert.equal(rec.labels[1].result.details, null);
     assert.equal(rec.labels[0].result.model, 'anthropic/claude-haiku-5-5');
     assert.deepEqual(rec.skipped, [{ evidence_id: 'd', reason: 'unsupported_type' }]);
     assert.equal(rec.suggestions.length, 1);
@@ -350,7 +363,7 @@ describe('mail analysis source', () => {
     assert.deepEqual(db.completed, [{ jobId: 7, status: 'done', error: null }]);
     // logs carry ids and counts only, never the mail or the answer
     const logged = JSON.stringify(c.log.lines);
-    assert.doesNotMatch(logged, /chassis|Photograph/);
+    assert.doesNotMatch(logged, /chassis|Photograph|UP32/);
   });
 
   test('mail without attachments: one text-only call', async () => {
