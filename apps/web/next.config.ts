@@ -1,6 +1,11 @@
 import type { NextConfig } from "next";
+import { publicKeyProblem } from "./lib/supabase/public-key";
 
 const isProd = process.env.NODE_ENV === "production";
+
+// The browser key is inlined into the bundle: refuse to build with a secret / service-role key.
+const keyProblem = publicKeyProblem(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+if (keyProblem) throw new Error(keyProblem);
 
 // Origins the app really talks to: itself (fonts, workers), Supabase (REST, auth, storage, realtime websocket) and
 // the R2 endpoint that presigned evidence links point at (fetched by the browser file cache and the report build).
