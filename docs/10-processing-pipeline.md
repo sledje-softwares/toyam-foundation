@@ -170,6 +170,10 @@ evidence; the runner is woken through `private.wake_pipeline()` when that functi
 4. Answer `{"files":[{n, labels, fields, needs_detail, detail_reason, description}], "suggestions":[{action, reason,
    category, duplicate_of}]}`; parsed strictly (`parseLabelAnswer` per file; only numbers asked for; unknown codes,
    fields and checklist keys dropped; suggestions cleaned, ID numbers removed, deduplicated, ≤ 10).
+   **`mail-v3` (2026-12-06, user):** the model is told never to suggest work a standard checklist item already
+   covers (it is done anyway); `duplicate_of` is only for extra items the mail gives a reason for. A suggestion still
+   marked as a standard item is dropped by the parser (`standardKeys`, problem "suggestion repeats a standard
+   checklist item"). Suggestions recorded before stay and show as "Already on the checklist" on `/tasks/new`.
 5. `record_email_analysis(job, worker, result)` per call, atomically: labels through `record_llm_labels` for files of
    the call that still have no active label (version `mail-v1`), their per-file label jobs `skipped`
    (`labelled_by_mail_analysis`); suggestions insert-only (deduplicated per job); files sent / skipped; one

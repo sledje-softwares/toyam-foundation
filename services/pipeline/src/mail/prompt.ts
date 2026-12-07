@@ -5,7 +5,7 @@ import { redactIds } from '../../../../supabase/functions/_shared/assist/redact.
 import { DETAILS_FORMAT, detailRules, MAX_FIELDS, MAX_LABELS } from '../../../labeller/src/prompt.ts';
 import type { PlannedFile } from './files.ts';
 
-export const MAIL_PROMPT_VERSION = 'mail-v2';
+export const MAIL_PROMPT_VERSION = 'mail-v3';
 export const MAX_SUGGESTIONS = 10;
 export const MAX_ACTION = 200;           // = task checklist item description limit (D57)
 export const MAX_REASON = 300;
@@ -30,6 +30,11 @@ export interface MailTemplate {
 /** Checklist items keyed C1..Cn for the model (ids never go to the model). */
 export function checklistKeys(items: MailChecklistItem[]): Map<string, string> {
   return new Map(items.map((it, i) => [`C${i + 1}`, it.id]));
+}
+
+/** Keys (C1..) of the standard items: a suggestion that repeats one is dropped by the parser. */
+export function standardKeys(items: MailChecklistItem[]): Set<string> {
+  return new Set(items.flatMap((it, i) => (it.is_extra ? [] : [`C${i + 1}`])));
 }
 
 const oneLine = (s: string | null | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim();
@@ -62,7 +67,7 @@ export function buildMailSystemPrompt(t: MailTemplate): string {
     checklist || '- (none)',
     '',
     'Answer with one JSON object and nothing else:',
-    `{"files":[${fileFormat}],"suggestions":[{"action":"<imperative sentence, at most ${MAX_ACTION} characters>","reason":"<what in the email or which file prompted it, quoting a few words>","category":"<category code of the evidence it produces, or null>","duplicate_of":"<checklist key such as C3 when it is the same as a standard item, or null>"}]}`,
+    `{"files":[${fileFormat}],"suggestions":[{"action":"<imperative sentence, at most ${MAX_ACTION} characters>","reason":"<what in the email or which file prompted it, quoting a few words>","category":"<category code of the evidence it produces, or null>","duplicate_of":"<key such as C3 when it is the same as an extra item, or null>"}]}`,
     '',
     'Rules for the labels:',
     `- labels: best first, at most ${MAX_LABELS}. Use "other" when nothing fits. confidence: lower when the file is blurred, cropped or ambiguous.`,
@@ -75,7 +80,8 @@ export function buildMailSystemPrompt(t: MailTemplate): string {
     '',
     'Rules for the suggestions:',
     `- At most ${MAX_SUGGESTIONS}, most useful first. Only items this email or its attachments give a reason for; [] when there is none. Generic advice is not wanted.`,
-    '- When an item is the same as a standard checklist item, still list it if the email makes it important, and set "duplicate_of" to that item\'s key; otherwise null.',
+    '- Never suggest work that a standard checklist item (one not marked "extra item") already covers, even when the email stresses it or names a detail for it: the investigator does those items anyway. Suggest only work beyond them.',
+    '- An item marked "extra item" is added only when needed: when the email gives a reason for it, suggest it and set "duplicate_of" to that item\'s key. Otherwise "duplicate_of" is null.',
     '- Name places, offices, garages, hospitals or police stations when the email names them. Never include phone numbers, Aadhaar, PAN, account or other ID numbers.',
     '- Describe work to be done, not conclusions: do not say or imply whether the claim is genuine.',
     '',

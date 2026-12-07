@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { DEFAULT_LIMITS, fileKind, planFiles, sha256Hex, sniffImage, toBase64 } from '../src/mail/files.ts';
 import type { MailFile } from '../src/mail/files.ts';
-import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, fileIntro, MAIL_PROMPT_VERSION } from '../src/mail/prompt.ts';
+import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, fileIntro, MAIL_PROMPT_VERSION, standardKeys } from '../src/mail/prompt.ts';
 import { DETAILS_FORMAT } from '../../labeller/src/prompt.ts';
 import type { MailTemplate } from '../src/mail/prompt.ts';
 import { parseMailAnswer, cleanText } from '../src/mail/parse.ts';
@@ -129,7 +129,7 @@ describe('prompt', () => {
     assert.ok(s.includes('never from the email text or from another file'));
     assert.doesNotMatch(s, /Do not read or return values|Never copy personal numbers/);
     assert.match(s, /Never include phone numbers, Aadhaar, PAN, account or other ID numbers\./, 'suggestions stay free of ID numbers');
-    assert.equal(MAIL_PROMPT_VERSION, 'mail-v2');
+    assert.equal(MAIL_PROMPT_VERSION, 'mail-v3');
     assert.deepEqual([...checklistKeys(TEMPLATE.checklist)], [['C1', 'item-1'], ['C2', 'item-2']]);
   });
 
@@ -245,6 +245,24 @@ describe('answer parser', () => {
     assert.ok(a.problems.includes('no label for file 2'));
   });
 
+  test('suggestions that repeat a standard checklist item are dropped; extra items are kept', () => {
+    assert.deepEqual([...standardKeys(TEMPLATE.checklist)], ['C1']);
+    const text = JSON.stringify({ files: [], suggestions: [
+      { action: 'Photograph the vehicle from all four sides', reason: 'Mail asks for photos', duplicate_of: 'C1' },
+      { action: 'Collect the FIR copy from Sector 5 police station', reason: 'Mail names the PS', duplicate_of: 'C2' },
+      { action: 'Photograph the vehicle from all four sides', reason: 'same text, not marked', duplicate_of: null },
+    ] });
+    const a = parseMailAnswer(text, { ...pc, standard: standardKeys(TEMPLATE.checklist) });
+    assert.deepEqual(a.suggestions.map((x) => x.duplicate_of_item_id), ['item-2', null]);
+    assert.ok(a.problems.includes('suggestion repeats a standard checklist item'));
+  });
+
+  test('system prompt tells the model not to repeat standard items', () => {
+    const p = buildMailSystemPrompt(TEMPLATE);
+    assert.match(p, /Never suggest work that a standard checklist item/);
+    assert.match(p, /- C2: FIR copy \(extra item, used when needed\)/);
+  });
+
   test('no JSON / not an object', () => {
     assert.equal(parseMailAnswer('I cannot help', pc).ok, false);
     assert.equal(parseMailAnswer('{"files": [}', pc).ok, false);
@@ -351,7 +369,7 @@ describe('mail analysis source', () => {
     const rec = db.records[0].rec;
     assert.deepEqual(rec.sent, ['a', 'b', 'c']);
     assert.deepEqual(rec.labels.map((l) => l.evidence_id), ['b', 'c']);
-    assert.equal(rec.labels[0].result.pipeline_version, 'mail-v2');
+    assert.equal(rec.labels[0].result.pipeline_version, 'mail-v3');
     // D78: each labelled file's details travel inside its result (null when none) to record_llm_labels
     assert.deepEqual(rec.labels[0].result.details, [{ kind: 'registration_no', value: 'UP32 AB 1234', label: null }]);
     assert.equal(rec.labels[1].result.details, null);
