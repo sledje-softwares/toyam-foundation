@@ -27,6 +27,8 @@ export interface ParseContext {
   fieldKeys: Set<string>;
   /** C1.. -> checklist item id */
   checklist: Map<string, string>;
+  /** keys of the standard items: a suggestion marked as one of them is dropped (the checklist has it already) */
+  standard?: Set<string>;
 }
 
 /** Collapse spaces, drop control characters; cut at a word boundary to `max`. */
@@ -81,6 +83,11 @@ export function parseMailAnswer(text: string, pc: ParseContext): MailAnswer {
     if (out.suggestions.length >= MAX_SUGGESTIONS) break;
     if (typeof item !== 'object' || item === null) continue;
     const s = item as Record<string, unknown>;
+    const dup = typeof s.duplicate_of === 'string' ? s.duplicate_of.trim().toUpperCase() : '';
+    if (pc.standard?.has(dup)) {
+      out.problems.push('suggestion repeats a standard checklist item');
+      continue;
+    }
     const action = cleanText(redactIds(typeof s.action === 'string' ? s.action : '').text, MAX_ACTION);
     const reason = cleanText(redactIds(typeof s.reason === 'string' ? s.reason : '').text, MAX_REASON);
     if (action.length < 3) continue;
@@ -88,7 +95,6 @@ export function parseMailAnswer(text: string, pc: ParseContext): MailAnswer {
     if (!key || seen.has(key)) continue;
     seen.add(key);
     const cat = typeof s.category === 'string' ? s.category.trim() : '';
-    const dup = typeof s.duplicate_of === 'string' ? s.duplicate_of.trim().toUpperCase() : '';
     if (cat && cat.toLowerCase() !== 'null' && !pc.codes.has(cat)) out.problems.push('unknown suggestion category');
     out.suggestions.push({
       action,

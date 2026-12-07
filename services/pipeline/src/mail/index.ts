@@ -16,7 +16,7 @@ import type { Logger } from '../log.ts';
 import { errorText } from '../log.ts';
 import { DEFAULT_LIMITS, isPdfBytes, planFiles, sha256Hex, sniffImage, toBase64 } from './files.ts';
 import type { MailLimits, PlannedFile } from './files.ts';
-import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, DEFAULT_BODY_CHARS, fileIntro, MAIL_PROMPT_VERSION } from './prompt.ts';
+import { buildMailSystemPrompt, buildMailText, callInstruction, checklistKeys, DEFAULT_BODY_CHARS, fileIntro, MAIL_PROMPT_VERSION, standardKeys } from './prompt.ts';
 import { parseMailAnswer } from './parse.ts';
 import { createAnthropicMailModel, DEFAULT_MAIL_MODEL, DEFAULT_MAX_OUTPUT, mailCost, ModelHttpError } from './model.ts';
 import type { ContentBlock, MailModel, MailReply } from './model.ts';
@@ -107,6 +107,7 @@ export function mailAnalysisSource(deps: MailSourceDeps): JobSource {
       const codes = new Set(c.categories.map((x) => x.code));
       const fieldKeys = new Set(c.sections.flatMap((s) => s.fields.map((f) => f.key)));
       const keys = checklistKeys(c.checklist);
+      const standard = standardKeys(c.checklist);
       const names = new Map(c.categories.map((x) => [x.code, x.name]));
       const mail = buildMailText(c.email, c.files.length, opts.bodyChars);
       let calls = c.job.calls;
@@ -158,7 +159,7 @@ export function mailAnalysisSource(deps: MailSourceDeps): JobSource {
           throw err;
         }
         const labelFiles = new Map(sent.filter((f) => f.label).map((f) => [f.n, f.file.evidence_id]));
-        const answer = parseMailAnswer(reply.text, { labelFiles, codes, fieldKeys, checklist: keys });
+        const answer = parseMailAnswer(reply.text, { labelFiles, codes, fieldKeys, checklist: keys, standard });
         const cost = mailCost(model.provider, model.model, reply.usage);
         log.log('info', 'model_call', {
           job_id: job.id, case_id: job.case_id, stage: 'mail_analysis', model: modelKey, part: i + 1, parts: chunks.length,
