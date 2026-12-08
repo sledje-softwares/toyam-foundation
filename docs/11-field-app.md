@@ -236,9 +236,14 @@ OCR text.
 
 Long-press → Withdraw (within 10 minutes, D19). The message shows "Message withdrawn"; its files disappear for everyone else and cannot be used in reports. Nothing is deleted.
 
+## Case info (D81, 2026-12-08)
+
+Tap the case title in the header (subtitle "Claim … · Case info ›") or ⋮ → "Case info · n files from the insurer". A bottom sheet answers "what is this case and what did the insurer send?": case essentials the operator could already read (insurer, claim no., policy no., incident date, referral note, parties with tap-to-call, their own tasks with due, location, instructions, reason), then **Files from the insurer**: the insurer mail files the office shared with one of their tasks. Images with a copy or an original ≤ 1.5 MB are tiles and open in the viewer (info shows AI description, categories, details; no comment box); PDFs and larger images are rows and open in the system viewer through a short `evidence-view` link (needs a connection; images ≤ 15 MB still open in the viewer). The list is cached per case (`shared:{caseId}`) and refreshed on load and when the sheet opens. Shared files are not thread messages, never tick checklist items and cannot be deleted. Not seen on a phone yet.
+
+
 ## What operators never see
 
-Staff-only messages (orchestrator ↔ office notes, assignment reasons, "report sent") and any file posted in them are filtered out by the database (D32); the app needs no special handling. The phone reads and sends the OCR text of its photos (above) but can never read OCR rows back (RLS). Labels show only as category names and a description (D54); confidence and model are never selected or shown.
+Staff-only messages (orchestrator ↔ office notes, assignment reasons, "report sent") and any file posted in them are filtered out by the database (D32); the app needs no special handling. Insurer mails are never visible; only the attachments the office shared with one of the operator's tasks (D81, Case info). The phone reads and sends the OCR text of its photos (above) but can never read OCR rows back (RLS). Labels show only as category names and a description (D54); confidence and model are never selected or shown.
 
 ## Mark task done
 
