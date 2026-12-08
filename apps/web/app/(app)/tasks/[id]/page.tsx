@@ -24,6 +24,9 @@ import { decidedSummary, openRows } from "@/lib/mail-suggestions";
 import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
 import { MailSuggestionsPanel } from "@/components/mail-suggestions/mail-suggestions-panel";
 import { ChecklistList, type ChecklistRow } from "./checklist-list";
+import { loadInsurerFiles, loadTaskShares } from "@/lib/insurer-files-load";
+import { SharedFilesPanel } from "@/components/tasks/shared-files-panel";
+import { shareTaskFilesAction, unshareTaskFileAction } from "./share-actions";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 
 export const metadata = { title: "Task" };
@@ -164,6 +167,12 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     note: notes.get(i.checklist_item_id) ?? null,
   }));
 
+  // D81: insurer files shared with this task's operator (a failed read shows a line instead of the panel).
+  const [insurerFiles, shares] = await Promise.all([loadInsurerFiles(supabase, c.id), loadTaskShares(supabase, t.id)]);
+  const shareable = insurerFiles === "error" ? [] : insurerFiles.filter((f) => f.shareable);
+  // stopping a share is allowed on any task the user may manage by role / D44 scope, also when it is no longer open
+  const mayUnshare = canManageTask({ role: me.role, userId: me.id, caseOwnerId: c.office_owner_id, taskStatus: "pending" });
+
   const reinvHref = `/tasks/new?case=${encodeURIComponent(c.case_ref)}&kind=reinvestigation&parent=${t.id}`;
 
   return (
@@ -274,6 +283,23 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
             <h3 className="mt-4 text-sm font-semibold">{t.kind === "re_investigation" ? "Request" : "Instructions"}</h3>
             <p className="mt-1 whitespace-pre-wrap text-sm">{t.instructions || <span className="text-text-muted">None.</span>}</p>
           </Section>
+          {(shareable.length > 0 || insurerFiles === "error" || shares === "error" || (shares as unknown[]).length > 0) && (
+            <Section title="Files from the insurer" aside="Shown to the operator in Case info">
+              {insurerFiles === "error" || shares === "error" ? (
+                <p className="text-sm text-danger">The insurer files could not be loaded.</p>
+              ) : (
+                <SharedFilesPanel
+                  taskId={t.id}
+                  files={shareable}
+                  shares={shares}
+                  canShare={canEditItems}
+                  canUnshare={mayUnshare}
+                  shareAction={shareTaskFilesAction}
+                  unshareAction={unshareTaskFileAction}
+                />
+              )}
+            </Section>
+          )}
         </div>
 
         <div className="space-y-5">
