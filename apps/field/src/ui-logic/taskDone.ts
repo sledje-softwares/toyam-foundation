@@ -99,9 +99,26 @@ export function taskDoneOutcome(error: RpcErrorLike | null, remainingOpen: numbe
   if (!error.code || /network|fetch|timed? ?out|abort/i.test(msg)) {
     return { kind: 'error', title: 'Not sent', text: 'Could not reach the office. Nothing was changed. Try again when you have a good connection.' };
   }
+  if (error.code === 'P0001' && /no_files_on_task/.test(msg)) {
+    return { kind: 'error', title: 'Not marked done', text: NO_FILES_TEXT };
+  }
   if (error.code === '42501' || error.code === '22023' || error.code === 'P0002') {
     // messages written by complete_field_task for people (e.g. "This case is no longer open for field work. Ask the office.")
     return { kind: 'error', title: 'Not marked done', text: /cancelled/i.test(msg) ? 'This task was cancelled by the office.' : msg || 'Ask the office.' };
   }
   return { kind: 'error', title: 'Not marked done', text: 'Something went wrong. Try again in a moment.' };
 }
+
+/**
+ * D82: "Mark task done" needs at least one file of the operator on the server. `uploaded` is
+ * my_task_upload_count (null while unknown: the server still decides). Files still on the phone do not count.
+ */
+export function taskDoneGate(uploaded: number | null | undefined, waitingFiles: number): { disabled: boolean; hint: string | null } {
+  if (uploaded == null || uploaded > 0) return { disabled: false, hint: null };
+  if (waitingFiles > 0) {
+    return { disabled: true, hint: `Waiting for ${waitingFiles} ${waitingFiles === 1 ? 'file' : 'files'} to send` };
+  }
+  return { disabled: true, hint: 'Send at least one photo first' };
+}
+
+export const NO_FILES_TEXT = 'Send at least one photo or file first. Files waiting on this phone count once they have been sent.';

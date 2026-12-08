@@ -5,7 +5,7 @@ import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
   addChecklistItem, completeTask, removeChecklistItem, fetchCaseList, fetchCaseTasks, fetchChecklist, fetchHeader, fetchMessages,
-  fetchThreadFiles, markThreadRead,
+  fetchTaskUploadCount, fetchThreadFiles, markThreadRead,
 } from '../../src/cache/fetch';
 import { trimMessages } from '../../src/cache/logic';
 import { drafts } from '../../src/capture/draft';
@@ -23,7 +23,7 @@ import {
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
 import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
 import { statusLine, syncCard } from '../../src/ui-logic/statusLine';
-import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
+import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneGate, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
 import {
   ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, canRemoveItem,
   isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
@@ -371,6 +371,17 @@ export default function CaseScreen() {
   const clockItem = waiting.find((i) => i.client_message_id === clockId) ?? null;
   const clockReason = thread.find((r) => r.clientMessageId === clockId)?.status ?? null;
   const doneItems = taskDoneMenuItems(openTasks, online);
+  // D82: "Mark task done" waits for the first file of mine on the server (re-read when the outbox changes or the thread does)
+  const [uploaded, setUploaded] = useState<number | null>(null);
+  const waitingCount = waiting.reduce((n, w) => n + w.files.length, 0);
+  const shownTaskId = taskOpen && task ? task.id : null;
+  useEffect(() => {
+    if (!shownTaskId || !online) return;
+    let live = true;
+    void fetchTaskUploadCount(shownTaskId).then((n) => { if (live && n !== null) setUploaded(n); });
+    return () => { live = false; };
+  }, [shownTaskId, online, waitingCount, msgs.length]);
+  const gate = taskDoneGate(shownTaskId ? uploaded : null, waitingCount);
   // a bubble is at most 84 % of the screen; minus its padding and border
   const gridWidth = Math.floor(width * 0.84) - 22;
 
@@ -464,6 +475,7 @@ export default function CaseScreen() {
 
   /** Bottom bar "Mark task done": the task on the card (the ⋮ menu lists every open task). */
   function markDone() {
+    if (gate.disabled) { Alert.alert('Not yet', gate.hint ?? ''); return; }
     if (task && taskOpen) askTaskDone(task.id);
   }
 
@@ -524,7 +536,7 @@ export default function CaseScreen() {
       canCapture={attach.kind === 'ready'} note={attach.kind === 'ready' ? null : attach.text}
       onTakePhotos={() => openCamera(null)}
       showDone={taskOpen} donePrimary={doneIsPrimary(progress)} completing={completing} online={online}
-      onDone={markDone}
+      doneDisabled={gate.disabled} doneHint={gate.hint} onDone={markDone}
     />
   );
   // while typing a message the task card steps aside so the thread keeps room

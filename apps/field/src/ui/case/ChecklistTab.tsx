@@ -8,7 +8,7 @@ import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Animated, Image, ScrollView, Text, TextInput, View } from 'react-native';
 import type { ThreadFile } from '../../thread/model';
 import { colors, hairline, radius, s, space, tones, typo } from '../../theme';
-import { doneThumbs, type ChecklistGroups, type ItemRow } from '../../ui-logic/caseScreen';
+import { doneThumbs, photoCountText, type ChecklistGroups, type ItemRow } from '../../ui-logic/caseScreen';
 import { ITEM_MAX } from '../../ui-logic/checklistEdit';
 import type { ChecklistRow, Tone } from '../../ui-logic/offline';
 import { Icon } from '../Icon';
@@ -126,23 +126,30 @@ function NeededRow({ r, first, canCapture, online, busy, info, onShoot, onRemove
   );
 }
 
-function DoneRow({ r, first, evidenceCount, images, online, onOpen }: {
-  r: ItemRow; first: boolean; evidenceCount: number; images: readonly ThreadFile[]; online: boolean;
-  onOpen: (images: ThreadFile[], index: number) => void;
+function DoneRow({ r, first, evidenceCount, images, online, canCapture, onOpen, onShoot }: {
+  r: ItemRow; first: boolean; evidenceCount: number; images: readonly ThreadFile[]; online: boolean; canCapture: boolean;
+  onOpen: (images: ThreadFile[], index: number) => void; onShoot: () => void;
 }) {
   const t = doneThumbs(r, evidenceCount, images);
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: ROW_MIN, paddingHorizontal: space.cardPad, paddingVertical: space.sm, borderTopWidth: first ? 0 : hairline, borderTopColor: colors.border }}>
       <Mark state="done" />
-      <Text style={[typo.body, { flex: 1 }]} numberOfLines={2}>{r.text}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={typo.body} numberOfLines={2}>{r.text}</Text>
+        {t.count > 0 ? <Text style={typo.meta}>{photoCountText(t.count)}</Text> : null}
+      </View>
       {t.shown.length > 0 ? (
         <View style={{ flexDirection: 'row', gap: space.xs }}>
           {t.shown.map((f, i) => (
             <Thumb key={f.key} f={f} online={online} more={i === t.shown.length - 1 ? t.more : 0} onPress={() => onOpen(t.shown, i)} />
           ))}
         </View>
-      ) : t.count > 0 ? (
-        <Text style={typo.meta}>{t.count} {t.count === 1 ? 'file' : 'files'}</Text>
+      ) : null}
+      {canCapture ? (
+        <Button
+          label="Add" icon="camera" variant="secondary" small haptic="light" onPress={onShoot}
+          accessibilityLabel={`Add more to ${r.text}`} accessibilityHint="Opens the camera for this item"
+        />
       ) : null}
     </View>
   );
@@ -256,7 +263,7 @@ export function ChecklistTab({
           {groups.done.length > 0 ? (
             <Section label="Done" first={sections.length === 0}>
               {groups.done.map((r, i) => (
-                <DoneRow key={r.id} r={r} first={i === 0} evidenceCount={count.get(r.id) ?? 0} images={images} online={online} onOpen={onOpenImages} />
+                <DoneRow key={r.id} r={r} first={i === 0} evidenceCount={count.get(r.id) ?? 0} images={images} online={online} canCapture={canCapture} onOpen={onOpenImages} onShoot={() => onShoot(r)} />
               ))}
             </Section>
           ) : null}
