@@ -44,6 +44,7 @@ const key = {
   caseTasks: (id: string) => `tasks:${id}`,
   messages: (id: string) => `messages:${id}`,
   files: (id: string) => `files:${id}`,
+  shared: (id: string) => `shared:${id}`,
   tasks: 'known_tasks',
   reads: 'local_reads',
   delivered: 'delivered_items',
@@ -88,6 +89,9 @@ export class CaseCache {
   getMessages(id: string) { return this.read<Msg[]>(key.messages(id)); }
   putMessages(id: string, msgs: Msg[]) { return this.write(key.messages(id), trimMessages(msgs)); }
   getFiles(id: string) { return this.read<ThreadFiles>(key.files(id)); }
+  /** D81: insurer files shared with this operator (Case info); kept for offline like the header. */
+  getShared(id: string) { return this.read<ServerFile[]>(key.shared(id)); }
+  putShared(id: string, files: ServerFile[]) { return this.write(key.shared(id), files); }
   /** Only the files of the cached messages are kept. */
   putFiles(id: string, f: ThreadFiles, msgs: readonly Pick<Msg, 'id'>[]) {
     const ids = new Set(msgs.map((m) => m.id));
