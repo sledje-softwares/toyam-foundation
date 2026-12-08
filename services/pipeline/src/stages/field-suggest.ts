@@ -15,6 +15,7 @@ export function createFieldSuggestStage(deps: { db: PipelineDb; templates: Templ
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
+    if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
     if (!ev.template_id) return { status: 'skipped', reason: 'case_has_no_template' };
     // independent reads, one round trip (the template is cached, so it costs nothing when warm)
     const [wanted, currentOcr, ctx, matches, labels] = await Promise.all([

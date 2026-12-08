@@ -305,6 +305,7 @@ export function createLabelStage(deps: LabelDeps) {
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
+    if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
     if (ev.evidence_type !== 'photo' && ev.evidence_type !== 'document' && ev.evidence_type !== 'video') return { status: 'skipped', reason: `unsupported_type_${ev.evidence_type}` };
 
     const v = job.pipeline_version;

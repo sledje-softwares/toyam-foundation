@@ -180,6 +180,8 @@ describe('label stage: input', () => {
     const s = setup();
     s.db.evidence.set('e1', evidence({ withdrawn_at: '2026-11-18T10:00:00Z' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'withdrawn' });
+    s.db.evidence.set('e1', evidence({ deleted_at: '2026-12-08T10:00:00Z' }));   // D80
+    assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'deleted' });
     s.db.evidence.set('e1', evidence({ evidence_type: 'audio', mime_type: 'audio/m4a' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'unsupported_type_audio' });
     assert.deepEqual(await s.run(job({ evidence_id: 'nope' })), { status: 'skipped', reason: 'evidence_not_found' });

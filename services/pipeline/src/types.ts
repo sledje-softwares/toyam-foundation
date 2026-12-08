@@ -29,6 +29,7 @@ export interface Evidence {
   sha256: string;
   size_bytes: number | null;
   withdrawn_at: string | null;
+  deleted_at?: string | null;          // D80: deleted by its operator (restore re-queues the skipped jobs)
   template_id: string | null;          // the case's template version
   original_filename?: string | null;
   media_info?: { duration_ms?: number | null } | null;   // D74: videos (may be null)

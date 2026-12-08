@@ -28,6 +28,7 @@ export function createOcrStage(deps: {
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
+    if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
     const [wanted, current] = await Promise.all([deps.db.ocrWanted(ev.id), deps.db.getCurrentOcr(ev.id)]);
     if (!wanted) return { status: 'skipped', reason: 'ocr_not_wanted' };
     if (current.some((r) => r.engine === PDF_TEXT_ENGINE && r.text.trim() !== '')) return { status: 'skipped', reason: 'pdf_text_layer' };

@@ -85,8 +85,8 @@ function gateway(authHeader: string): Gateway {
     },
     async suggestions(caseId) {
       const { data, error } = await caller
-        .from('field_suggestions').select('evidence_id, field_id, value, status, evidence!inner(case_id, withdrawn_at, relevance)')
-        .eq('evidence.case_id', caseId).is('evidence.withdrawn_at', null).neq('evidence.relevance', 'not_relevant').neq('status', 'rejected')
+        .from('field_suggestions').select('evidence_id, field_id, value, status, evidence!inner(case_id, withdrawn_at, deleted_at, relevance)')
+        .eq('evidence.case_id', caseId).is('evidence.withdrawn_at', null).is('evidence.deleted_at', null).neq('evidence.relevance', 'not_relevant').neq('status', 'rejected')
         .limit(MAX_ROWS);
       return { data: data?.map((r) => ({ evidence_id: r.evidence_id, field_id: r.field_id, value: r.value, status: r.status })) ?? null, error };
     },
@@ -105,8 +105,8 @@ function gateway(authHeader: string): Gateway {
     async evidence(caseId) {
       const { data, error } = await caller
         .from('evidence')
-        .select('id, case_id, evidence_type, relevance, withdrawn_at, server_received_at, device_captured_at, original_filename, task_id')
-        .eq('case_id', caseId).is('withdrawn_at', null).neq('relevance', 'not_relevant').neq('evidence_type', 'note')
+        .select('id, case_id, evidence_type, relevance, withdrawn_at, deleted_at, server_received_at, device_captured_at, original_filename, task_id')
+        .eq('case_id', caseId).is('withdrawn_at', null).is('deleted_at', null).neq('relevance', 'not_relevant').neq('evidence_type', 'note')
         .order('server_received_at', { ascending: true }).order('id', { ascending: true })
         .limit(MAX_ROWS);
       return { data, error };

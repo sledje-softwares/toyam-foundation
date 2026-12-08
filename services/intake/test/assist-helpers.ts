@@ -81,6 +81,7 @@ export const evidenceRows: EvidenceRow[] = [
   { id: ev(5), case_id: OTHER_CASE, evidence_type: 'photo', relevance: 'relevant', withdrawn_at: null, server_received_at: '2026-11-20T10:12:00Z' },
   { id: ev(6), case_id: CASE, evidence_type: 'photo', relevance: 'relevant', withdrawn_at: null, server_received_at: '2026-11-20T10:20:00Z' },
   { id: ev(7), case_id: CASE, evidence_type: 'note', relevance: 'unreviewed', withdrawn_at: null, server_received_at: '2026-11-20T10:21:00Z' },
+  { id: ev(8), case_id: CASE, evidence_type: 'photo', relevance: 'relevant', withdrawn_at: null, deleted_at: '2026-12-08T00:00:00Z', server_received_at: '2026-11-20T10:22:00Z' },   // D80 deleted by its operator
 ];
 export const labelRows: LabelRow[] = [
   { evidence_id: ev(1), category_id: cat(1), is_active: true, description: 'Front bumper damaged; car parked beside a wall.', created_at: '2026-11-20T10:01:00Z' },

@@ -15,6 +15,7 @@ export function createTextExtractStage(deps: { db: PipelineDb; store: ObjectStor
     const ev = await deps.db.getEvidence(job.evidence_id);
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
+    if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
     if (!isPdf(ev.mime_type)) return { status: 'skipped', reason: 'not_pdf' };
     if (!ev.storage_path) return { status: 'skipped', reason: 'no_file' };
     const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxBytes, signal });

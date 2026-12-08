@@ -65,6 +65,8 @@ export interface EvidenceRow {
   evidence_type: string;
   relevance: string | null;
   withdrawn_at: string | null;
+  /** D80: deleted by the operator who sent it (optional for older callers). */
+  deleted_at?: string | null;
   server_received_at: string;
   device_captured_at?: string | null;
   original_filename?: string | null;
@@ -264,10 +266,10 @@ export interface FileModel {
   taskTitle: string | null;
 }
 
-/** Files that can be cited: this case, not withdrawn, not `not_relevant`, not notes. */
+/** Files that can be cited: this case, not withdrawn, not deleted by the operator (D80), not `not_relevant`, not notes. */
 export function usableEvidence(rows: EvidenceRow[], caseId: string): EvidenceRow[] {
   return rows
-    .filter((e) => e.case_id === caseId && !e.withdrawn_at && e.relevance !== 'not_relevant' && e.evidence_type !== 'note')
+    .filter((e) => e.case_id === caseId && !e.withdrawn_at && !e.deleted_at && e.relevance !== 'not_relevant' && e.evidence_type !== 'note')
     .sort((a, b) => (a.server_received_at < b.server_received_at ? -1 : a.server_received_at > b.server_received_at ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 

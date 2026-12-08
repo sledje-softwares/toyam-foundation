@@ -40,6 +40,8 @@ describe('text_extract (real pdf.js)', () => {
     assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'not_pdf' });
     s = setup(makePdf([['x']]), { withdrawn_at: '2026-11-18T00:00:00Z' });
     assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'withdrawn' });
+    s = setup(makePdf([['x']]), { deleted_at: '2026-12-08T00:00:00Z' });   // D80
+    assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'deleted' });
   });
 
   test('hash mismatch fails the job', async () => {
