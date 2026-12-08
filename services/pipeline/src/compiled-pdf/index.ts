@@ -66,8 +66,9 @@ function must(op: string, r: Res): any {
 export function createSupabaseCompiledDb(sb: CompiledSupabase): CompiledDb {
   return {
     async claim(limit, worker, leaseMinutes) {
-      return ((must('claim_compiled_pdf_jobs', await sb.rpc('claim_compiled_pdf_jobs', { p_limit: limit, p_worker: worker, p_lease_minutes: leaseMinutes }))
-        as CompiledJob[] | null) ?? []);
+      const rows: CompiledJob[] | null = must('claim_compiled_pdf_jobs',
+        await sb.rpc('claim_compiled_pdf_jobs', { p_limit: limit, p_worker: worker, p_lease_minutes: leaseMinutes }));
+      return rows ?? [];
     },
     async context(jobId) {
       return must('compiled_pdf_context', await sb.rpc('compiled_pdf_context', { p_job_id: jobId })) as CompiledContext;
