@@ -23,7 +23,7 @@ import {
 import { checklistView, clockSheetView, freshnessView, type ChecklistRow } from '../../src/ui-logic/offline';
 import { progressSummaryFromRows } from '../../src/ui-logic/progressSummary';
 import { statusLine, syncCard } from '../../src/ui-logic/statusLine';
-import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneGate, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
+import { OFFLINE_TEXT, OFFLINE_TITLE, taskDoneConfirm, taskDoneGate, uploadCountFor, taskDoneMenuItems, taskDoneOutcome } from '../../src/ui-logic/taskDone';
 import {
   ADD_OFFLINE_TEXT, REMOVE_CONFIRM, REMOVE_OFFLINE_TEXT, addAttempt, addItemOutcome, canRemoveItem,
   isAddedByYou, itemTextProblem, removeItemOutcome, type AddAttempt,
@@ -372,16 +372,16 @@ export default function CaseScreen() {
   const clockReason = thread.find((r) => r.clientMessageId === clockId)?.status ?? null;
   const doneItems = taskDoneMenuItems(openTasks, online);
   // D82: "Mark task done" waits for the first file of mine on the server (re-read when the outbox changes or the thread does)
-  const [uploaded, setUploaded] = useState<number | null>(null);
+  const [uploadedFor, setUploadedFor] = useState<{ taskId: string; n: number } | null>(null);
   const waitingCount = waiting.reduce((n, w) => n + w.files.length, 0);
   const doneGateTaskId = taskOpen && task ? task.id : null;
   useEffect(() => {
     if (!doneGateTaskId || !online) return;
     let live = true;
-    void fetchTaskUploadCount(doneGateTaskId).then((n) => { if (live && n !== null) setUploaded(n); });
+    void fetchTaskUploadCount(doneGateTaskId).then((n) => { if (live && n !== null) setUploadedFor({ taskId: doneGateTaskId, n }); });
     return () => { live = false; };
   }, [doneGateTaskId, online, waitingCount, msgs.length]);
-  const gate = taskDoneGate(doneGateTaskId ? uploaded : null, waitingCount);
+  const gate = taskDoneGate(uploadCountFor(uploadedFor, doneGateTaskId), waitingCount);
   // a bubble is at most 84 % of the screen; minus its padding and border
   const gridWidth = Math.floor(width * 0.84) - 22;
 

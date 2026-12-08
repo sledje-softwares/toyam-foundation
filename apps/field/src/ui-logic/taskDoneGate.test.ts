@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { photoCountText } from './caseScreen';
-import { taskDoneGate, taskDoneOutcome } from './taskDone';
+import { taskDoneGate, uploadCountFor, taskDoneOutcome } from './taskDone';
 
 describe('D82 task done gate', () => {
   it('is open when a file reached the server or the count is unknown', () => {
@@ -20,5 +20,11 @@ describe('D82 task done gate', () => {
   it('counts photos per item', () => {
     expect(photoCountText(1)).toBe('1 photo');
     expect(photoCountText(3)).toBe('3 photos');
+  });
+  it('ignores a count read for another task', () => {
+    expect(uploadCountFor({ taskId: 'a', n: 2 }, 'a')).toBe(2);
+    expect(uploadCountFor({ taskId: 'a', n: 2 }, 'b')).toBeNull();
+    expect(uploadCountFor(null, 'a')).toBeNull();
+    expect(uploadCountFor({ taskId: 'a', n: 2 }, null)).toBeNull();
   });
 });

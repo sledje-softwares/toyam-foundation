@@ -122,3 +122,8 @@ export function taskDoneGate(uploaded: number | null | undefined, waitingFiles: 
 }
 
 export const NO_FILES_TEXT = 'Send at least one photo or file first. Files waiting on this phone count once they have been sent.';
+
+/** D82: a count read for another task is never used (switching tasks starts unknown until the refetch answers). */
+export function uploadCountFor(read: { taskId: string; n: number } | null, taskId: string | null): number | null {
+  return read && taskId && read.taskId === taskId ? read.n : null;
+}
