@@ -374,14 +374,14 @@ export default function CaseScreen() {
   // D82: "Mark task done" waits for the first file of mine on the server (re-read when the outbox changes or the thread does)
   const [uploaded, setUploaded] = useState<number | null>(null);
   const waitingCount = waiting.reduce((n, w) => n + w.files.length, 0);
-  const shownTaskId = taskOpen && task ? task.id : null;
+  const doneGateTaskId = taskOpen && task ? task.id : null;
   useEffect(() => {
-    if (!shownTaskId || !online) return;
+    if (!doneGateTaskId || !online) return;
     let live = true;
-    void fetchTaskUploadCount(shownTaskId).then((n) => { if (live && n !== null) setUploaded(n); });
+    void fetchTaskUploadCount(doneGateTaskId).then((n) => { if (live && n !== null) setUploaded(n); });
     return () => { live = false; };
-  }, [shownTaskId, online, waitingCount, msgs.length]);
-  const gate = taskDoneGate(shownTaskId ? uploaded : null, waitingCount);
+  }, [doneGateTaskId, online, waitingCount, msgs.length]);
+  const gate = taskDoneGate(doneGateTaskId ? uploaded : null, waitingCount);
   // a bubble is at most 84 % of the screen; minus its padding and border
   const gridWidth = Math.floor(width * 0.84) - 22;
 
