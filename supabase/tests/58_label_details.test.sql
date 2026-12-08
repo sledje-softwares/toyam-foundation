@@ -64,8 +64,10 @@ select has_column('public', 'evidence_labels', 'details', '[2] evidence_labels h
 select col_type_is('public', 'evidence_labels', 'details', 'jsonb', '[3] ... of type jsonb');
 select has_column('public', 'v_field_evidence_labels', 'details', '[4] the field view has a details column');
 select is((select column_name::text from information_schema.columns
-            where table_schema = 'public' and table_name = 'v_field_evidence_labels' order by ordinal_position desc limit 1),
-    'details', '[5] ... appended as the last column (old clients keep working)');
+            where table_schema = 'public' and table_name = 'v_field_evidence_labels'
+              and ordinal_position = (select ordinal_position + 1 from information_schema.columns
+                                       where table_schema = 'public' and table_name = 'v_field_evidence_labels' and column_name = 'transcript_en')),
+    'details', '[5] ... appended after transcript_en (old clients keep working; D84 appends its columns after it)');
 
 -- [6-18] shape check
 select lives_ok($$select pg_temp.ins(jsonb_build_array(

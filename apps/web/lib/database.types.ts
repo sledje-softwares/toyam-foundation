@@ -685,14 +685,14 @@ isOneToOne: false
                   ]
                 },"checklist_templates": {
                   Row: {
-                    "claim_type": Database["public"]['Enums']["claim_type"],"created_at": string,"id": string,"insurer_id": string | null,"is_active": boolean,"name": string,"updated_at": string,"version": number
+                    "claim_type": Database["public"]['Enums']["claim_type"],"created_at": string,"default_intention": string | null,"id": string,"insurer_id": string | null,"is_active": boolean,"name": string,"updated_at": string,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "claim_type": Database["public"]['Enums']["claim_type"],"created_at"?: string,"id"?: string,"insurer_id"?: string | null,"is_active"?: boolean,"name": string,"updated_at"?: string,"version"?: number
+                    "claim_type": Database["public"]['Enums']["claim_type"],"created_at"?: string,"default_intention"?: string | null,"id"?: string,"insurer_id"?: string | null,"is_active"?: boolean,"name": string,"updated_at"?: string,"version"?: number
                   }
                   Update: {
-                    "claim_type"?: Database["public"]['Enums']["claim_type"],"created_at"?: string,"id"?: string,"insurer_id"?: string | null,"is_active"?: boolean,"name"?: string,"updated_at"?: string,"version"?: number
+                    "claim_type"?: Database["public"]['Enums']["claim_type"],"created_at"?: string,"default_intention"?: string | null,"id"?: string,"insurer_id"?: string | null,"is_active"?: boolean,"name"?: string,"updated_at"?: string,"version"?: number
                   }
                   Relationships: [
                     {
@@ -1137,14 +1137,14 @@ isOneToOne: false
                   ]
                 },"evidence_labels": {
                   Row: {
-                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"details": Json | null,"evidence_id": string,"id": string,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null,"transcript_en": string | null
+                    "category_id": string,"confidence": number | null,"created_at": string,"created_by": string | null,"description": string | null,"detail_reason": string | null,"details": Json | null,"evidence_id": string,"id": string,"intention_answered": string | null,"intention_note": string | null,"is_active": boolean,"model": string | null,"needs_detail": boolean | null,"pipeline_version": string | null,"source": Database["public"]['Enums']["label_source"],"transcript": string | null,"transcript_en": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id": string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
+                    "category_id": string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id": string,"id"?: string,"intention_answered"?: string | null,"intention_note"?: string | null,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source": Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
                   }
                   Update: {
-                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id"?: string,"id"?: string,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
+                    "category_id"?: string,"confidence"?: number | null,"created_at"?: string,"created_by"?: string | null,"description"?: string | null,"detail_reason"?: string | null,"details"?: Json | null,"evidence_id"?: string,"id"?: string,"intention_answered"?: string | null,"intention_note"?: string | null,"is_active"?: boolean,"model"?: string | null,"needs_detail"?: boolean | null,"pipeline_version"?: string | null,"source"?: Database["public"]['Enums']["label_source"],"transcript"?: string | null,"transcript_en"?: string | null
                   }
                   Relationships: [
                     {
@@ -2053,14 +2053,14 @@ isOneToOne: false
                   ]
                 },"tasks": {
                   Row: {
-                    "assignee_id": string | null,"case_id": string,"completed_at": string | null,"created_at": string,"created_by": string | null,"due_at": string | null,"id": string,"instructions": string | null,"kind": Database["public"]['Enums']["task_kind"],"location_lat": number | null,"location_lng": number | null,"location_text": string | null,"parent_task_id": string | null,"reason": string | null,"started_at": string | null,"status": Database["public"]['Enums']["task_status"],"title": string,"updated_at": string
+                    "assignee_id": string | null,"case_id": string,"completed_at": string | null,"created_at": string,"created_by": string | null,"due_at": string | null,"id": string,"instructions": string | null,"intention": string | null,"kind": Database["public"]['Enums']["task_kind"],"location_lat": number | null,"location_lng": number | null,"location_text": string | null,"parent_task_id": string | null,"reason": string | null,"started_at": string | null,"status": Database["public"]['Enums']["task_status"],"title": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "assignee_id"?: string | null,"case_id": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"due_at"?: string | null,"id"?: string,"instructions"?: string | null,"kind"?: Database["public"]['Enums']["task_kind"],"location_lat"?: number | null,"location_lng"?: number | null,"location_text"?: string | null,"parent_task_id"?: string | null,"reason"?: string | null,"started_at"?: string | null,"status"?: Database["public"]['Enums']["task_status"],"title": string,"updated_at"?: string
+                    "assignee_id"?: string | null,"case_id": string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"due_at"?: string | null,"id"?: string,"instructions"?: string | null,"intention"?: string | null,"kind"?: Database["public"]['Enums']["task_kind"],"location_lat"?: number | null,"location_lng"?: number | null,"location_text"?: string | null,"parent_task_id"?: string | null,"reason"?: string | null,"started_at"?: string | null,"status"?: Database["public"]['Enums']["task_status"],"title": string,"updated_at"?: string
                   }
                   Update: {
-                    "assignee_id"?: string | null,"case_id"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"due_at"?: string | null,"id"?: string,"instructions"?: string | null,"kind"?: Database["public"]['Enums']["task_kind"],"location_lat"?: number | null,"location_lng"?: number | null,"location_text"?: string | null,"parent_task_id"?: string | null,"reason"?: string | null,"started_at"?: string | null,"status"?: Database["public"]['Enums']["task_status"],"title"?: string,"updated_at"?: string
+                    "assignee_id"?: string | null,"case_id"?: string,"completed_at"?: string | null,"created_at"?: string,"created_by"?: string | null,"due_at"?: string | null,"id"?: string,"instructions"?: string | null,"intention"?: string | null,"kind"?: Database["public"]['Enums']["task_kind"],"location_lat"?: number | null,"location_lng"?: number | null,"location_text"?: string | null,"parent_task_id"?: string | null,"reason"?: string | null,"started_at"?: string | null,"status"?: Database["public"]['Enums']["task_status"],"title"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -2184,7 +2184,7 @@ isOneToOne: false
                   ]
                 },"v_field_evidence_labels": {
                   Row: {
-                    "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"details": Json | null,"evidence_id": string,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null,"transcript": string | null,"transcript_en": string | null
+                    "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"details": Json | null,"evidence_id": string,"intention_answered": string | null,"intention_note": string | null,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null,"transcript": string | null,"transcript_en": string | null
                   }
                   ComputedFields: never
                   Relationships: [
@@ -2372,7 +2372,7 @@ isOneToOne: false
             }[]
                            },
 "create_field_task":
-{ Args: { "p_assignee_id": string,"p_case_id": string,"p_checklist_template_id"?: string,"p_due_at"?: string,"p_instructions"?: string,"p_items"?: Json,"p_kind"?: Database["public"]['Enums']["task_kind"],"p_location_text"?: string,"p_parent_task_id"?: string,"p_reason"?: string,"p_title": string }; Returns: string
+{ Args: { "p_assignee_id": string,"p_case_id": string,"p_checklist_template_id"?: string,"p_due_at"?: string,"p_instructions"?: string,"p_intention"?: string,"p_items"?: Json,"p_kind"?: Database["public"]['Enums']["task_kind"],"p_location_text"?: string,"p_parent_task_id"?: string,"p_reason"?: string,"p_title": string }; Returns: string
                            },
 "create_report_version":
 { Args: { "p_case_id": string,"p_files": Json,"p_notes"?: string,"p_photos": Json,"p_report_id": string,"p_values_token": string }; Returns: Json
@@ -2597,7 +2597,7 @@ isOneToOne: false
 { Args: { "p_assist": Json,"p_case_id": string,"p_expected": Json,"p_values": Json }; Returns: Json
                            },
 "save_checklist_template":
-{ Args: { "p_claim_type": Database["public"]['Enums']["claim_type"],"p_expected_version": number,"p_insurer_id": string,"p_items": Json,"p_name": string,"p_template_id": string }; Returns: {
+{ Args: { "p_claim_type": Database["public"]['Enums']["claim_type"],"p_default_intention"?: string,"p_expected_version": number,"p_insurer_id": string,"p_items": Json,"p_name": string,"p_template_id": string }; Returns: {
               "id": string,"version": number
             }[]
                            },
@@ -2609,6 +2609,9 @@ isOneToOne: false
                            },
 "set_report_photo_choices":
 { Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
+                           },
+"set_task_intention":
+{ Args: { "p_intention": string,"p_task_id": string }; Returns: boolean
                            },
 "skip_pending_email_analysis":
 { Args: { "p_reason"?: string }; Returns: number

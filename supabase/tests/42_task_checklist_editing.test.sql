@@ -85,7 +85,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.proname = 'create_field_task'), 1, '[10] one create_field_task (no ambiguous overload)');
 select ok(not has_function_privilege('anon',
-    'public.create_field_task(uuid, uuid, text, text, uuid, public.task_kind, timestamptz, text, uuid, text, jsonb)', 'execute')
+    'public.create_field_task(uuid, uuid, text, text, uuid, public.task_kind, timestamptz, text, uuid, text, jsonb, text)', 'execute')
       and not has_function_privilege('anon', 'public.add_task_checklist_item(uuid, text, uuid, boolean, uuid)', 'execute')
       and not has_function_privilege('anon', 'public.update_task_checklist_item(uuid, text, uuid, boolean)', 'execute')
       and not has_function_privilege('anon', 'public.remove_task_checklist_item(uuid)', 'execute')
