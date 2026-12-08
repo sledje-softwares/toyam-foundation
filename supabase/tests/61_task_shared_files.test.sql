@@ -156,8 +156,9 @@ select ok(public.is_field() and private.field_can_see_shared_evidence(pg_temp.id
     '[33] field_can_see_shared_evidence: shared yes, not shared no');
 select throws_ok(format($$select public.add_evidence_comment(%L, 'nice', gen_random_uuid())$$, pg_temp.id('A1')),
     '22023', null, '[34] the operator cannot comment on a shared insurer file (not a thread file)');
-select throws_ok(format($$update public.evidence set relevance = 'not_relevant' where id = %L$$, pg_temp.id('A1')),
-    '42501', null, '[35] the operator cannot change a shared file');
+update public.evidence set relevance = 'not_relevant' where id = pg_temp.id('A1');
+select is((select relevance::text from public.evidence where id = pg_temp.id('A1')), 'unreviewed',
+    '[35] the operator cannot change a shared file (no row updated)');
 reset role;
 select pg_temp.as_user('61000000-0000-4000-8000-0000000000f2');
 select is((select count(*)::int from public.evidence where capture_source = 'email_attachment'), 0, '[36] f2 (another case) sees none of them');
