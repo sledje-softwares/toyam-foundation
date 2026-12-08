@@ -537,3 +537,54 @@ describe('template context', () => {
     assert.ok(!ctx.system.includes('The investigation report has these fields'));
   });
 });
+
+
+describe('label stage: task intention (D84)', () => {
+  const INTENT = 'Confirm the damage matches a rear-end hit. Read the chassis number.';
+
+  test('a file on a task with an intention: suffix after the instruction, system prompt unchanged, verdict + note recorded', async () => {
+    const plain = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    withCopy(plain.db, plain.store);
+    await plain.run(job());
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]], [], { description: 'Rear bumper pushed in.', intention_answered: 'Partly', intention_note: 'Rear damage fits; chassis plate not shown.' })] });
+    s.db.evidence.set('e1', evidence({ task_intention: INTENT }));
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    const req = s.primary.requests[0];
+    assert.equal(req.system, plain.primary.requests[0].system, 'the cached system prompt is the same with or without an intention');
+    assert.ok(req.instruction.startsWith('Label this image.\n'));
+    assert.ok(req.instruction.includes('<task_intention>\n' + INTENT + '\n</task_intention>'));
+    assert.ok(req.instruction.includes('focus, not a limit'));
+    assert.equal(plain.primary.requests[0].instruction, 'Label this image.', 'no intention: the request is as before');
+    const r = s.db.recorded[0].result;
+    assert.equal(r.intention_answered, 'partly');
+    assert.equal(r.intention_note, 'Rear damage fits; chassis plate not shown.');
+    assert.equal(r.description, 'Rear bumper pushed in.', 'the normal description is kept');
+    assert.equal('intention_answered' in plain.db.recorded[0].result, false, 'no intention: nothing extra recorded');
+  });
+
+  test('the escalation model gets the intention too and its verdict is the one recorded', async () => {
+    const s = setup({
+      primary: [answer([['vehicle_photo', 0.3]], [], { intention_answered: 'no', intention_note: 'Too dark.' })],
+      escalation: [answer([['vehicle_photo', 0.9]], [], { intention_answered: 'yes', intention_note: 'Chassis no. readable.' })],
+    });
+    s.db.evidence.set('e1', evidence({ task_intention: INTENT }));
+    withCopy(s.db, s.store);
+    withCopy(s.db, s.store, 1024);
+    assert.deepEqual(await s.run(job()), { status: 'done', reason: 'escalated' });
+    assert.ok(s.escalation!.requests[0].instruction.includes('<task_intention>'));
+    assert.ok(s.escalation!.requests[0].instruction.startsWith(TRANSCRIBE_INSTRUCTION));
+    const rec = s.db.recorded[0];
+    assert.equal(rec.result.intention_answered, 'yes');
+    assert.equal(rec.superseded?.intention_answered, 'no');
+  });
+
+  test('a missing verdict keeps the labels (the answer is still usable)', async () => {
+    const s = setup({ primary: [answer([['vehicle_photo', 0.95]])] });
+    s.db.evidence.set('e1', evidence({ task_intention: INTENT }));
+    withCopy(s.db, s.store);
+    assert.deepEqual(await s.run(job()), { status: 'done' });
+    assert.equal(s.db.recorded[0].result.labels[0].code, 'vehicle_photo');
+    assert.equal(s.db.recorded[0].result.intention_answered, undefined);
+  });
+});
