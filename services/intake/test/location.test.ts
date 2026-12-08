@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import {
   cleanPlace, formatCoords, formatIstStamp, knownCaptureTime, locationLine, locationParts, mapsUrl,
 } from '../../../supabase/functions/_shared/location/line.ts';
-import { dmsToDegrees, exifTimeToIso, findExifTiff, readJpegExifLocation } from '../../../supabase/functions/_shared/location/exif.ts';
+import { attachmentLocation, dmsToDegrees, exifTimeToIso, findExifTiff, readJpegExifLocation } from '../../../supabase/functions/_shared/location/exif.ts';
 import { exifApp1, exifLocalTime, withExif } from '../../../supabase/functions/_shared/location/exif-write.ts';
 
 // A tiny JPEG structure: SOI, JFIF APP0, a DQT-like segment, SOS with two bytes of "data", EOI.
@@ -167,5 +167,24 @@ describe('D79 EXIF read / write', () => {
     assert.equal(exifLocalTime('2026-12-07T20:00:00Z', -300)?.offset, '-05:00');
     assert.equal(exifTimeToIso('1999:01:01 00:00:00', null, 330, Date.now()), null);
     assert.equal(exifTimeToIso('2026:12:07 14:32:05', null, 330, Date.parse('2027-01-01')), '2026-12-07T09:02:05.000Z');
+  });
+});
+
+describe('D79 insurer attachment location', () => {
+  const sha = 'ab'.repeat(32);
+  it('JPEG with GPS and a zone-less time: IST', () => {
+    const img = withExif(jpeg(APP0, SCAN), exifApp1({ latitude: 28.6139, longitude: 77.209, capturedAt: '2026-12-06T08:00:00Z', offsetMin: 330 }))!;
+    // drop the offset tag effect: the writer always writes one, so this checks the offset path; zone-less is covered by exifTimeToIso
+    const loc = attachmentLocation(sha, 'image/jpeg', img, Date.parse('2027-01-01'));
+    assert.ok(loc && Math.abs(loc.latitude - 28.6139) < 1e-6);
+    assert.equal(loc?.takenAt, '2026-12-06T08:00:00.000Z');
+  });
+  it('no GPS, not a JPEG, bad hash: null', () => {
+    const noGps = withExif(jpeg(SCAN), exifApp1({ capturedAt: '2026-12-06T08:00:00Z' }))!;
+    assert.equal(attachmentLocation(sha, 'image/jpeg', noGps, Date.now()), null);
+    const img = withExif(jpeg(SCAN), exifApp1({ latitude: 1, longitude: 2 }))!;
+    assert.equal(attachmentLocation(sha, 'application/pdf', img, Date.now()), null);
+    assert.equal(attachmentLocation('XYZ', 'image/jpeg', img, Date.now()), null);
+    assert.equal(attachmentLocation(sha, 'image/JPEG', img, Date.now())?.takenAt, null);
   });
 });

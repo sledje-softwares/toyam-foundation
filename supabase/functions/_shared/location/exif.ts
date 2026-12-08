@@ -204,3 +204,25 @@ export function exifTimeToIso(value: string | null, offset: string | null, defau
   if (!(ms > Date.UTC(2000, 0, 1)) || ms > nowMs + 86_400_000) return null;
   return new Date(ms).toISOString();
 }
+
+/** What record_attachment_location() takes for one insurer attachment. */
+export interface AttachmentLocation {
+  sha256: string;
+  latitude: number;
+  longitude: number;
+  /** ISO, or null when the EXIF had no usable date. */
+  takenAt: string | null;
+}
+
+const JPEG_MIME = /^image\/(jpe?g|pjpeg)$/i;
+
+/**
+ * D79: the EXIF location of an insurer attachment (JPEG only; insurer times without a zone are read as IST), or
+ * null when the file has no GPS. A position without a time is still returned.
+ */
+export function attachmentLocation(sha256: string, mime: string | null | undefined, bytes: Uint8Array, nowMs: number): AttachmentLocation | null {
+  if (!JPEG_MIME.test(mime ?? '') || !/^[0-9a-f]{64}$/.test(sha256)) return null;
+  const r = readJpegExifLocation(bytes.subarray(0, EXIF_HEAD_BYTES));
+  if (r.latitude === null || r.longitude === null) return null;
+  return { sha256, latitude: r.latitude, longitude: r.longitude, takenAt: exifTimeToIso(r.dateTime, r.offset, 330, nowMs) };
+}

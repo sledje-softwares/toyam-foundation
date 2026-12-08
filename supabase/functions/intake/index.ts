@@ -28,6 +28,7 @@ import PostalMime from 'npm:postal-mime@4.2.1';
 import { createClient } from 'npm:@supabase/supabase-js@2.119.0';
 import { mapLimit } from '../_shared/concurrency.ts';
 import { safeText } from '../_shared/text-safe.ts';
+import { attachmentLocation } from '../_shared/location/exif.ts';
 import { failureMessageId, isPermanentDbError, quickHeaders } from '../_shared/intake/failure.ts';
 import { processEmail } from '../_shared/intake/index.ts';
 import { bytesOf, fromPostalMime, gmailNumber, sha256Hex } from '../_shared/intake/mime.ts';
@@ -255,8 +256,18 @@ Deno.serve(async (req) => {
     await mapLimit(parts, ATTACHMENT_UPLOADS, async (part, i) => {
       const a = email.attachments[i];
       const path = `emails/att/${a.sha256}${extension(a.filename, a.mimeType)}`;
-      await put(path, bytesOf(part.content), a.mimeType);
+      const bytes = bytesOf(part.content);
+      await put(path, bytes, a.mimeType);
       a.storagePath = path;
+      // D79: an insurer photo's own EXIF GPS, recorded before intake_ingest links it as evidence. Best effort:
+      // a failure only means the office sees no location line for this file.
+      const loc = attachmentLocation(a.sha256, a.mimeType, bytes, Date.now());
+      if (loc) {
+        const { error } = await db.rpc('record_attachment_location', {
+          p_sha256: loc.sha256, p_latitude: loc.latitude, p_longitude: loc.longitude, p_taken_at: loc.takenAt,
+        });
+        if (error) console.error(JSON.stringify({ fn: 'intake', attachment_location: a.sha256, error: error.message }));
+      }
     });
     const cfg = { ...(await intakeConfig()), trusted_authserv_ids: trustedFor(reprocess ? null : req.headers.get('x-intake-via')) };
     let decision;
