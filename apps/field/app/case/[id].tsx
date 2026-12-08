@@ -1,11 +1,11 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, Linking, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
   addChecklistItem, completeTask, removeChecklistItem, fetchCaseList, fetchCaseTasks, fetchChecklist, fetchHeader, fetchMessages,
-  fetchThreadFiles, markThreadRead,
+  fetchThreadFiles, markThreadRead, fetchSharedFiles, fetchFileLink,
 } from '../../src/cache/fetch';
 import { trimMessages } from '../../src/cache/logic';
 import { drafts } from '../../src/capture/draft';
@@ -13,8 +13,11 @@ import { attachState } from '../../src/capture/context';
 import { NO_TASK_TEXT } from '../../src/capture/item';
 import { useCaptureContext } from '../../src/capture/useCaptureContext';
 import {
-  confirmedIds, deliveryItems, mergeThread, newlyStored, readMark, stableOrder, trackDelivery, type ThreadFile, type ThreadRow,
+  confirmedIds, deliveryItems, mergeThread, newlyStored, readMark, sharedThreadFiles, stableOrder, trackDelivery, type ServerFile, type ThreadFile,
+  type ThreadRow,
 } from '../../src/thread/model';
+import { caseInfoMenuLabel, caseInfoView, LINK_FAILED, LINK_OFFLINE, openWith, sharedFileInfo } from '../../src/ui-logic/caseInfo';
+import { CaseInfoSheet } from '../../src/ui/case/CaseInfoSheet';
 import { colors, space, typo } from '../../src/theme';
 import {
   anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, itemsLeftNotice, rowsForTask, stepTask, switchDots,
@@ -49,7 +52,7 @@ import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
 import { Viewer } from '../../src/ui/thread/Viewer';
 
-type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'>;
+type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'> & Partial<CaseHeader>;
 
 /** While the case is open and online: messages, files and ticks are refreshed this often. */
 const POLL_MS = 45_000;
@@ -86,6 +89,11 @@ export default function CaseScreen() {
     outbox, snapshot, now, syncedAt, markSynced, setActiveThread, cache, delivery, confirmDelivered, guardCapture, prompt, dismissPrompt,
   } = useOffline();
   const [clockId, setClockId] = useState<string | null>(null);
+  // D81: insurer files the office shared with this operator, shown in the Case info sheet (header title / menu)
+  const [shared, setShared] = useState<ServerFile[]>([]);
+  const sharedRef = useRef<ServerFile[]>([]);
+  useEffect(() => { sharedRef.current = shared; }, [shared]);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rows, setRows] = useState<ChecklistRow[]>([]);
   const [checkLoaded, setCheckLoaded] = useState(false);
@@ -208,6 +216,18 @@ export default function CaseScreen() {
     }
   }, [id, cache]);
 
+  const loadShared = useCallback(async () => {
+    if (!id) return;
+    const s = await fetchSharedFiles(id, sharedRef.current);
+    if (!s) return;
+    setShared(s);
+    void cache?.putShared(id, s);
+  }, [id, cache]);
+  useEffect(() => {
+    if (!id || !cache) return;
+    void cache.getShared(id).then((s) => { if (s) setShared((cur) => (cur.length > 0 ? cur : s.data)); });
+  }, [id, cache]);
+
   const loadTasks = useCallback(async () => {
     if (!id) return null;
     const t = await fetchCaseTasks(id);
@@ -229,8 +249,8 @@ export default function CaseScreen() {
       setHeader(h ?? base);
       if (h) { void cache?.putHeader(id, h); markSynced(id); }
     }
-    await Promise.all([loadThread(), loadChecklist(), loadTasks()]);
-  }, [id, cache, markSynced, loadChecklist, loadThread, loadTasks]);
+    await Promise.all([loadThread(), loadChecklist(), loadTasks(), loadShared()]);
+  }, [id, cache, markSynced, loadChecklist, loadThread, loadTasks, loadShared]);
 
   // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch on mount
   useEffect(() => { void load(); }, [load]);
@@ -398,6 +418,33 @@ export default function CaseScreen() {
     // offline the comment waits on the phone: say so once (online its line shows "Sending…")
     savedNote: () => (online ? null : 'Comment saved · will send when online'),
   }), [comments, id, confirm, online]);
+  const sharedFiles = useMemo(() => sharedThreadFiles(shared), [shared]);
+  const sharedIds = useMemo(() => new Set(shared.map((f) => f.id)), [shared]);
+  const infoView = useMemo(() => caseInfoView(header, tasks, sharedFiles), [header, tasks, sharedFiles]);
+  const viewerInfo = useCallback((f: ThreadFile) => (f.evidenceId && sharedIds.has(f.evidenceId) ? sharedFileInfo(infoFor(f)) : infoFor(f)), [sharedIds, infoFor]);
+  const openCaseInfo = useCallback(() => {
+    setMenuOpen(false);
+    setInfoOpen(true);
+    if (snapshot.online) void loadShared();
+  }, [snapshot.online, loadShared]);
+  /** D81: a shared image opens in the viewer; a PDF (or an image too large for the app) through a short link. */
+  async function openShared(f: ThreadFile) {
+    if (openWith(f) === 'viewer') {
+      setInfoOpen(false);
+      openThumbs([f], 0);
+      return;
+    }
+    if (!snapshot.online || !f.evidenceId) {
+      snackbar.show({ message: LINK_OFFLINE, kind: 'info' });
+      return;
+    }
+    const url = await fetchFileLink(f.evidenceId);
+    if (!url) {
+      snackbar.show({ message: LINK_FAILED, kind: 'error' });
+      return;
+    }
+    Linking.openURL(url).catch(() => snackbar.show({ message: LINK_FAILED, kind: 'error' }));
+  }
   const openPending = useCallback((cid: string) => setClockId(cid), []);
   const retry = useCallback(() => { void outbox?.sendNow(id); }, [outbox, id]);
   const refresh = useRefresh(async () => {
@@ -563,7 +610,15 @@ export default function CaseScreen() {
     >
       <Stack.Screen options={{
         title: header?.case_ref ?? 'Case',
-        headerTitle: () => <HeaderTitle title={header?.case_ref ?? 'Case'} subtitle={header?.claim_no ? `Claim ${header.claim_no}` : null} />,
+        // D81: the title opens Case info (what is this case, what did the insurer send)
+        headerTitle: () => (
+          <Pressable onPress={openCaseInfo} accessibilityRole="button" accessibilityHint="Opens case info" hitSlop={8} style={{ flexShrink: 1 }}>
+            <HeaderTitle
+              title={header?.case_ref ?? 'Case'}
+              subtitle={[header?.claim_no ? `Claim ${header.claim_no}` : null, 'Case info ›'].filter(Boolean).join(' · ')}
+            />
+          </Pressable>
+        ),
         headerRight: () => (
           <IconButton name="more" accessibilityLabel="Case menu" accessibilityHint="Mark task done, outbox" onPress={() => setMenuOpen(true)} />
         ),
@@ -615,6 +670,9 @@ export default function CaseScreen() {
         onClose={() => setClockId(null)}
       />
       <BottomSheet visible={menuOpen} onClose={() => setMenuOpen(false)} title={header?.case_ref ?? 'Case'}>
+        <PressableScale onPress={openCaseInfo} scaleTo={1} accessibilityRole="button" style={[menuRow, { borderBottomWidth: 1, borderBottomColor: colors.border }]}>
+          <Text style={typo.bodyStrong}>{caseInfoMenuLabel(shared.length)}</Text>
+        </PressableScale>
         {doneItems.map((d, i) => (
           <PressableScale
             key={d.taskId} onPress={() => askTaskDone(d.taskId)} disabled={completing} scaleTo={1}
@@ -633,8 +691,14 @@ export default function CaseScreen() {
           <Text style={typo.bodyStrong}>{threadOutboxLabel(snapshot.items)}</Text>
         </PressableScale>
       </BottomSheet>
+      <CaseInfoSheet
+        visible={infoOpen} title={header?.case_ref ?? 'Case'} view={infoView} online={online} width={width - 2 * space.gutter}
+        onClose={() => setInfoOpen(false)}
+        onOpenImage={(imgs, i) => { setInfoOpen(false); openThumbs(imgs, i); }}
+        onOpenFile={(f) => { void openShared(f); }}
+      />
       {viewer ? (
-        <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={infoFor} actions={commentActions} />
+        <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={viewerInfo} actions={commentActions} />
       ) : null}
       {fileSheet ? (
         <FileInfoSheet key={fileSheet.file.key} file={sheetFile} view={sheetFile ? infoFor(sheetFile) : null} actions={commentActions}

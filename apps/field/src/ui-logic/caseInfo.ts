@@ -44,7 +44,7 @@ export function openWith(f: Pick<ThreadFile, 'kind' | 'copies' | 'sizeBytes'>): 
   return f.kind === 'image' && (f.copies.length > 0 || (f.sizeBytes ?? Infinity) <= FULL_ORIGINAL_MAX_BYTES) ? 'viewer' : 'link';
 }
 
-export function caseInfoView(header: CaseHeader | null, tasks: readonly TaskDetails[] | null, shared: readonly ThreadFile[]): CaseInfoView {
+export function caseInfoView(header: Partial<CaseHeader> | null, tasks: readonly TaskDetails[] | null, shared: readonly ThreadFile[]): CaseInfoView {
   const facts = header
     ? rows([
         ['Insurer', header.insurer_name],
