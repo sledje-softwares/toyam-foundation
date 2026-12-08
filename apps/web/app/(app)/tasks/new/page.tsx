@@ -10,6 +10,8 @@ import { defaultOperator } from "@/lib/case-flow";
 import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 import { TaskForm } from "./task-form";
 import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
+import { loadInsurerFiles } from "@/lib/insurer-files-load";
+import { unshareableNote } from "@/lib/insurer-files";
 
 export const metadata = { title: "Assign field task" };
 
@@ -97,7 +99,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [operators, checklists, previous, values, categories, mail] = await Promise.all([
+  const [operators, checklists, previous, values, categories, mail, insurerFiles] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
@@ -106,7 +108,10 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     loadCategoryOptions(supabase, c.template_id),
     // D77: the AI's suggestions from the insurer's mail (a failed read only hides them; assigning still works).
     loadMailSuggestions(supabase, c.id),
+    // D81: the insurer's mail files the operator may get (a failed read only hides the section).
+    loadInsurerFiles(supabase, c.id),
   ]);
+  const insurer = insurerFiles === "error" ? [] : insurerFiles;
   const mailSuggestions = mail === "error" ? [] : mail.suggestions.filter((s) => s.decision === null);
   const checklistItems = await loadChecklistItems(supabase, checklists.map((o) => o.id));
   if (!checklistItems || !categories) return <ErrorState what="The checklist items" />;
@@ -163,6 +168,8 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
         place={place}
         mailSuggestions={mailSuggestions}
         mailJob={mail === "error" ? "none" : mail.job}
+        insurerFiles={insurer.filter((f) => f.shareable)}
+        insurerNote={unshareableNote(insurer)}
       />
     </>
   );

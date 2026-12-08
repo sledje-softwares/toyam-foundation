@@ -10,6 +10,8 @@ import { readTaskForm, validateTaskForm, type TaskFieldErrors, type TaskFormValu
 import { mapDbError } from "@/lib/validation/db-errors";
 import { isItemDbError, parseItemsField, validateItems, type ItemErrors } from "@/lib/task-items";
 import { parseLinkRefs, resolveLinks, type LinkRef } from "@/lib/mail-suggestions";
+import { loadInsurerFiles } from "@/lib/insurer-files-load";
+import { parseShareIds } from "@/lib/insurer-files";
 import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 
 export type TaskFormState = {
@@ -37,6 +39,21 @@ async function linkSuggestions(supabase: Supabase, taskId: string, refs: LinkRef
   if (links.length === 0) return true;
   const { error: linkError } = await supabase.rpc("link_mail_suggestions", { p_task_id: taskId, p_links: links });
   return !linkError;
+}
+
+/**
+ * D81: shares the ticked insurer files with the new task's operator (public.share_task_files). The task stands when
+ * this fails; the toast then says so. True when nothing was ticked or the share went through.
+ */
+async function shareTicked(supabase: Supabase, caseId: string, taskId: string, formData: FormData): Promise<boolean> {
+  const ticked = formData.getAll("share_evidence_id");
+  if (ticked.length === 0) return true;
+  const files = await loadInsurerFiles(supabase, caseId);
+  if (files === "error") return false;
+  const ids = parseShareIds(ticked, files);
+  if (ids.length === 0) return true;
+  const { error } = await supabase.rpc("share_task_files", { p_task_id: taskId, p_evidence_ids: ids });
+  return !error;
 }
 
 /**
@@ -102,10 +119,15 @@ export async function createFieldTaskAction(_prev: TaskFormState, formData: Form
   const sent = input.p_kind === "re_investigation" ? `Re-investigation sent to ${name}.` : `Task assigned to ${name}.`;
   // D77: record which items came from the AI's suggestions (the task stands even when this fails).
   const linked = taskId && items ? await linkSuggestions(supabase, taskId, parseLinkRefs(formData.get("mail_links_json"), items.length)) : true;
+  const shared = taskId ? await shareTicked(supabase, c.id, taskId, formData) : true;
   // Back to the case (its Next step card now shows the task's progress), with a link to the new task.
+  const warnings = [
+    linked ? null : "The suggestions you ticked are on the task, but could not be marked as added.",
+    shared ? null : "The insurer files could not be shared: share them on the task page.",
+  ].filter(Boolean);
   await setFlash(
-    linked ? sent : `${sent} The suggestions you ticked are on the task, but could not be marked as added.`,
-    linked ? "success" : "warning",
+    warnings.length ? `${sent} ${warnings.join(" ")}` : sent,
+    warnings.length ? "warning" : "success",
     taskId ? { action: { label: "View task", href: `/tasks/${taskId}` } } : {},
   );
   revalidatePath("/tasks", "layout");

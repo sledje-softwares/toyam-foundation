@@ -25,6 +25,8 @@ import {
 import { OperatorPicker } from "@/components/tasks/operator-picker";
 import { createFieldTaskAction, type TaskFormState } from "./actions";
 import { ItemsEditor, useItemSelection } from "./items-editor";
+import { InsurerFilesPicker } from "@/components/tasks/insurer-files-picker";
+import type { InsurerFile } from "@/lib/insurer-files";
 import type { CaseTask, Operator } from "./load";
 
 const INITIAL: TaskFormState = { error: null, fieldErrors: {}, values: null };
@@ -80,6 +82,8 @@ export function TaskForm({
   place = "",
   mailSuggestions = [],
   mailJob = "none",
+  insurerFiles = [],
+  insurerNote = null,
 }: {
   mode: TaskMode;
   caseId: string;
@@ -98,6 +102,9 @@ export function TaskForm({
   /** D77: open AI suggestions from the insurer's mail (offered unticked in the item editor). */
   mailSuggestions?: MailSuggestion[];
   mailJob?: MailJobState;
+  /** D81: the case's insurer mail images / PDFs, offered unticked; the ticked ones are shared with the operator. */
+  insurerFiles?: InsurerFile[];
+  insurerNote?: string | null;
 }) {
   const [state, action] = useActionState(createFieldTaskAction, INITIAL);
   const v = state.values ?? defaults;
@@ -274,6 +281,8 @@ export function TaskForm({
         <ErrorText id="checklist-err" error={e.checklist_id} />
         <ItemsEditor selection={selection} categories={categories} categoryNames={categoryNames} errors={state.itemErrors} onChange={() => setDirty(true)} mailJob={mailJob} />
       </fieldset>
+
+      <InsurerFilesPicker files={insurerFiles} note={insurerNote} onChange={() => setDirty(true)} />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <FormField
