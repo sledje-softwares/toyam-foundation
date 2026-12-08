@@ -47,6 +47,16 @@ insert into public.tasks (id, case_id, title, assignee_id, status) values
  ('29300000-0000-4000-8000-000000000002', '29200000-0000-4000-8000-000000000001', 'Spot visit',   '29000000-0000-4000-8000-0000000000f2', 'in_progress'),
  ('29300000-0000-4000-8000-000000000004', '29200000-0000-4000-8000-000000000003', 'Late visit',   '29000000-0000-4000-8000-0000000000f1', 'pending'),
  ('29300000-0000-4000-8000-000000000006', '29200000-0000-4000-8000-000000000004', 'RC check',     '29000000-0000-4000-8000-0000000000f1', 'pending');
+-- D82: uploaded files so that the operators may mark T1, T2 and T6 done
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '29200000-0000-4000-8000-000000000001', '29300000-0000-4000-8000-000000000001', 'photo', 'camera',
+       'cases/29200000-0000-4000-8000-000000000001/tasks/29300000-0000-4000-8000-000000000001/' || repeat('1d', 32) || '.jpg', 'image/jpeg', repeat('1d', 32), '29000000-0000-4000-8000-0000000000f1';
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '29200000-0000-4000-8000-000000000001', '29300000-0000-4000-8000-000000000002', 'photo', 'camera',
+       'cases/29200000-0000-4000-8000-000000000001/tasks/29300000-0000-4000-8000-000000000002/' || repeat('2d', 32) || '.jpg', 'image/jpeg', repeat('2d', 32), '29000000-0000-4000-8000-0000000000f2';
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '29200000-0000-4000-8000-000000000004', '29300000-0000-4000-8000-000000000006', 'photo', 'camera',
+       'cases/29200000-0000-4000-8000-000000000004/tasks/29300000-0000-4000-8000-000000000006/' || repeat('6d', 32) || '.jpg', 'image/jpeg', repeat('6d', 32), '29000000-0000-4000-8000-0000000000f1';
 -- T1's hold started an hour ago (so a file captured half an hour ago lies within it)
 update public.task_holds set held_from = now() - interval '1 hour' where task_id = '29300000-0000-4000-8000-000000000001';
 
