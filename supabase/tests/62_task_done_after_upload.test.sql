@@ -2,7 +2,7 @@
 -- files on it reached the server; office completion needs no upload; missing mandatory items still never block.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(13);
+select plan(12);
 
 insert into auth.users (instance_id, id, aud, role, email, phone, raw_app_meta_data, raw_user_meta_data)
 values
