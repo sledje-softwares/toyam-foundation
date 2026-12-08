@@ -223,6 +223,7 @@ export const CAPTURE_LABELS: Record<Enums<"capture_source">, string> = {
   share: "Shared",
   web_upload: "Office upload",
   email_attachment: "Insurer email",
+  compiled_pdf: "PDF from photos",
 };
 
 // ---------------------------------------------------------------------
