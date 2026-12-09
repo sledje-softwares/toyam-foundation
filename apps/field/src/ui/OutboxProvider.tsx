@@ -31,6 +31,7 @@ import { clearFileStore } from '../thread/fileStore';
 import { confirmDelivery, emptyDelivery, restoreDelivery, trackDelivery, type Delivery } from '../thread/model';
 import { getCommentQueue } from '../comments/runtime';
 import { getDeleteQueue } from '../deletes/runtime';
+import { getPdfQueue } from '../pdfs/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
 
 interface DrainState {
@@ -225,6 +226,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     await o.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {}); // file comments are not drained (D54)
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // nor file deletes (D80): the files stay in the case
+    await getPdfQueue().then((q) => q.wipe()).catch(() => {}); // D83 PDF requests are not drained
     await cacheRef.current?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent
@@ -274,6 +276,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     if (outbox) await outbox.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {});
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // D80: unsent deletes are dropped (files stay in the case)
+    await getPdfQueue().then((q) => q.wipe()).catch(() => {});
     await cache?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent to a case

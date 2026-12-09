@@ -6,6 +6,8 @@ import { colors } from '../../theme';
 import { commentBadge } from '../../ui-logic/fileInfo';
 import { PressableScale } from '../ux';
 import { useImageUri } from './useImageUri';
+import { SelectMark, usePdfSelection } from './PdfSelection';
+import { pageNumber } from '../../pdfs/selection';
 
 const GAP = 4;
 
@@ -86,12 +88,23 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick, radius =
   const video = f.kind === 'video';
   const duration = video ? videoTile(f).duration : null;
   const server = serverMark(f, tick);
+  // D83 selection mode: own stored photos of the shown task toggle; the rest dim and ignore taps
+  const sel = usePdfSelection();
+  const can = !!f.evidenceId && sel.selectable.has(f.evidenceId) && more === 0;
+  const page = sel.active ? pageNumber(sel.selected, f.evidenceId) : null;
+  const press = sel.active ? (can ? () => sel.toggle(f.evidenceId as string) : undefined) : onPress;
+  const longPress = !sel.active && can ? () => sel.start(f.evidenceId as string) : undefined;
   return (
     <PressableScale
-      onPress={onPress} accessibilityRole={video ? 'button' : 'imagebutton'} scaleTo={0.95}
+      onPress={press} onLongPress={longPress} delayLongPress={350} disabled={sel.active && !can}
+      accessibilityRole={video ? 'button' : 'imagebutton'} scaleTo={0.95}
+      accessibilityState={sel.active ? { selected: page !== null, disabled: !can } : undefined}
       accessibilityLabel={more > 0 ? `${more} more files` : `${video ? `Video${duration ? ` ${duration}` : ''}, ` : ''}${f.name}${f.state ? `, ${STATE_TEXT[f.state]}` : ''}${comments > 0 ? `, ${comments} ${comments === 1 ? 'comment' : 'comments'}` : ''}`}
-      accessibilityHint={video ? 'Opens the video' : 'Opens the photo'}
-      style={{ width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.track }}
+      accessibilityHint={sel.active ? (can ? 'Adds or removes this photo from the PDF' : 'Cannot go into a PDF') : can ? 'Opens the photo; long-press to make a PDF' : video ? 'Opens the video' : 'Opens the photo'}
+      style={{
+        width: size, height: size, borderRadius: radius, overflow: 'hidden', backgroundColor: colors.track,
+        opacity: sel.active && !can ? 0.35 : 1, borderWidth: page !== null ? 3 : 0, borderColor: colors.primary,
+      }}
     >
       {img.uri ? (
         // resizeMethod "resize": Android decodes at tile size, never the full photo (memory on long threads)
@@ -114,9 +127,10 @@ const Tile = memo(function Tile({ f, size, online, more, onPress, tick, radius =
         <>
           {video ? <VideoMarks f={f} size={size} /> : null}
           <CommentBadge f={f} />
-          <StateBadge state={f.state} progress={f.progress} server={server} top={video} />
+          {sel.active ? null : <StateBadge state={f.state} progress={f.progress} server={server} top={video} />}
         </>
       )}
+      {sel.active && can ? <SelectMark page={page} /> : null}
     </PressableScale>
   );
 });

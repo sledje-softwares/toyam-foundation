@@ -58,6 +58,12 @@ Contract: claim until nothing is left or the deadline is near, abort and hand ba
 aborts, never throw for one job's failure, return how many jobs were finished or handed back (0 = idle). A source
 that throws is logged (`source_failed`) and skipped for the rest of the call.
 
+## Sources registered
+
+`mail_analysis` (D77), `compiled_pdf` (D83: operator-requested PDFs of sent photos, `services/pipeline/src/compiled-pdf/`; needs the
+R2 read and write tokens, `COMPILED_PDF=off` turns it off; pdf-lib 1.17.1 is imported from jsDelivr, the self-contained ESM build),
+`evidence`.
+
 ## Environment
 
 Same names as `services/pipeline/src/config.ts` (see `services/pipeline/README.md`), with edge defaults and limits:

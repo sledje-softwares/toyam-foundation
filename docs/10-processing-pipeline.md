@@ -202,6 +202,20 @@ Runner API (service role only): `claim_email_analysis_jobs(limit, worker, lease_
 `enqueue_email_analysis(email)`, `skip_pending_email_analysis(reason)`. Staff: `add_mail_suggestion_to_task`,
 `link_mail_suggestions`, `dismiss_mail_suggestion` (docs/12-office-pages).
 
+## Compiled PDFs (D83)
+
+Job source `compiled_pdf` (`services/pipeline/src/compiled-pdf/`), registered in `pipeline-run` before the evidence source (an
+operator is waiting). Claims `compiled_pdf_jobs` one at a time while ≥ 30 s are left; reads `compiled_pdf_context`; plans pages
+(`planPages`: document categories the original, else the 1024 copy, else the original; JPEG / PNG only; over 25 MB document
+originals give way to copies, else final failure `too_large`); downloads 4 at a time from R2 with the read token, checking each
+hash (a missing / bad original falls back to its copy; otherwise the page is skipped with a reason); builds the A4 PDF with pdf-lib
+(`buildPdf`; deterministic: dates = the request's time, so a retry gives the same hash and key); PUTs it to R2 with a presigned URL
+bound to hash / size / type (write token `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`); records it with `record_compiled_pdf`. Off
+(jobs stay queued) without the R2 read and write tokens or with `COMPILED_PDF=off`. Final failures: `no_pages`, `too_large`,
+`already_on_case`; others retry with back-off (3 attempts). `wake_pipeline()` also wakes the runner for due / running compiled PDF
+jobs. Measured in Node (test `compiled-pdf.test.ts`): 30 pages of 1024 px JPEGs (11.3 MB) → 11.4 MB PDF, about 0.3-1.7 s in all,
+`buildPdf` 50-350 ms wall / 110-240 ms CPU; well inside the 110 s deadline (edge CPU not measured).
+
 ## Data shapes
 
 `evidence_ocr.blocks` — array of `{ "text": "...", "bbox": [x, y, w, h], "conf": 0.0–1.0, "line": n }` in image pixel coordinates (page coordinates for PDFs). The workspace highlights blocks and copies `text` on tap. A new row for the same file and page supersedes the previous one (`is_current`).

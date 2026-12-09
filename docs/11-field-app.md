@@ -142,6 +142,15 @@ Compression is done **on the phone only**, in the outbox, before the upload (`sr
 - **What goes up:** the compressed file (its SHA-256 is the evidence hash), a `media` object (duration, upright size, recorded time, hash / size / type of the file as picked, whether it was compressed) and one poster frame from the middle (JPEG, long edge ≤ 512, recorded as the 512 px copy). The frame is what the AI labels (docs/10).
 - **Without the module** (older build): videos go as picked, with no frame and no media, as before.
 
+## PDF from sent photos (D83, 2026-12-08)
+
+Spec: `docs/21-images-and-pdfs/E-compiled-pdf.md`. Long-press an own sent photo of the shown task (or case menu "Make a PDF from
+photos") → selection mode: page numbers on selected tiles, other tiles dimmed, bottom bar "n selected · Create PDF", back / ✕
+leaves. Sheet: name (3-80), checklist item (pre-selected when shared), page order (up / down / remove) → "Make PDF" saves the request
+on the phone (`src/pdfs`, own `pdfs.db`, sent like comments, idempotent client id, wiped at sign-out). Rows at the end of the thread:
+"Making PDF..." → the PDF message replaces it; failed → reason + Try again; refused → reason + Remove. Photos hidden behind a "+N"
+tile cannot be selected yet. **Not run on a phone.**
+
 ## Share to Toyam (5.6)
 
 "Toyam Field" appears in Android's share sheet for photos, videos, audio and PDFs (one file or several).

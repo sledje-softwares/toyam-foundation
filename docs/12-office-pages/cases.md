@@ -181,3 +181,11 @@ Videos (D74): an evidence tile or thread chip of a video that has a poster frame
 **States.** Pending (a job queued or running; without a model key jobs stay queued): "AI suggestions from the insurer's mail will appear here once it has been read." (no time promised). Failed (no job done, nothing suggested): "The AI could not read the insurer's mail. Plan the field work from the mail itself." Done, nothing suggested: "The AI suggested no extra field work from the insurer's mail." All decided: only the "n added · n dismissed" summary (expands to each item, with a link to its task). Read error: one red line in the card's place; the rest of the page works.
 
 **Data.** `mail_field_suggestions` (+ `evidence_categories(name)`, `checklist_template_items(description, is_extra, template_id)` for `duplicate_of_item_id`, `emails(subject, received_at)`, `tasks(title)`) and `email_analysis_jobs.status` for the case (`lib/mail-suggestions-load.ts`); items already on tasks: `task_checklist_items.source_template_item_id` of the case's non-cancelled tasks. Pure rules: `lib/mail-suggestions.ts` (`mailJobState`, `openRows`, `decidedSummary`). Component `components/mail-suggestions/mail-suggestions-panel.tsx`, actions `components/mail-suggestions/actions.ts`.
+
+
+## Compiled PDFs (D83, 2026-12-08)
+
+A PDF an operator made from sent photos is a document like any other: in the thread as the operator's message, on the evidence
+board under its checklist item's category (operator label) or with the documents, source label "PDF from photos" and the line "Made
+from n photos by <operator>" (tile and viewer facts); open / download through evidence-view; may be chosen where report documents
+go. The source photos are unchanged. Not seen in a browser yet.

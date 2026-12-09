@@ -20,6 +20,8 @@ import { assembleHandlers } from '../../../services/pipeline/src/assemble.ts';
 import { EvidenceJobSource } from '../../../services/pipeline/src/evidence-source.ts';
 import type { JobSource } from '../../../services/pipeline/src/job-source.ts';
 import { createMailDeps, mailAnalysisSource } from '../../../services/pipeline/src/mail/index.ts';
+import { compiledPdfSource, createCompiledPdfDeps } from '../../../services/pipeline/src/compiled-pdf/index.ts';
+import type { PdfLibLike } from '../../../services/pipeline/src/compiled-pdf/index.ts';
 import { describeConfig } from '../../../services/pipeline/src/config.ts';
 import { createRunnerState, handlePipelineRequest, loadEdgeConfig } from '../../../services/pipeline/src/edge.ts';
 
@@ -33,6 +35,12 @@ async function loadPdfjs(): Promise<unknown> {
   const worker = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.worker.mjs');
   (globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = worker;
   return await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.5.438/legacy/build/pdf.mjs');
+}
+
+// pdf-lib (D83 compiled PDFs): the self-contained ESM build from jsDelivr (exact version; no npm dependencies pulled
+// into the bundle); loaded on the first compiled PDF job.
+async function loadPdfLib(): Promise<PdfLibLike> {
+  return await import('https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.esm.min.js') as unknown as PdfLibLike;
 }
 
 const { config, edge, errors, warnings } = loadEdgeConfig(Deno.env.toObject(), crypto.randomUUID().slice(0, 8));
@@ -69,6 +77,9 @@ const evidence = new EvidenceJobSource(db, handlers, {
 export const SOURCES: JobSource[] = [
   // D77 first: it labels insurer attachments in one pass and holds their per-file label jobs meanwhile
   mailAnalysisSource(createMailDeps(sb, Deno.env.toObject(), config.workerId)),
+  // D83: operator-requested PDFs of sent photos (R2 read + write tokens; no model); before the evidence source,
+  // which keeps polling an idle queue for PIPELINE_MIN_RUN_S, because an operator is waiting for the PDF
+  compiledPdfSource(createCompiledPdfDeps(sb, createObjectStore({ r2: config.r2, supabase: sb }), Deno.env.toObject(), config.workerId, loadPdfLib)),
   evidence,
 ];
 

@@ -43,6 +43,10 @@ export interface ServerFile {
    * "Deleted by me" list). Never in the thread. Absent in old caches / before 20261208200000 (= not deleted).
    */
   deleted_at?: string | null;
+  /** D83: the file's task, origin and checklist item (absent in old caches). */
+  task_id?: string | null;
+  capture_source?: string | null;
+  checklist_item_id?: string | null;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -118,6 +122,10 @@ export interface ThreadFile {
   compressing: number | null;
   /** D80: who sent a server file (evidence.captured_by); absent when not read (old cache) or on the phone. */
   capturedBy?: string | null;
+  /** D83: server files only (absent on the phone's copies and in old caches): task, origin, checklist item. */
+  taskId?: string | null;
+  captureSource?: string | null;
+  checklistItemId?: string | null;
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -274,6 +282,9 @@ export function serverThreadFile(f: ServerFile): ThreadFile {
     durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0 ? f.duration_ms : null,
     compressing: null,
     ...(f.captured_by !== undefined ? { capturedBy: f.captured_by } : {}),
+    ...(f.task_id !== undefined ? { taskId: f.task_id } : {}),
+    ...(f.capture_source !== undefined ? { captureSource: f.capture_source } : {}),
+    ...(f.checklist_item_id !== undefined ? { checklistItemId: f.checklist_item_id } : {}),
   };
 }
 

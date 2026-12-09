@@ -1,6 +1,6 @@
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, AppState, Linking, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, AppState, BackHandler, Linking, Pressable, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../../src/auth';
 import type { CaseHeader, Msg, ThreadFiles } from '../../src/cache/caseCache';
 import {
@@ -56,6 +56,11 @@ import { HeaderTitle } from '../../src/ui/AppHeader';
 import { Composer } from '../../src/ui/Composer';
 import { useOffline } from '../../src/ui/OutboxProvider';
 import { Viewer } from '../../src/ui/thread/Viewer';
+import { PdfSelectionContext, type PdfSelectionState } from '../../src/ui/thread/PdfSelection';
+import { PdfRows, PdfSelectionBar, PdfSheet } from '../../src/ui/thread/PdfUi';
+import { usePdfRequests, useCasePdfJobs } from '../../src/pdfs/usePdfRequests';
+import { finishedRequestIds, pdfRows } from '../../src/pdfs/rows';
+import { commonChecklistItem, isSelectable, toggle as togglePage } from '../../src/pdfs/selection';
 
 type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'> & Partial<CaseHeader>;
 
@@ -378,6 +383,60 @@ export default function CaseScreen() {
   const dots = switchDots(sw, leftByTask);
   const leftNotice = itemsLeftNotice(sw, leftByTask);
   const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
+
+  // ---------------------------------------------------------------- D83 PDF from sent photos
+  const pdfTaskId = taskOpen && task ? task.id : null;
+  const [pdfSel, setPdfSel] = useState<string[] | null>(null);
+  const [pdfSheet, setPdfSheet] = useState(false);
+  const { queue: pdfQueue, snapshot: pdfSnap } = usePdfRequests();
+  const threadClientIds = useMemo(() => new Set(ordered.map((r) => r.clientMessageId).filter((x): x is string => !!x)), [ordered]);
+  const pdfKey = pdfSnap.requests.map((r) => r.client_request_id + r.state).join() + ordered.length;
+  const { jobs: pdfJobs, retry: retryPdf } = useCasePdfJobs(id ?? null, pdfKey, online);
+  const pdfFiles = useMemo(() => {
+    const m = new Map<string, ThreadFile>();
+    for (const r of ordered) for (const f of r.images) if (f.evidenceId) m.set(f.evidenceId, f);
+    return m;
+  }, [ordered]);
+  const pdfSelectable = useMemo(() => {
+    const ok = new Set<string>();
+    for (const r of ordered) for (const f of r.images) if (f.evidenceId && isSelectable(f, r, pdfTaskId)) ok.add(f.evidenceId);
+    return ok;
+  }, [ordered, pdfTaskId]);
+  const pdfSelection = useMemo<PdfSelectionState>(() => ({
+    active: pdfSel !== null,
+    selected: pdfSel ?? [],
+    selectable: pdfSelectable,
+    start: (eid) => { setPdfSel([eid]); },
+    toggle: (eid) => { setPdfSel((cur) => togglePage(cur ?? [], eid)); },
+  }), [pdfSel, pdfSelectable]);
+  const pdfItemOf = useMemo(() => new Map([...pdfFiles].map(([k, f]) => [k, f.checklistItemId ?? null] as const)), [pdfFiles]);
+  const pdfRowsView = useMemo(() => pdfRows(id ?? String(), pdfSnap.requests, pdfJobs, threadClientIds, online),
+    [id, pdfSnap.requests, pdfJobs, threadClientIds, online]);
+  // the phone's copies of requests the server finished with are no longer needed
+  useEffect(() => {
+    if (pdfQueue) void pdfQueue.confirm(finishedRequestIds(pdfJobs, threadClientIds));
+  }, [pdfQueue, pdfJobs, threadClientIds]);
+  // selection ends with the task / tab; Android back leaves it
+  const [pdfSelTask, setPdfSelTask] = useState(pdfTaskId);
+  if (pdfSelTask !== pdfTaskId) {
+    setPdfSelTask(pdfTaskId);
+    setPdfSel(null);
+  }
+  useEffect(() => {
+    if (pdfSel === null) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { setPdfSel(null); return true; });
+    return () => sub.remove();
+  }, [pdfSel]);
+  const submitPdf = useCallback(async (title: string, itemId: string | null): Promise<string | null> => {
+    if (!pdfQueue || !id || !pdfTaskId || !pdfSel) return 'Not ready yet. Try again in a moment.';
+    const r = await pdfQueue.add({ case_id: id, task_id: pdfTaskId, evidence_ids: pdfSel, title, checklist_item_id: itemId });
+    if (!r.ok) return r.error;
+    setPdfSheet(false);
+    setPdfSel(null);
+    snackbar.show({ message: online ? 'Making the PDF' : 'PDF saved on this phone; it will be made when you are online', kind: 'success' });
+    return null;
+  }, [pdfQueue, id, pdfTaskId, pdfSel, online, snackbar]);
+
   const facts = taskFacts(task, header?.insurer_name ?? null);
   const due = taskOpen ? dueChip(task?.due_at, now) : null;
 
@@ -616,7 +675,9 @@ export default function CaseScreen() {
   };
 
   // ---------------------------------------------------------------- layout
-  const footer = !id ? null : shown === 'messages' ? (
+  const footer = !id ? null : shown === 'messages' && pdfSel !== null ? (
+    <PdfSelectionBar count={pdfSel.length} onCancel={() => setPdfSel(null)} onCreate={() => setPdfSheet(true)} />
+  ) : shown === 'messages' ? (
     <Composer caseId={id} taskId={captureTaskId} refreshKey={contextKey} />
   ) : (
     <CaseBottomBar
@@ -700,21 +761,28 @@ export default function CaseScreen() {
               style={{ marginHorizontal: space.gutter, marginTop: space.sm }}
             />
           ) : null}
-          <ThreadList
-            caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
-            loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
-            onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
-            footer={deletedCount > 0 && id ? (
-              // D80: quiet row, only when something was deleted; opens the list
-              <PressableScale
-                onPress={() => router.push({ pathname: '/deleted/[id]', params: { id } })} scaleTo={1}
-                accessibilityRole="button" accessibilityHint="Files you deleted from this case"
-                style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, marginTop: space.sm }}
-              >
-                <Text style={typo.meta}>{deletedRowLabel(deletedCount)}</Text>
-                <Icon name="chevron-right" size={16} color={colors.text3} />
-              </PressableScale>
-            ) : null}
+          <PdfSelectionContext.Provider value={pdfSelection}>
+            <ThreadList
+              caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
+              loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
+              onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+              footer={deletedCount > 0 && id ? (
+                // D80: quiet row, only when something was deleted; opens the list
+                <PressableScale
+                  onPress={() => router.push({ pathname: '/deleted/[id]', params: { id } })} scaleTo={1}
+                  accessibilityRole="button" accessibilityHint="Files you deleted from this case"
+                  style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, marginTop: space.sm }}
+                >
+                  <Text style={typo.meta}>{deletedRowLabel(deletedCount)}</Text>
+                  <Icon name="chevron-right" size={16} color={colors.text3} />
+                </PressableScale>
+              ) : null}
+            />
+          </PdfSelectionContext.Provider>
+          <PdfRows
+            rows={pdfRowsView} online={online}
+            onRetry={(jid) => { void retryPdf(jid).then((ok) => { if (!ok) snackbar.show({ message: 'Could not ask again. Check the connection.', kind: 'error' }); }); }}
+            onRemove={(cid) => { void pdfQueue?.remove(cid); }}
           />
         </>
       ) : (
@@ -747,6 +815,15 @@ export default function CaseScreen() {
             {!online && !completing ? <Text style={typo.meta}>Needs a connection</Text> : null}
           </PressableScale>
         ))}
+        {pdfSelectable.size > 0 ? (
+          <PressableScale
+            onPress={() => { setMenuOpen(false); chooseTab('messages'); setPdfSel([]); }} scaleTo={1}
+            accessibilityRole="button" accessibilityHint="Choose sent photos to put into one PDF"
+            style={[menuRow, doneItems.length > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
+          >
+            <Text style={typo.bodyStrong}>Make a PDF from photos</Text>
+          </PressableScale>
+        ) : null}
         <PressableScale
           onPress={() => { setMenuOpen(false); router.push('/outbox'); }} scaleTo={1}
           accessibilityRole="button" style={[menuRow, doneItems.length > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}
@@ -759,6 +836,13 @@ export default function CaseScreen() {
         onClose={() => setInfoOpen(false)}
         onOpenImage={(imgs, i) => { setInfoOpen(false); openThumbs(imgs, i); }}
         onOpenFile={(f) => { void openShared(f); }}
+      />
+      <PdfSheet
+        visible={pdfSheet && pdfSel !== null} selected={pdfSel ?? []} files={pdfFiles} online={online}
+        items={taskRows.map((r) => ({ id: r.checklist_item_id, description: r.description }))}
+        preselectedItem={commonChecklistItem(pdfItemOf, pdfSel ?? [])}
+        onChangeOrder={(ids) => { setPdfSel(ids); if (ids.length === 0) setPdfSheet(false); }}
+        onClose={() => setPdfSheet(false)} onSubmit={submitPdf}
       />
       {viewer ? (
         <Viewer key={viewer.n} images={viewerImages} start={viewer.start} online={online} onClose={() => setViewer(null)} info={viewerInfo} actions={commentActions} />

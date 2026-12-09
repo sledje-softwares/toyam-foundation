@@ -1,9 +1,9 @@
 // Column lists and missing-column fallback of the thread's evidence read (pure, tested in evidenceFallback.test.ts).
 // D80: deleted_at comes with 20261208200000; before that the read is repeated without it and no file counts as deleted.
 export const EVIDENCE_COLUMNS =
-  'id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, captured_by, created_at, deleted_at, evidence_derivatives(width)';
+  'id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, task_id, capture_source, checklist_item_id, captured_by, created_at, deleted_at, evidence_derivatives(width)';
 export const EVIDENCE_COLUMNS_NO_DELETED =
-  'id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, captured_by, created_at, evidence_derivatives(width)';
+  'id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, task_id, capture_source, checklist_item_id, captured_by, created_at, evidence_derivatives(width)';
 
 export type EvidenceRead = { data: unknown; error: { message?: string | null; code?: string | null } | null };
 

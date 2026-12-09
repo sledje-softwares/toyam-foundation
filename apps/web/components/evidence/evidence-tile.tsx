@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { fileHref } from "@/lib/evidence-view-core";
 import { formatRelativeDay } from "@/lib/format";
-import { CAPTURE_LABELS, fileTypeTag, formatClipDuration, isDimmed, primaryLabel, videoLabel, type EvidenceItem } from "@/lib/evidence-item";
+import { CAPTURE_LABELS, compiledLine, fileTypeTag, formatClipDuration, isDimmed, primaryLabel, videoLabel, type EvidenceItem } from "@/lib/evidence-item";
 import { chooseSource } from "@/lib/file-cache/view-core";
 import { flowSpan, isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
 import { useRovingFocus } from "@/components/ui";
@@ -263,6 +263,7 @@ export function EvidenceTile({
           <span className="flex min-w-0 items-center gap-3">
             {showLabel && label && <span className="truncate text-xs font-medium text-slate-700">{label.name}</span>}
             <SourceDate f={f} />
+            {compiledLine(f) && <span className="truncate text-xs text-text-muted">{compiledLine(f)}</span>}
             <CommentCount n={f.comments.length} />
           </span>
         </span>
@@ -304,6 +305,7 @@ export function EvidenceTile({
           </span>
           <CommentCount n={f.comments.length} />
         </span>
+        {compiledLine(f) && <span className="truncate text-xs text-text-muted">{compiledLine(f)}</span>}
       </span>
     </article>
   );

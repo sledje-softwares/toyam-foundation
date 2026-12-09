@@ -229,6 +229,20 @@ Approval, `approve_own_report`, `request_report_send`, `request_portal_pack` and
 - `private.field_shared_evidence_ids()`: active shares of tasks the caller holds that are not cancelled. Used by `p_evidence_field_shared_r` on `evidence` (its own policy, OR-ed with `p_evidence_field_r`) and by `private.field_can_read_shared_object(name)` for Storage policy `email_raw_field_shared_select` (attachment objects only, never the raw mail). Copies, `v_field_evidence_labels`, processing state and comments follow evidence RLS.
 - `v_case_checklist.evidence_count` leaves insurer attachments out for a field user (shared files do not tick the operator's checklist).
 
+### Compiled PDFs (D83, `20261208510000_compiled_pdfs.sql`)
+
+- `compiled_pdf_jobs`: an operator's request to make a PDF of photos they sent on their task (`client_request_id` unique, title
+  3-80, `source_ids` 1-50 in page order, optional task checklist item, job status / attempts / lease like `processing_jobs`, result
+  `evidence_id` / `message_id` / `page_count` / `skipped`). RLS: the requester reads own rows; staff in D44 scope read the case's
+  rows; no direct writes. RPCs: `request_compiled_pdf`, `retry_compiled_pdf` (operator); `claim_compiled_pdf_jobs`,
+  `compiled_pdf_context`, `release_compiled_pdf_job`, `complete_compiled_pdf_job`, `record_compiled_pdf` (service role).
+- `evidence_sources (compiled_evidence_id, source_evidence_id, page_no, case_id, variant)`: pages of a compiled PDF; insert-only.
+  RLS: staff in scope; field when they can see the compiled file.
+- The PDF is an `evidence` row with `capture_source = 'compiled_pdf'`, `evidence_type = 'document'`, `device_info =
+  {compiled_pdf_job_id, pages, builder}`, hash computed on the server (rule 3 exception, D83). No processing jobs.
+- `private.compiled_pdf_source_problem(evidence, task, actor)` is the single check of which files can be pages (extend it for new
+  file states).
+
 ## Case status automation
 
 | Event | Status change |

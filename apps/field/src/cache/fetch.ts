@@ -134,6 +134,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     id: string; message_id: string; evidence_type: string; mime_type: string | null; size_bytes: number | null;
     original_filename: string | null; sha256: string | null; evidence_derivatives: { width: number }[] | null;
     captured_by?: string | null; created_at?: string | null; deleted_at?: string | null;
+    task_id?: string | null; capture_source?: string | null; checklist_item_id?: string | null;
   };
   const files: ServerFile[] = ((ev.data ?? []) as unknown as Row[]).map((r) => ({
     id: String(r.id),
@@ -145,6 +146,9 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     sha256: r.sha256 ?? null,
     copies: (r.evidence_derivatives ?? []).map((d) => Number(d.width)).sort((a, b) => a - b),
     processing: state.get(String(r.id)) ?? 'none',
+    task_id: r.task_id ?? null,
+    capture_source: r.capture_source ?? null,
+    checklist_item_id: r.checklist_item_id ?? null,
     ...(r.evidence_type === 'video' ? { duration_ms: durations.get(String(r.id)) ?? null } : {}),
     captured_by: r.captured_by ?? null,
     created_at: r.created_at ?? null,

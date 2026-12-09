@@ -66,7 +66,27 @@ export type EvidenceItem = {
   noteText?: string | null;
   /** D74: what the phone recorded about a video (evidence.media_info); null / missing = unknown (older APKs, other types). */
   media?: VideoMedia | null;
+  /** D83: a PDF the server made from the operator's photos: its page count (evidence.device_info.pages). */
+  compiledPages?: number | null;
 };
+
+// ---------------------------------------------------------------------
+// Compiled PDFs (D83)
+// ---------------------------------------------------------------------
+/** Page count of a compiled PDF (capture_source compiled_pdf, device_info.pages), else null. */
+export function compiledPages(source: Enums<"capture_source">, deviceInfo: unknown): number | null {
+  if (source !== "compiled_pdf") return null;
+  const n = deviceInfo && typeof deviceInfo === "object" ? (deviceInfo as { pages?: unknown }).pages : null;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : 0;
+}
+
+/** "Made from 4 photos by Ravi" for a compiled PDF, else null. */
+export function compiledLine(f: Pick<EvidenceItem, "compiledPages" | "uploader">): string | null {
+  if (f.compiledPages === null || f.compiledPages === undefined) return null;
+  const n = f.compiledPages;
+  const what = n > 0 ? (n === 1 ? "1 photo" : n + " photos") : "photos";
+  return "Made from " + what + (f.uploader ? " by " + f.uploader : "");
+}
 
 // ---------------------------------------------------------------------
 // Videos (D74)
@@ -223,6 +243,7 @@ export const CAPTURE_LABELS: Record<Enums<"capture_source">, string> = {
   share: "Shared",
   web_upload: "Office upload",
   email_attachment: "Insurer email",
+  compiled_pdf: "PDF from photos",
 };
 
 // ---------------------------------------------------------------------
