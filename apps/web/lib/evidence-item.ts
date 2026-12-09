@@ -1,8 +1,7 @@
 /**
  * One evidence file as the office cards and the evidence viewer show it (report workspace panel, case evidence tab),
  * plus the pure helpers they share: label order and origin, card states, which image variant the viewer loads,
- * keyboard mapping, zoom scroll and grouping. No React, no server import type { EvidenceLocation } from "./location";
-imports.
+ * keyboard mapping, zoom scroll and grouping. No React, no server imports.
  */
 import type { Enums } from "@/lib/database.types";
 import { chooseSource, type CachedFile, type Source } from "@/lib/file-cache/view-core";
@@ -10,6 +9,7 @@ import type { Variant } from "@/lib/evidence-view-core";
 import type { OcrDisplay } from "@/lib/ocr-display";
 import type { FileComment } from "@/lib/evidence-comments";
 import type { Tone } from "@/components/ui/badge";
+import type { EvidenceLocation } from "./location";
 
 export type LabelSource = Enums<"label_source">;
 
