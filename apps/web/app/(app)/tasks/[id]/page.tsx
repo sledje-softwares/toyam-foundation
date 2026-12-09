@@ -206,7 +206,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
       />
 
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {manage && (
             <Section title="Manage task">
               {canComplete && progress.mandatoryTotal > progress.mandatoryDone && (
@@ -302,7 +302,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <Section
             title="Checklist"
             aside={
