@@ -34,6 +34,10 @@ export interface ServerFile {
   comments?: ServerComment[];
   /** D74: a video's duration (evidence.media_info.duration_ms); absent / null when unknown. */
   duration_ms?: number | null;
+  /** D83: the file's task, origin and checklist item (absent in old caches). */
+  task_id?: string | null;
+  capture_source?: string | null;
+  checklist_item_id?: string | null;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -107,6 +111,10 @@ export interface ThreadFile {
   durationMs: number | null;
   /** D74: 0–1 while the video is being compressed on the phone; null otherwise. */
   compressing: number | null;
+  /** D83: server files only (absent on the phone's copies and in old caches): task, origin, checklist item. */
+  taskId?: string | null;
+  captureSource?: string | null;
+  checklistItemId?: string | null;
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -262,6 +270,9 @@ function serverThreadFile(f: ServerFile): ThreadFile {
     frame: kind === 'video' && f.copies.includes(512),
     durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0 ? f.duration_ms : null,
     compressing: null,
+    ...(f.task_id !== undefined ? { taskId: f.task_id } : {}),
+    ...(f.capture_source !== undefined ? { captureSource: f.capture_source } : {}),
+    ...(f.checklist_item_id !== undefined ? { checklistItemId: f.checklist_item_id } : {}),
   };
 }
 
