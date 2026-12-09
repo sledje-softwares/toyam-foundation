@@ -372,7 +372,11 @@ export default function CaseScreen() {
     if (pdfQueue) void pdfQueue.confirm(finishedRequestIds(pdfJobs, threadClientIds));
   }, [pdfQueue, pdfJobs, threadClientIds]);
   // selection ends with the task / tab; Android back leaves it
-  useEffect(() => { setPdfSel(null); }, [pdfTaskId]);
+  const [pdfSelTask, setPdfSelTask] = useState(pdfTaskId);
+  if (pdfSelTask !== pdfTaskId) {
+    setPdfSelTask(pdfTaskId);
+    setPdfSel(null);
+  }
   useEffect(() => {
     if (pdfSel === null) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { setPdfSel(null); return true; });

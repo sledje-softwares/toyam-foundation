@@ -1,6 +1,6 @@
 // D83: the selection bar, the "Make a PDF" sheet and the "Making PDF..." rows (spec:
 // docs/21-images-and-pdfs/E-compiled-pdf.md). Logic: src/pdfs.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ActivityIndicator, Image, Text, TextInput, View } from 'react-native';
 import { checkPdfName, move, PDF_MAX_PHOTOS, PDF_NAME_MAX, selectedText } from '../../pdfs/selection';
 import type { PdfRow } from '../../pdfs/rows';
@@ -55,12 +55,15 @@ export function PdfSheet({ visible, selected, files, items, preselectedItem, onl
   const [item, setItem] = useState<string | null>(preselectedItem);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
+  // opening the sheet starts from the pre-selected item (state adjusted during render, not in an effect)
+  const [wasVisible, setWasVisible] = useState(visible);
+  if (visible !== wasVisible) {
+    setWasVisible(visible);
     if (visible) {
       setItem(preselectedItem);
       setError(null);
     }
-  }, [visible, preselectedItem]);
+  }
   const submit = async () => {
     const why = checkPdfName(name);
     if (why) { setError(why); return; }

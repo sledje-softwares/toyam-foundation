@@ -88,7 +88,7 @@ function setup() {
   const store = new MemoryPdfStore();
   const server = new FakeServer();
   let n = 0;
-  const timers: Array<() => void> = [];
+  const timers: (() => void)[] = [];
   const q = new PdfQueue({ store, server, uuid: () => 'r-' + (++n), now: () => new Date('2026-12-08T10:00:00Z'), random: () => 0.5,
     setTimer: (fn) => { timers.push(fn); return () => {}; } });
   return { q, store, server, timers };
@@ -186,7 +186,7 @@ describe('pdfRows', () => {
 
 describe('pdfServer', () => {
   it('calls request_compiled_pdf with the client id and classifies refusals', async () => {
-    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const calls: { fn: string; args: Record<string, unknown> }[] = [];
     const s = pdfServer({ rpc: async (fn, args) => { calls.push({ fn, args }); return { data: 'job-1', error: null }; } });
     expect(await s.request({ task_id: 't', evidence_ids: ['a'], title: 'RC copy', checklist_item_id: null, client_request_id: 'r' })).toBe('job-1');
     expect(calls[0]!.fn).toBe('request_compiled_pdf');
