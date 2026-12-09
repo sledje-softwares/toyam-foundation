@@ -1,6 +1,6 @@
 // D79: place names, picker / file EXIF GPS, place lookup retry before upload, EXIF on copies, time source.
 import { describe, expect, it } from 'vitest';
-import { exifApp1, withExif } from '../../../../supabase/functions/_shared/location/exif-write.ts';
+import { withExif } from '../../../../supabase/functions/_shared/location/exif-write.ts';
 import { readJpegExifLocation } from '../../../../supabase/functions/_shared/location/exif.ts';
 import { locationLine } from '../../../../supabase/functions/_shared/location/line.ts';
 import { item, newFile, setup } from '../outbox/fakes.test-helpers';
