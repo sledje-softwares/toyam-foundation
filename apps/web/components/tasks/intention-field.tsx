@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { FormField, Textarea } from "@/components/ui";
 import { checklistIntention, INTENTION_COUNTER_FROM, INTENTION_MAX } from "@/lib/task-intention";
 
@@ -26,15 +26,12 @@ export function IntentionField({
   const fromChecklist = checklistIntention(checklists, checklistId);
   const [value, setValue] = useState(initial ?? fromChecklist);
   const [typed, setTyped] = useState(initial !== undefined && initial !== fromChecklist);
-  const first = useRef(true);
-
-  useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+  // the checklist changed: the text follows it until the office types (state adjusted during render, no effect)
+  const [seen, setSeen] = useState(fromChecklist);
+  if (seen !== fromChecklist) {
+    setSeen(fromChecklist);
     if (!typed) setValue(fromChecklist);
-  }, [fromChecklist, typed]);
+  }
 
   const long = value.length >= INTENTION_COUNTER_FROM;
   return (
