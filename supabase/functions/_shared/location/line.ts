@@ -89,11 +89,12 @@ export interface LocationParts {
 }
 
 /**
- * The parts of the line, or null when no line is shown (an insurer attachment without GPS; a note).
+ * The parts of the line, or null when no line is shown (an insurer attachment without GPS; a note; a PDF the server
+ * compiled from photos (D83), which has no capture place or time of its own: its pages carry theirs).
  * `coords === null` on a returned value means "No location".
  */
 export function locationParts(r: LocationRow): LocationParts | null {
-  if (r.evidence_type === 'note') return null;
+  if (r.evidence_type === 'note' || r.capture_source === 'compiled_pdf') return null;
   const coords = formatCoords(r.latitude, r.longitude);
   const insurer = r.capture_source === 'email_attachment';
   if (insurer && !coords) return null;

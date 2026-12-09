@@ -25,8 +25,11 @@ export function Select({
   );
 }
 
+// The control's fixed heights (h-11 / sm:h-9) would squash a textarea to one line from the sm breakpoint up; `rows` sets it.
+const TEXTAREA = CONTROL.replace("h-11 ", "").replace(" sm:h-9", "");
+
 export function Textarea({ className = "", rows = 4, ...rest }: React.TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea rows={rows} className={`${CONTROL} h-auto py-2 ${className}`} {...rest} />;
+  return <textarea rows={rows} className={`${TEXTAREA} py-2 ${className}`} {...rest} />;
 }
 
 /** Checkbox with its own label (not wrapped in FormField). */

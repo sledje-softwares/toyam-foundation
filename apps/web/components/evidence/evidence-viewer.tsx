@@ -231,7 +231,7 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
       </span>,
     ],
     ["Uploaded by", f.uploader ?? "—"],
-    ...(compiledLine(f) ? ([["Made from", compiledLine(f)]] as [string, React.ReactNode][]) : []),
+    ...(compiledLine(f) ? ([["Made from", compiledLine(f)!.replace(/^Made from /, "")]] as [string, React.ReactNode][]) : []),
     ["Captured", f.capturedAt ? formatDmyHm(f.capturedAt) : "—"],
     ["Received", formatDmyHm(f.server_received_at)],
     ...(f.taskTitle ? ([["Task", f.taskTitle]] as [string, React.ReactNode][]) : []),

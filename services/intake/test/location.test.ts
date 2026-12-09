@@ -61,6 +61,10 @@ describe('D79 location line', () => {
     assert.equal(locationParts({ capture_source: 'gallery', latitude: null, longitude: null, capture_place: 'Lucknow' })?.place, null);
   });
 
+  it('a PDF compiled from photos (D83) has no line: its pages carry their own', () => {
+    assert.equal(locationLine({ capture_source: 'compiled_pdf', evidence_type: 'document', latitude: null, longitude: null }), null);
+  });
+
   it('insurer attachments: a line only with GPS', () => {
     assert.equal(locationLine({ capture_source: 'email_attachment', evidence_type: 'photo', latitude: null, longitude: null }), null);
     assert.equal(
