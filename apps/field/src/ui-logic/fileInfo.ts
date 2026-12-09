@@ -7,7 +7,7 @@ import { relativeTime } from '../lib/time';
 import type { CommentSnapshot } from '../comments/queue';
 import { isUnsent, type PendingComment } from '../comments/types';
 import { detailName } from '../thread/info';
-import type { FileLabel, ThreadFile } from '../thread/model';
+import type { FileLabel, IntentionVerdict, ThreadFile } from '../thread/model';
 
 export interface InfoChip {
   key: string;
@@ -47,6 +47,8 @@ export interface FileInfoView {
   transcriptEn: string | null;
   /** D78: details the AI read, named for display; [] when none */
   details: InfoDetail[];
+  /** D84: the AI's answer to the task's intention, in words; null when none (and while generating) */
+  intention: { label: string; tone: 'done' | 'needs' | 'late' | 'info'; note: string | null } | null;
   transcriptEnCollapsible: boolean;
   comments: InfoComment[];
   /** Comments need the file on the server (an evidence id). */
@@ -60,6 +62,22 @@ export interface FileInfoView {
 export const GENERATING_TEXT = 'Description being generated…';
 export const TRANSCRIPT_TITLE = 'Transcript';
 export const DETAILS_TITLE = 'Details read by AI';
+export const INTENTION_TITLE = 'What the task asked';
+
+/** D84: the verdict in words (the same wording as the office's). */
+export const INTENTION_WORDS: Record<IntentionVerdict, { label: string; tone: 'done' | 'needs' | 'late' | 'info' }> = {
+  yes: { label: 'Answers the task', tone: 'done' },
+  partly: { label: 'Partly answers the task', tone: 'needs' },
+  no: { label: 'Does not show what the task asked', tone: 'late' },
+  not_applicable: { label: 'Not related to the task', tone: 'info' },
+};
+
+/** D84: the answer to the intention from the label row that carries it (LLM rows first). */
+export function labelIntention(labels: readonly FileLabel[]): FileInfoView['intention'] {
+  const row = labels.find((l) => l.intention && l.source === 'llm') ?? labels.find((l) => l.intention);
+  if (!row?.intention) return null;
+  return { ...INTENTION_WORDS[row.intention.answered], note: row.intention.note };
+}
 export const TRANSLATION_TITLE = 'English translation (AI)';
 export const TRANSCRIPT_MORE = 'Show full transcript';
 export const TRANSLATION_MORE = 'Show full translation';
@@ -194,7 +212,7 @@ export function fileInfoView(
   const canComment = f.evidenceId !== null;
   return {
     chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
-    transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), details: generating ? [] : labelDetails(f.labels), comments, canComment,
+    transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), details: generating ? [] : labelDetails(f.labels), intention: generating ? null : labelIntention(f.labels), comments, canComment,
     cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,
   };

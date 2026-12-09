@@ -49,7 +49,13 @@ export interface FileLabel {
   transcriptEn?: string;
   /** D78: important details the AI read from the file (registration no., odometer, ...), same row. Absent when none / in old caches. */
   details?: FileDetail[];
+  /** D84: the AI's answer to the task's intention, same row. Absent when the file was not checked against one / in old caches. */
+  intention?: { answered: IntentionVerdict; note: string | null };
 }
+
+/** D84: does the file answer its task's intention. */
+export const INTENTION_VERDICTS = ['yes', 'partly', 'no', 'not_applicable'] as const;
+export type IntentionVerdict = typeof INTENTION_VERDICTS[number];
 
 /** One detail read by the AI (v_field_evidence_labels.details). */
 export interface FileDetail {

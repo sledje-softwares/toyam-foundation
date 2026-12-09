@@ -540,7 +540,7 @@ export default function CaseScreen() {
   const taskCard = (
     <TaskCard
       title={task?.title ?? header?.title ?? null} due={due} done={!!task && !taskOpen}
-      progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)}
+      progress={progress} facts={facts} freshness={freshnessView(syncedAt[id ?? ''], now)} intention={task?.intention ?? null}
       switcher={switcher} collapsible={shown === 'messages'}
     />
   );

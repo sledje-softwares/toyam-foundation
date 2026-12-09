@@ -38,7 +38,11 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
       .order("created_at", { ascending: false })
       .limit(THREAD_LIMIT);
   // D78: `details` is a runtime-only column (generated types do not know it yet); read again without it when missing.
-  const withDetails = await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS);
+  // D84: the answer to the task's intention, dropped first when its columns are missing.
+  const withIntention = await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof FILE_COLS);
+  const withDetails = isMissingColumn(withIntention.error, "intention_answered")
+    ? await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS)
+    : withIntention;
   const { data, error } = isMissingColumn(withDetails.error, "details") ? await loadMessages(FILE_COLS) : withDetails;
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.

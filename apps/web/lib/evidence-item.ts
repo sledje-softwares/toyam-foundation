@@ -9,6 +9,7 @@ import type { Variant } from "@/lib/evidence-view-core";
 import type { OcrDisplay } from "@/lib/ocr-display";
 import type { FileComment } from "@/lib/evidence-comments";
 import type { Tone } from "@/components/ui/badge";
+import { isIntentionVerdict, type IntentionVerdict } from "./task-intention";
 
 export type LabelSource = Enums<"label_source">;
 
@@ -53,6 +54,8 @@ export type EvidenceItem = {
   transcriptEn?: string | null;
   /** D78: values the AI read from the file (evidence_labels.details, same row as the description). */
   details?: EvidenceDetail[];
+  /** D84: the AI's answer to the file's task intention (same readers as the description). */
+  intention?: FileIntention | null;
   capturedAt?: string | null;
   uploader?: string | null;
   size?: number | null;
@@ -393,6 +396,8 @@ type LabelTextRow = {
   transcript?: string | null;
   transcript_en?: string | null;
   details?: unknown;
+  intention_answered?: string | null;
+  intention_note?: string | null;
 };
 
 /**
@@ -403,7 +408,8 @@ type LabelTextRow = {
  */
 export function aiTextFromLabels(
   rows: readonly LabelTextRow[] | null | undefined,
-): { description: string | null; transcript: string | null; transcriptEn: string | null; details: EvidenceDetail[] } {
+): { description: string | null; transcript: string | null; transcriptEn: string | null; details: EvidenceDetail[]; intention: FileIntention | null } {
+  const intention = intentionFromLabels(rows);
   const has = (v: string | null | undefined) => typeof v === "string" && v.trim() !== "";
   const llm = (rows ?? [])
     .filter((r) => r.source === "llm" && (has(r.description) || has(r.transcript)))
@@ -416,10 +422,26 @@ export function aiTextFromLabels(
       transcript,
       transcriptEn: transcript && has(top.transcript_en) ? top.transcript_en! : null,
       details: parseDetails(top.details),
+      intention,
     };
   }
   const active = (rows ?? []).find((r) => r.is_active && has(r.description));
-  return { description: active ? active.description!.trim() : null, transcript: null, transcriptEn: null, details: [] };
+  return { description: active ? active.description!.trim() : null, transcript: null, transcriptEn: null, details: [], intention };
+}
+
+/** D84: what the AI said about the file and its task's intention (verdict + note travel together). */
+export type FileIntention = { answered: IntentionVerdict; note: string | null };
+
+/** The newest LLM row with a valid verdict (also after an office relabel deactivated it); null when none. */
+export function intentionFromLabels(
+  rows: readonly Pick<LabelTextRow, "source" | "created_at" | "intention_answered" | "intention_note">[] | null | undefined,
+): FileIntention | null {
+  const top = (rows ?? [])
+    .filter((r) => r.source === "llm" && isIntentionVerdict(r.intention_answered))
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0))[0];
+  if (!top) return null;
+  const note = typeof top.intention_note === "string" && top.intention_note.trim() ? top.intention_note.trim() : null;
+  return { answered: top.intention_answered as IntentionVerdict, note };
 }
 
 /** Supabase error for a column that does not exist yet (used to read `transcript` before its migration is applied). */

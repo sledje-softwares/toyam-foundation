@@ -21,7 +21,9 @@ const SELECT =
 // Until a migration adds evidence_labels.transcript_en (D75) / transcript (D56), the read repeats without it.
 const SELECT_NO_TRANSLATION = SELECT.replace(" transcript_en,", "");
 // D78: evidence_labels.details is read with a runtime-only column (the generated types do not know it yet).
-const SELECT_DETAILS = SELECT.replace(" transcript_en,", " transcript_en, details,") as typeof SELECT;
+const SELECT_DETAILS_ONLY = SELECT.replace(" transcript_en,", " transcript_en, details,") as typeof SELECT;
+// D84: the answer to the task's intention, same runtime-only pattern (dropped first when the column is missing).
+const SELECT_DETAILS = SELECT.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof SELECT;
 const SELECT_NO_TRANSCRIPT = SELECT_NO_TRANSLATION.replace(" transcript,", "");
 
 function one<T>(v: T | T[] | null | undefined): T | null {
@@ -64,7 +66,8 @@ export default async function CaseEvidencePage({
           .eq("template_id", c.template_id)
       : null,
   ]);
-  const retried = isMissingColumn(firstTry.error, "details") ? await run(SELECT) : firstTry;
+  const noIntention = isMissingColumn(firstTry.error, "intention_answered") ? await run(SELECT_DETAILS_ONLY) : firstTry;
+  const retried = isMissingColumn(noIntention.error, "details") ? await run(SELECT) : noIntention;
   const { data, error } = isMissingColumn(retried.error, "transcript_en")
     ? await run(SELECT_NO_TRANSLATION as typeof SELECT)
     : isMissingColumn(retried.error, "transcript")

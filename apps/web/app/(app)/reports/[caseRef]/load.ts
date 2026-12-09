@@ -15,7 +15,8 @@ import type { Enums } from "@/lib/database.types";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
-import { aiTextFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
+import { aiTextFromLabels, intentionFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
+import { intentionGaps, type IntentionGap, type IntentionGapFile } from "@/lib/task-intention";
 import type { SendRow, SendTarget } from "@/lib/report-send-core";
 import { assistRefIds, type UnreviewedItem } from "@/lib/report-review";
 import {
@@ -98,6 +99,33 @@ export function unreviewedItems(
 
 const PLACEHOLDER = /\[to be confirmed/i;
 
+/**
+ * D84: tasks with an intention and the citable files of the case with their newest AI verdict. The one place that
+ * decides which files count for the intention gap (not withdrawn, not marked not relevant, not notes); a database
+ * without 20261208600000 gives no lines (both reads fail on the missing column and are ignored).
+ */
+async function loadIntentionGaps(supabase: Supabase, caseId: string): Promise<IntentionGap[]> {
+  const [tasksRes, filesRes] = await Promise.all([
+    supabase.from("tasks").select("id, title, status, intention").eq("case_id", caseId).neq("status", "cancelled").not("intention", "is", null).limit(200),
+    supabase
+      .from("evidence")
+      .select("id, task_id, evidence_labels(source, is_active, created_at, intention_answered, intention_note)")
+      .eq("case_id", caseId)
+      .is("withdrawn_at", null)
+      .neq("relevance", "not_relevant")
+      .neq("evidence_type", "note")
+      .not("task_id", "is", null)
+      .limit(1000),
+  ]);
+  if (tasksRes.error || filesRes.error || !tasksRes.data?.length) return [];
+  const files: IntentionGapFile[] = (filesRes.data ?? []).map((e) => {
+    const rows = e.evidence_labels ?? [];
+    const it = intentionFromLabels(rows);
+    return { taskId: e.task_id, hasAiLabel: rows.some((r) => r.source === "llm"), answered: it?.answered ?? null, note: it?.note ?? null };
+  });
+  return intentionGaps(tasksRes.data, files);
+}
+
 /** The gap checklist inputs that need their own reads (judgement, draft, mandatory checklist items, thread). */
 async function loadGapExtras(supabase: Supabase, caseId: string, templateId: string | null) {
   const [tplRes, judgementRes, unreviewedRes, checklistRes, tasksRes, msgRes] = await Promise.all([
@@ -153,7 +181,11 @@ async function loadPanelEvidence(supabase: Supabase, caseId: string) {
       .order("server_received_at", { ascending: false })
       .limit(1000);
   // D78: `details` is a runtime-only column (generated types do not know it yet); dropped again when missing.
-  const withDetails = await run(PANEL_EVIDENCE.replace(" transcript_en,", " transcript_en, details,") as typeof PANEL_EVIDENCE);
+  // D84: the answer to the task's intention, dropped first when its columns are missing.
+  const withIntention = await run(PANEL_EVIDENCE.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof PANEL_EVIDENCE);
+  const withDetails = isMissingColumn(withIntention.error, "intention_answered")
+    ? await run(PANEL_EVIDENCE.replace(" transcript_en,", " transcript_en, details,") as typeof PANEL_EVIDENCE)
+    : withIntention;
   const first = isMissingColumn(withDetails.error, "details") ? await run(PANEL_EVIDENCE) : withDetails;
   if (isMissingColumn(first.error, "transcript_en")) return run(PANEL_EVIDENCE_NO_TRANSLATION as typeof PANEL_EVIDENCE);
   if (!isMissingColumn(first.error, "transcript")) return first;
@@ -355,7 +387,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
   const sectionOfField = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, s.key] as const)));
   const labelOfField = Object.fromEntries(sections.flatMap((s) => s.fields.map((f) => [f.key, f.label] as const)));
 
-  const extras = await loadGapExtras(supabase, c.id, tpl?.id ?? null);
+  const [extras, intention] = await Promise.all([loadGapExtras(supabase, c.id, tpl?.id ?? null), loadIntentionGaps(supabase, c.id)]);
   const keyOfField = new Map(sections.flatMap((s) => s.fields.map((f) => [f.id, f.key] as const)));
   const sourceRefByKey = Object.fromEntries((valuesRes.data ?? []).flatMap((v) => (keyOfField.has(v.field_id) ? [[keyOfField.get(v.field_id)!, v.source_ref] as const] : [])));
   const aiUnreviewed = unreviewedItems(extras.unreviewed, sourceRefByKey, new Set(keyOfField.values()));
@@ -370,6 +402,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     judgementMissing: extras.hasJudgement && !extras.judgementId,
     aiUnreviewed: aiUnreviewed.map((i) => ({ sectionKey: i.sectionKey, fieldKey: i.fieldKey })),
     placeholders: sections.flatMap((s) => s.fields.filter((f) => PLACEHOLDER.test(f.value)).map((f) => ({ sectionKey: s.key, fieldKey: f.key, label: f.label }))),
+    intention,
   };
 
   return {

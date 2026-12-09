@@ -18,6 +18,8 @@ import { DueText, TaskKindBadge } from "@/components/tasks/task-badges";
 import { CancelTaskButton, CompleteTaskButton, EditTaskForm, ReassignTaskForm } from "@/components/tasks/task-actions";
 import { canCompleteOnCase, canManageTask, canReassignOnCase, editDefaults } from "@/lib/tasks-actions";
 import { cancelTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
+import { setTaskIntentionAction } from "./intention-actions";
+import { IntentionCard } from "@/components/tasks/intention-card";
 import { loadOperators } from "../new/load";
 import { atItemLimit, availableSourceItems } from "@/lib/task-checklist";
 import { decidedSummary, openRows } from "@/lib/mail-suggestions";
@@ -30,7 +32,7 @@ export const metadata = { title: "Task" };
 
 // One literal (not concatenated) so the client can infer the row type.
 const TASK_SELECT =
-  "id, title, kind, status, instructions, due_at, location_text, created_at, started_at, completed_at, parent_task_id, case_id, cases!inner(id, case_ref, status, insurer_claim_no, office_owner_id, insurers(name, code), owner:profiles!cases_office_owner_id_fkey(full_name)), assignee:profiles!tasks_assignee_id_fkey(id, full_name, phone, region, is_active), creator:profiles!tasks_created_by_fkey(full_name)";
+  "id, title, kind, status, instructions, intention, due_at, location_text, created_at, started_at, completed_at, parent_task_id, case_id, cases!inner(id, case_ref, status, insurer_claim_no, office_owner_id, insurers(name, code), owner:profiles!cases_office_owner_id_fkey(full_name)), assignee:profiles!tasks_assignee_id_fkey(id, full_name, phone, region, is_active), creator:profiles!tasks_created_by_fkey(full_name)";
 
 function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -198,6 +200,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
 
       <div className="grid gap-5 lg:grid-cols-2">
         <div className="space-y-5">
+          {/* D84: what the operator and the AI look for, first: it is why the task exists */}
+          <Section title="What to look for">
+            <IntentionCard taskId={t.id} intention={t.intention ?? null} canEdit={canEditItems} action={setTaskIntentionAction} />
+          </Section>
           {manage && (
             <Section title="Manage task">
               {canComplete && progress.mandatoryTotal > progress.mandatoryDone && (

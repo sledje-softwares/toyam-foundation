@@ -31,6 +31,7 @@ import { CachedImage } from "./cached-image";
 import { Icon, SOURCE_ICONS } from "./icons";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
+import { IntentionAnswer } from "./intention-answer";
 
 const NAV_BTN =
   "inline-flex size-11 items-center justify-center rounded-md text-text-muted hover:bg-slate-100 hover:text-text disabled:cursor-not-allowed disabled:opacity-40 sm:size-9";
@@ -276,6 +277,12 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
       {f.description && (
         <Section title="AI description">
           <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>
+        </Section>
+      )}
+
+      {f.intention && (
+        <Section title="What the task asked: AI check">
+          <IntentionAnswer intention={f.intention} />
         </Section>
       )}
 

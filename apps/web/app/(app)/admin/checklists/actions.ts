@@ -35,6 +35,8 @@ export async function saveChecklistAction(input: unknown): Promise<SaveResult> {
     p_claim_type: p.claim_type,
     p_insurer_id: p.insurer_id as string,
     p_items: p.items,
+    // D84: omitted = keep the stored default (the RPC reads null as "keep"), "" = clear
+    ...(p.default_intention !== undefined && { p_default_intention: p.default_intention }),
   });
   if (error) return { ok: false, ...checklistError(error) };
   const row = data?.[0];

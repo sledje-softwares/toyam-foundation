@@ -23,6 +23,7 @@ import {
   useUnsavedChangesGuard,
 } from "@/components/ui";
 import { OperatorPicker } from "@/components/tasks/operator-picker";
+import { IntentionField } from "@/components/tasks/intention-field";
 import { createFieldTaskAction, type TaskFormState } from "./actions";
 import { ItemsEditor, useItemSelection } from "./items-editor";
 import type { CaseTask, Operator } from "./load";
@@ -224,6 +225,15 @@ export function TaskForm({
       <FormField label="Title" required hint="Shown to the operator in the field app." error={clientErrors.title ?? e.title}>
         {(p) => <TextInput {...p} name="title" defaultValue={v.title} maxLength={TITLE_MAX} minLength={TITLE_MIN} required autoComplete="off" className="h-11 sm:h-9" />}
       </FormField>
+
+      {/* D84: why the visit, before its mechanics; follows the checklist chosen below until the office types in it */}
+      <IntentionField
+        checklists={checklists}
+        checklistId={selection.checklistId}
+        initial={state.values ? v.intention : undefined}
+        error={e.intention}
+        onEdit={() => setDirty(true)}
+      />
 
       <FormField
         label={reinv ? "Request" : "Instructions"}

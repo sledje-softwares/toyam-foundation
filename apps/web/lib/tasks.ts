@@ -245,7 +245,8 @@ export function availabilityNote(availability: string | null | undefined, until:
   return until ? `${label} until ${formatDate(until)}` : label;
 }
 
-export type ChecklistOption = { id: string; name: string; items: number; is_default: boolean };
+/** `intention`: the checklist's default "what to look for" (D84), pre-fills the task form. */
+export type ChecklistOption = { id: string; name: string; items: number; is_default: boolean; intention?: string | null };
 
 /** Linked checklists first by default flag, then name. */
 export function sortChecklistOptions(opts: ChecklistOption[]): ChecklistOption[] {
