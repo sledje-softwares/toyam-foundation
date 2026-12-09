@@ -10,6 +10,7 @@ import { openSqliteStore } from './sqliteStore';
 import { fileTransport, freeDiskBytes, removeSandboxFile } from './transport';
 import { makeCopies } from '../capture/copies';
 import { copyEngine } from '../capture/copiesNative';
+import { lookupPlace } from '../capture/placeNative';
 import { LOW_STORAGE_BLOCK_BYTES, lowStorage } from './selectors';
 import { prepareVideo } from '../capture/video';
 import { videoEngine } from '../media/native';
@@ -65,6 +66,8 @@ export function getOutbox(): Promise<Outbox> {
               return res;
             }
           : undefined,
+        // D79: place name of a file's GPS when the lookup at capture missed (offline); Android Geocoder
+        lookupPlace,
         log: (m) => console.log(m),
       });
       await outbox.init();

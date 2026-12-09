@@ -56,6 +56,10 @@ export interface PostItem {
   latitude: number | null;
   longitude: number | null;
   gps_accuracy_m: number | null;
+  /** D79: geocoder place name of latitude / longitude (left out when unknown). */
+  capture_place?: string;
+  /** D79: where device_captured_at came from (left out by items saved before D79). */
+  capture_time_source?: string;
   checklist_item_id: string | null;
   category_code: string | null;
   device_info?: Record<string, unknown>;

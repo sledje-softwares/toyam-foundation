@@ -6,7 +6,8 @@ import { emptyBatch, allSentEvent, outboxTotals, type SendBatch } from './select
 import { type PostMessage, type Server, ServerError, type Transport } from './server';
 import { assertTransition, tickRank } from './stateMachine';
 import type { Store } from './store';
-import { type HeldReason, isPending, MAX_COPY_ATTEMPTS, type NewItem, type OutboxCopy, type OutboxFile, type OutboxItem, type OutboxOcr } from './types';
+import { cleanPlace } from '../../../../supabase/functions/_shared/location/line.ts';
+import { type HeldReason, isPending, MAX_COPY_ATTEMPTS, MAX_PLACE_TRIES, type NewItem, type OutboxCopy, type OutboxFile, type OutboxItem, type OutboxOcr } from './types';
 import { MAX_VIDEO_ATTEMPTS, VIDEO_TEXT, VideoPrepError, type VideoResult } from '../capture/video';
 
 export type OutboxMode = 'normal' | 'drain';
@@ -63,6 +64,12 @@ export interface OutboxDeps {
    * `attempt` = earlier failed tries. Throws to be tried again later. Left out = videos go as picked (no media, no frame).
    */
   prepareVideo?: (file: OutboxFile, attempt: number, onProgress: (p: number) => void) => Promise<VideoResult>;
+  /**
+   * D79: name the place of a file's coordinates (Android Geocoder via expo-location; "Hazratganj, Lucknow"). Never
+   * throws; null = no answer (offline, no result). Tried before the message is posted while a file with GPS has no
+   * place yet, at most MAX_PLACE_TRIES times. Left out = no lookups (coordinates only).
+   */
+  lookupPlace?: (latitude: number, longitude: number) => Promise<string | null>;
   /** Wake-up timer for backoff; returns a cancel function. */
   schedule?: (ms: number, fn: () => void) => () => void;
   log?: (msg: string) => void;
@@ -73,11 +80,12 @@ const META_SUCCESS = 'last_success_at';
 const META_PROMPT = 'last_prompt_at';
 
 export class Outbox {
-  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr' | 'prepareVideo'>> & {
+  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr' | 'prepareVideo' | 'lookupPlace'>> & {
     deviceId: string | null;
     makeCopies?: OutboxDeps['makeCopies'];
     readOcr?: OutboxDeps['readOcr'];
     prepareVideo?: OutboxDeps['prepareVideo'];
+    lookupPlace?: OutboxDeps['lookupPlace'];
   };
   private items = new Map<string, OutboxItem>();
   /** Copy-making per message (one at a time, in enqueue order); sending the message waits for its job. */
@@ -624,6 +632,7 @@ export class Outbox {
         if (f.storage_path) continue; // already in R2: never uploaded twice
         await this.uploadFile(it, f);
       }
+      await this.fillPlaces(it);
       const messageId = await this.d.server.postMessage(toPostMessage(it));
       assertTransition(it.state, 'stored');
       it.state = 'stored';
@@ -978,6 +987,26 @@ export class Outbox {
     return this.batch.sent + outboxTotals([...this.items.values()].filter((i) => i.state !== 'held')).files;
   }
 
+  /** D79: place names for files with GPS that have none yet (the capture-time lookup failed, e.g. offline). */
+  private async fillPlaces(it: OutboxItem): Promise<void> {
+    const look = this.d.lookupPlace;
+    if (!look) return;
+    let dirty = false;
+    for (const f of it.files) {
+      if (!f.gps || f.capture_place || (f.place_tries ?? 0) >= MAX_PLACE_TRIES) continue;
+      let place: string | null = null;
+      try {
+        place = cleanPlace(await look(f.gps.latitude, f.gps.longitude));
+      } catch {
+        place = null;
+      }
+      if (place) f.capture_place = place;
+      else f.place_tries = (f.place_tries ?? 0) + 1;
+      dirty = true;
+    }
+    if (dirty) await this.save(it);
+  }
+
   private async save(it: OutboxItem): Promise<void> {
     this.items.set(it.client_message_id, it);
     await this.d.store.put(it);
@@ -1013,6 +1042,8 @@ export function toPostMessage(it: OutboxItem): PostMessage {
       latitude: f.gps?.latitude ?? null,
       longitude: f.gps?.longitude ?? null,
       gps_accuracy_m: f.gps?.accuracy_m ?? null,
+      ...(f.gps && f.capture_place ? { capture_place: f.capture_place } : {}),
+      ...(f.capture_time_source ? { capture_time_source: f.capture_time_source } : {}),
       checklist_item_id: f.checklist_item_id,
       category_code: it.category_code,
       ...(f.device_info ? { device_info: cleanDeviceInfo(f.device_info) } : {}),

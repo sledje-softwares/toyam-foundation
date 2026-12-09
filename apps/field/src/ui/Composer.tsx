@@ -11,6 +11,7 @@ import { drafts } from '../capture/draft';
 import { buildNewItems, fileCountLine, MAX_FILES_PER_MESSAGE, MAX_TEXT, NO_TASK_TEXT, type PreparedFile } from '../capture/item';
 import { videoEngine } from '../media/native';
 import { CaptureError, discardPrepared, preparePicked, prepareScanPage, type Picked } from '../capture/prepare';
+import { ensureMediaLocationPermission } from '../capture/placeNative';
 import { useCaptureContext } from '../capture/useCaptureContext';
 import { scanner, type ScannedPage } from '../scan/native';
 import { colors, radius, s, space, typo } from '../theme';
@@ -76,6 +77,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
   async function pickGallery() {
     setMenu(false);
     if (!guardCapture()) return;
+    await ensureMediaLocationPermission(); // D79: Android 10+ hides gallery GPS without it
     const res = await ImagePicker.launchImageLibraryAsync({
       // D74: videos too when this build can compress them (src/media/native.ts)
       mediaTypes: videoEngine ? ['images', 'videos'] : ['images'], allowsMultipleSelection: true, selectionLimit: MAX_FILES_PER_MESSAGE, exif: true, quality: 1,

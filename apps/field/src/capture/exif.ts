@@ -41,6 +41,16 @@ export function pickCaptureTime(
   nowMs: number,
   tzOffsetMinutes: number,
 ): string {
+  return pickCaptureTimeWithSource(exif, fileTimeMs, nowMs, tzOffsetMinutes).iso;
+}
+
+/** D79: pickCaptureTime and where the time came from (only an EXIF time is shown on the location line). */
+export function pickCaptureTimeWithSource(
+  exif: Record<string, unknown> | null | undefined,
+  fileTimeMs: number | null | undefined,
+  nowMs: number,
+  tzOffsetMinutes: number,
+): { iso: string; source: 'exif' | 'file' | 'received' } {
   const e = exif ?? {};
   const candidates: [unknown, unknown][] = [
     [e.DateTimeOriginal, e.OffsetTimeOriginal ?? e.OffsetTime],
@@ -49,10 +59,10 @@ export function pickCaptureTime(
   ];
   for (const [v, o] of candidates) {
     const ms = parseExifDate(v, o, tzOffsetMinutes);
-    if (plausible(ms, nowMs)) return new Date(ms).toISOString();
+    if (plausible(ms, nowMs)) return { iso: new Date(ms).toISOString(), source: 'exif' };
   }
-  if (plausible(fileTimeMs, nowMs)) return new Date(fileTimeMs).toISOString();
-  return new Date(nowMs).toISOString();
+  if (plausible(fileTimeMs, nowMs)) return { iso: new Date(fileTimeMs).toISOString(), source: 'file' };
+  return { iso: new Date(nowMs).toISOString(), source: 'received' };
 }
 
 const MAX_STRING = 256;

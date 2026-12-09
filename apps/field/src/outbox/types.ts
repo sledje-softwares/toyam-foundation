@@ -14,6 +14,8 @@ export type HeldReason =
   | 'video'; // D74: a video that cannot be sent (too long even compressed, or not readable); `OutboxVideo.problem` says why
 
 export type CaptureSource = 'camera' | 'gallery' | 'share';
+/** D79: shutter = camera clock; exif = the file's own EXIF date; file = file modification time; received = none (pick time). */
+export type CaptureTimeSource = 'shutter' | 'exif' | 'file' | 'received';
 export type EvidenceType = 'photo' | 'video' | 'audio' | 'document';
 export type MessageKind = 'text' | 'media' | 'voice';
 
@@ -116,6 +118,9 @@ export interface OutboxVideo {
   problem: string | null;
 }
 
+/** D79: place lookups tried by the outbox before a file goes without a place name. */
+export const MAX_PLACE_TRIES = 3;
+
 /** A copy is tried this many times (each failure counts) before it is dropped silently. */
 export const MAX_COPY_ATTEMPTS = 6;
 
@@ -133,8 +138,17 @@ export interface OutboxFile {
   evidence_type: EvidenceType;
   /** Device clock (untrusted; the server only accepts it inside a server-clock window). */
   device_captured_at: string;
-  /** Camera captures only. */
+  /**
+   * Where the file was captured: the phone's fix at the shutter for camera files; for gallery / shared files only
+   * the file's own EXIF GPS (D79: never the phone's position when the file is picked; accuracy null).
+   */
   gps: Gps | null;
+  /** D79: place name of `gps` from the phone's geocoder; absent / null = not known (yet). */
+  capture_place?: string | null;
+  /** D79: failed place lookups before upload (the outbox gives up after MAX_PLACE_TRIES and sends coordinates only). */
+  place_tries?: number;
+  /** D79: where device_captured_at came from; absent on items saved before D79 (the server then stores null). */
+  capture_time_source?: CaptureTimeSource;
   /** Audit only; gallery / shared files are not marked or blocked (D18). */
   capture_source: CaptureSource;
   original_filename: string | null;

@@ -4,9 +4,11 @@ import { File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { newUuid } from '../outbox/runtime';
 import { adoptIntoSandbox, freeDiskBytes, removeSandboxFile } from '../outbox/transport';
-import type { CaptureSource, Gps } from '../outbox/types';
+import type { CaptureSource, CaptureTimeSource, Gps } from '../outbox/types';
 import { needsCompression, nextPass, PASSES, resizeFor } from './compress';
-import { cleanExif, pickCaptureTime } from './exif';
+import { cleanExif, pickCaptureTimeWithSource } from './exif';
+import { mergeFileExif } from './place';
+import { lookupPlaceQuick, readFileExif } from './placeNative';
 import { SELF_TEST_BYTES, SELF_TEST_SHA256, sha256OfFile, type FileDigester } from './hash';
 import type { ScannedPage } from '../scan/native';
 import { originalName, sandboxName, scanName, type PreparedFile } from './item';
@@ -72,9 +74,14 @@ async function compress(uri: string, source: 'camera' | 'picked', mime: string, 
   }
 }
 
+/** D79: a quick place name for the coordinates (the outbox tries again before upload when this misses). */
+const placeFor = async (gps: Gps | null): Promise<string | null> => (gps ? lookupPlaceQuick(gps.latitude, gps.longitude) : null);
+
 async function finish(args: {
   uri: string; mime: string; source: CaptureSource; capturedAt: string; gps: Gps | null; pickedName: string | null;
   exif: Record<string, unknown> | null | undefined; tempUris: string[];
+  /** D79 */
+  timeSource: CaptureTimeSource; place: string | null;
 }): Promise<PreparedFile> {
   const ext = extFor(args.mime);
   if (!ext) throw new CaptureError('This type of file cannot be sent. Send photos or PDF documents.');
@@ -96,7 +103,10 @@ async function finish(args: {
     ext,
     evidence_type: evidenceTypeFor(args.mime),
     device_captured_at: args.capturedAt,
-    gps: args.source === 'camera' ? args.gps : null,
+    // D79: camera = the phone fix at the shutter; gallery / share = the file's own EXIF GPS only (never the phone)
+    gps: args.gps,
+    ...(args.gps && args.place ? { capture_place: args.place } : {}),
+    capture_time_source: args.timeSource,
     capture_source: args.source,
     original_filename: originalName(args.source, args.pickedName, args.capturedAt, ext),
     checklist_item_id: null,
@@ -119,7 +129,7 @@ export async function prepareCameraShot(shot: Shot): Promise<PreparedFile> {
   const c = await compress(shot.uri, 'camera', 'image/jpeg', size, shot.width, shot.height);
   return finish({
     uri: c.uri, mime: c.mime, source: 'camera', capturedAt: shot.capturedAt, gps: shot.gps, pickedName: null,
-    exif: shot.exif, tempUris: c.temp ? [c.uri, shot.uri] : [shot.uri],
+    exif: shot.exif, tempUris: c.temp ? [c.uri, shot.uri] : [shot.uri], timeSource: 'shutter', place: await placeFor(shot.gps),
   });
 }
 
@@ -132,7 +142,7 @@ export async function prepareScanPage(page: ScannedPage, capturedAt: string, pag
   const c = await compress(page.uri, 'camera', 'image/jpeg', size, page.width, page.height);
   return finish({
     uri: c.uri, mime: c.mime, source: 'camera', capturedAt, gps: null, pickedName: scanName(capturedAt, pageNumber),
-    exif: null, tempUris: c.temp ? [c.uri, page.uri] : [page.uri],
+    exif: null, tempUris: c.temp ? [c.uri, page.uri] : [page.uri], timeSource: 'shutter', place: null,
   });
 }
 
@@ -155,10 +165,15 @@ export async function preparePicked(p: Picked, source: CaptureSource = 'gallery'
   const size = p.size ?? new File(p.uri).size;
   const pre = checkFile(mime, Math.max(size, 1));
   if (!pre.ok && pre.reason === 'unsupported') throw new CaptureError(pre.message);
-  const capturedAt = pickCaptureTime(p.exif, p.lastModified ?? null, Date.now(), new Date().getTimezoneOffset());
+  // D79: GPS and date from the file itself when the picker gave none (share sheet, document picker); read before
+  // compressing, which drops the EXIF. Never the phone's position: a picked file was not taken here and now.
+  const own = mergeFileExif(p.exif, await readFileExif(p.uri, mime));
+  const t = pickCaptureTimeWithSource(own.exif, p.lastModified ?? null, Date.now(), new Date().getTimezoneOffset());
+  const capturedAt = t.iso;
   const c = await compress(p.uri, 'picked', mime, size, p.width ?? 0, p.height ?? 0);
   return finish({
-    uri: c.uri, mime: c.mime, source, capturedAt, gps: null, pickedName: p.name ?? null, exif: p.exif,
+    uri: c.uri, mime: c.mime, source, capturedAt, gps: own.gps, pickedName: p.name ?? null, exif: own.exif,
+    timeSource: t.source, place: await placeFor(own.gps),
     // picker copies live in the app cache; delete them once the sandbox copy exists
     tempUris: c.temp ? [c.uri, p.uri] : [p.uri],
   });
@@ -192,7 +207,8 @@ async function prepareVideoPick(p: Picked, source: CaptureSource, mime: string):
     const check = checkFile(mime, real, true);
     if (!check.ok) throw new CaptureError(check.message);
     const sha256 = await sha256OfFile(local, nativeDigest); // the file as picked = media.original_sha256
-    const capturedAt = pickCaptureTime(null, p.lastModified ?? null, Date.now(), new Date().getTimezoneOffset());
+    const t = pickCaptureTimeWithSource(null, p.lastModified ?? null, Date.now(), new Date().getTimezoneOffset());
+    const capturedAt = t.iso;
     return {
       local_path: local,
       sha256,
@@ -202,6 +218,7 @@ async function prepareVideoPick(p: Picked, source: CaptureSource, mime: string):
       evidence_type: 'video',
       device_captured_at: capturedAt,
       gps: null,
+      capture_time_source: t.source, // D79: the location line shows the video's own creation time (media) instead
       capture_source: source,
       original_filename: originalName(source, p.name ?? null, capturedAt, ext),
       checklist_item_id: null,
