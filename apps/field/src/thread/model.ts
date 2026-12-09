@@ -10,6 +10,7 @@ import type { Msg } from '../cache/caseCache';
 import { formatBytes, HELD_TEXT } from '../outbox/selectors';
 import { tickRank } from '../outbox/stateMachine';
 import { isPending, type OutboxFile, type OutboxItem } from '../outbox/types';
+import { locationLine, type LocationRow } from '../../../../supabase/functions/_shared/location/line.ts';
 import { FULL_WIDTHS, THUMB_WIDTHS } from './sources';
 import { compressingText, formatDuration } from '../capture/video';
 
@@ -47,6 +48,8 @@ export interface ServerFile {
   task_id?: string | null;
   capture_source?: string | null;
   checklist_item_id?: string | null;
+  /** D79: what the location line is made from (evidence columns); absent in old caches / when the read failed. */
+  location?: LocationRow;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -132,6 +135,8 @@ export interface ThreadFile {
   taskId?: string | null;
   captureSource?: string | null;
   checklistItemId?: string | null;
+  /** D79: "26.8467, 80.9462 · Hazratganj, Lucknow · 07 Dec 2026, 14:32" / "No location · …"; null = no line. */
+  location: string | null;
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -263,6 +268,11 @@ function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<Fi
     frame: kind === 'video' && f.video?.frame === true,
     durationMs: kind === 'video' ? f.video?.media?.duration_ms || null : null,
     compressing: kind === 'video' && isPending(it) ? compressing?.[f.id] ?? null : null,
+    location: locationLine({
+      capture_source: f.capture_source, evidence_type: f.evidence_type, latitude: f.gps?.latitude ?? null, longitude: f.gps?.longitude ?? null,
+      capture_place: f.capture_place ?? null, capture_time_source: f.capture_time_source ?? null, device_captured_at: f.device_captured_at,
+      media_recorded_at: f.video?.media?.recorded_at ?? null,
+    }),
   };
 }
 
@@ -291,6 +301,7 @@ export function serverThreadFile(f: ServerFile): ThreadFile {
     ...(f.task_id !== undefined ? { taskId: f.task_id } : {}),
     ...(f.capture_source !== undefined ? { captureSource: f.capture_source } : {}),
     ...(f.checklist_item_id !== undefined ? { checklistItemId: f.checklist_item_id } : {}),
+    location: f.location ? locationLine(f.location) : null,
   };
 }
 
@@ -302,7 +313,7 @@ export function sharedThreadFiles(files: readonly ServerFile[]): ThreadFile[] {
 /** A server file the phone also knows: the server's data, the phone's local files, the frame / duration of either. */
 function bothThreadFile(server: ServerFile, phone: ThreadFile): ThreadFile {
   const s = serverThreadFile(server);
-  return { ...s, local: phone.local, frame: s.frame || phone.frame, durationMs: s.durationMs ?? phone.durationMs };
+  return { ...s, local: phone.local, frame: s.frame || phone.frame, durationMs: s.durationMs ?? phone.durationMs, location: s.location ?? phone.location };
 }
 
 // ------------------------------------------------------------------ video tiles (D74)

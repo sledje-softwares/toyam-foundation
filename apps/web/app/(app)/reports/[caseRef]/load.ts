@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { evidenceLocation, missingCaptureColumns, withoutCaptureColumns } from "@/lib/location";
 import type { Json } from "@/lib/database.types";
 import {
   bestMatchOrigins,
@@ -162,7 +163,7 @@ async function loadGapExtras(supabase: Supabase, caseId: string, templateId: str
 }
 
 const PANEL_EVIDENCE =
-  "id, case_id, sha256, size_bytes, evidence_type, mime_type, media_info, original_filename, storage_backend, storage_path, capture_source, device_info, server_received_at, device_captured_at, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, size_bytes, evidence_type, mime_type, media_info, original_filename, storage_backend, storage_path, capture_source, device_info, server_received_at, device_captured_at, latitude, longitude, capture_place, capture_time_source, relevance, is_flagged, flag_reason, captured:profiles!evidence_captured_by_fkey(full_name), evidence_labels(category_id, confidence, source, is_active, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), evidence_ocr(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 const PANEL_EVIDENCE_NO_TRANSLATION = PANEL_EVIDENCE.replace(" transcript_en,", "");
 const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE_NO_TRANSLATION.replace(" transcript,", "");
 
@@ -172,7 +173,7 @@ const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE_NO_TRANSLATION.replace(" tra
  * (inactive ones too): the labels shown are the active ones, the AI description / transcript come from the newest LLM row.
  */
 async function loadPanelEvidence(supabase: Supabase, caseId: string) {
-  const run = (cols: typeof PANEL_EVIDENCE) =>
+  const query = (cols: typeof PANEL_EVIDENCE) =>
     supabase
       .from("evidence")
       .select(cols)
@@ -182,6 +183,11 @@ async function loadPanelEvidence(supabase: Supabase, caseId: string) {
       .neq("evidence_type", "note")
       .order("server_received_at", { ascending: false })
       .limit(1000);
+  // D79: before 20261208100000 the read repeats without capture_place / capture_time_source
+  const run = async (cols: typeof PANEL_EVIDENCE) => {
+    const r = await query(cols);
+    return missingCaptureColumns(r.error) ? query(withoutCaptureColumns(cols)) : r;
+  };
   // D78: `details` is a runtime-only column (generated types do not know it yet); dropped again when missing.
   // D84: the answer to the task's intention, dropped first when its columns are missing.
   const withIntention = await run(PANEL_EVIDENCE.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof PANEL_EVIDENCE);
@@ -312,6 +318,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       ocr: ocrDisplay(e.evidence_ocr),
       processing: processing.get(e.id) ?? null,
       capturedAt: e.device_captured_at,
+      location: evidenceLocation(e), // D79
       uploader: one(e.captured)?.full_name ?? (e.capture_source === "email_attachment" ? "Insurer" : null),
       size: e.size_bytes,
       sha256: e.sha256,

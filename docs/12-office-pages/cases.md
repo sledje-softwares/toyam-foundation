@@ -183,6 +183,10 @@ Videos (D74): an evidence tile or thread chip of a video that has a poster frame
 **Data.** `mail_field_suggestions` (+ `evidence_categories(name)`, `checklist_template_items(description, is_extra, template_id)` for `duplicate_of_item_id`, `emails(subject, received_at)`, `tasks(title)`) and `email_analysis_jobs.status` for the case (`lib/mail-suggestions-load.ts`); items already on tasks: `task_checklist_items.source_template_item_id` of the case's non-cancelled tasks. Pure rules: `lib/mail-suggestions.ts` (`mailJobState`, `openRows`, `decidedSummary`). Component `components/mail-suggestions/mail-suggestions-panel.tsx`, actions `components/mail-suggestions/actions.ts`.
 
 
+## Location line in the evidence viewer (D79, 2026-12-08)
+
+The shared evidence viewer / lightbox (evidence board, thread attachments, report panel) shows one line under the AI description, or in its own "Location" block while there is no description: pin · `26.8467, 80.9462 · Hazratganj, Lucknow · 07 Dec 2026, 14:32`. The coordinates open Google Maps in a new tab (only on a click); phone files without GPS show a muted "No location" (+ the time when it is known); insurer attachments without EXIF GPS show nothing. Data: `evidence.latitude, longitude, capture_place, capture_time_source, device_captured_at, media_info` in the three loaders (`lib/location.ts`). **Deploy order:** push `20261208100000_capture_place` before deploying the web (the loaders select the new columns without a fallback). Spec: `docs/21-images-and-pdfs/A-location-line.md`.
+
 ## Compiled PDFs (D83, 2026-12-08)
 
 A PDF an operator made from sent photos is a document like any other: in the thread as the operator's message, on the evidence

@@ -86,6 +86,10 @@ Every file the operator can see in a thread, once it is on the server, has a det
 
 Code: mapping `src/thread/info.ts`; queue `src/comments/` (`queue.ts` engine, `server.ts` RPC + error classes, `store.ts`, native `sqliteStore.ts` / `runtime.ts` / `useComments.ts`); view logic `src/ui-logic/fileInfo.ts`; UI `src/ui/thread/FileInfo.tsx` (`FileInfoPanel`, `FileInfoSheet`). Tests `src/comments/queue.test.ts`, `src/ui-logic/fileInfo.test.ts`.
 
+## Location line (D79, 2026-12-08)
+
+Under the description in the file details (viewer and sheet), and already before upload: `26.8467, 80.9462 · Hazratganj, Lucknow · 07 Dec 2026, 14:32` (15 dp, muted, ring marker, selectable; `src/ui/thread/LocationLine.tsx`, text from `_shared/location/line.ts`). Capture: camera shots keep the device fix and record `capture_time_source` `shutter`; gallery / shared images take GPS and date only from their own EXIF (the picker's, else the first 128 KB of the file via `File.open().readBytes`), never the phone's position; videos record `file` / `received`. The place name comes from `reverseGeocodeAsync` while the file is prepared (2.5 s, cached per ~110 m) and is retried by the outbox before the message is posted (`lookupPlace`, 8 s, `MAX_PLACE_TRIES` 3); then the file goes with coordinates only. The 512 / 1024 px copies get an EXIF block (GPS, time, Orientation 1) before they are hashed. `ACCESS_MEDIA_LOCATION` is declared and asked once before the gallery opens (Android 10+ hides gallery GPS without it; **to be checked on a real phone**, the photo picker may redact location anyway). Read: a separate `evidence` select (`latitude, longitude, capture_place, capture_time_source, device_captured_at, media_info`), retried without the two D79 columns before the migration is applied. Spec: `docs/21-images-and-pdfs/A-location-line.md`.
+
 ## Offline experience (D43)
 
 Principle: the phone is a safe place for files. Nothing the operator captured is lost or shown as failed; the app sends by itself and tells the operator calmly what is still on the phone.

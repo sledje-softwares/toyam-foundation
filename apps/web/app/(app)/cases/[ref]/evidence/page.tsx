@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { evidenceLocation, missingCaptureColumns, withoutCaptureColumns } from "@/lib/location";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import type { SearchParams } from "@/lib/list-params";
@@ -19,7 +20,7 @@ import { loadCase, refParam } from "../load";
 const MAX_FILES = 1000;
 
 const SELECT =
-  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, device_info, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, deleted_at, deleter:profiles!evidence_deleted_by_fkey(full_name), captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, device_info, server_received_at, device_captured_at, latitude, longitude, capture_place, capture_time_source, is_flagged, flag_reason, relevance, withdrawn_at, deleted_at, deleter:profiles!evidence_deleted_by_fkey(full_name), captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 // Until a migration adds evidence_labels.transcript_en (D75) / transcript (D56), the read repeats without it.
 const SELECT_NO_TRANSLATION = SELECT.replace(" transcript_en,", "");
 // D78: evidence_labels.details is read with a runtime-only column (the generated types do not know it yet).
@@ -54,7 +55,12 @@ export default async function CaseEvidencePage({
   if (!c || c === "error") notFound();
 
   const supabase = await createClient();
-  const run = (cols: typeof SELECT) => supabase.from("evidence").select(cols).eq("case_id", c.id).order("server_received_at", { ascending: false }).limit(MAX_FILES);
+  const query = (cols: typeof SELECT) => supabase.from("evidence").select(cols).eq("case_id", c.id).order("server_received_at", { ascending: false }).limit(MAX_FILES);
+  // D79: before 20261208100000 the read repeats without capture_place / capture_time_source
+  const run = async (cols: typeof SELECT) => {
+    const r = await query(cols);
+    return missingCaptureColumns(r.error) ? query(withoutCaptureColumns(cols)) : r;
+  };
 
   // Template order and the checklist's required categories (staff read templates under RLS): the one extra read
   // pair this tab makes, next to the files.
@@ -142,6 +148,7 @@ export default async function CaseEvidencePage({
       matchScore: null,
       matchFrom: null,
       capturedAt: r.device_captured_at,
+      location: evidenceLocation(r), // D79
       uploader: one(r.captured)?.full_name ?? (r.capture_source === "email_attachment" ? "Insurer" : null),
       size: r.size_bytes,
       sha256: r.sha256,

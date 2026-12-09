@@ -10,6 +10,7 @@ import type { OcrDisplay } from "@/lib/ocr-display";
 import type { FileComment } from "@/lib/evidence-comments";
 import type { Tone } from "@/components/ui/badge";
 import { isIntentionVerdict, type IntentionVerdict } from "./task-intention";
+import type { EvidenceLocation } from "./location";
 
 export type LabelSource = Enums<"label_source">;
 
@@ -71,6 +72,8 @@ export type EvidenceItem = {
   media?: VideoMedia | null;
   /** D83: a PDF the server made from the operator's photos: its page count (evidence.device_info.pages). */
   compiledPages?: number | null;
+  /** D79: where / when the file was captured (lib/location.ts); null = no line (insurer file without GPS, note). */
+  location?: EvidenceLocation | null;
 };
 
 // ---------------------------------------------------------------------

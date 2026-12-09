@@ -15,6 +15,7 @@ import { DELETE_ACTION_LABEL } from '../../ui-logic/fileDelete';
 import { BottomSheet, haptic, PressableScale } from '../ux';
 import { Icon } from '../Icon';
 import { SheetNoteView, useSheetNote } from './fx';
+import { LocationLine } from './LocationLine';
 
 const AMBER = '#8a5a00';
 const AMBER_DARK = '#ffcc66';
@@ -150,6 +151,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
           ) : null}
         </View>
         {view.description ? <Text style={{ fontSize: 16, color: p.text, marginTop: 8 }}>{view.description}</Text> : null}
+        {view.location ? <LocationLine text={view.location} color={p.muted} /> : null}
         {view.intention ? (
           <View testID="file-intention" style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }} accessibilityLabel={`${INTENTION_TITLE}: ${view.intention.label}`}>
             <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{INTENTION_TITLE}</Text>
