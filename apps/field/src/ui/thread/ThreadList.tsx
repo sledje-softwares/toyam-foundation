@@ -1,7 +1,7 @@
 // The thread's message list: inverted and virtualised (newest at the bottom), day separators (Today / Yesterday /
 // dd/mm/yyyy), new rows fade in once, own sends and the latest stay in view, "Jump to latest" when scrolled up,
 // pull to refresh and a skeleton while nothing is loaded yet. Logic: src/thread/days.ts, src/thread/scroll.ts.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { FlatList, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { withDaySeparators, type DayEntry } from '../../thread/days';
 import type { ThreadFile, ThreadRow } from '../../thread/model';
@@ -13,8 +13,10 @@ import { EnterItem, PressableScale, Skeleton, ThemedRefreshControl, useNewKeys }
 type Entry = DayEntry<ThreadRow>;
 
 export function ThreadList({
-  caseId, rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry,
+  caseId, rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry, footer,
 }: {
+  /** D80: a quiet row below the newest message ("Deleted by me · 2"), scrolling with the thread. */
+  footer?: ReactElement | null;
   caseId: string;
   /** display order, oldest first */
   rows: readonly ThreadRow[];
@@ -95,6 +97,7 @@ export function ThreadList({
             <Text style={[s.muted, { textAlign: 'center', marginTop: 6 }]}>Write to the office below.</Text>
           </View>
         }
+        ListFooterComponent={footer ?? undefined}
       />
     );
   }
@@ -110,6 +113,8 @@ export function ThreadList({
         // long threads: only rows near the screen are mounted; thumbnails decode at tile size
         initialNumToRender={10} maxToRenderPerBatch={6} windowSize={7} removeClippedSubviews
         contentContainerStyle={{ paddingVertical: 8 }}
+        // inverted: the header sits below the newest message
+        ListHeaderComponent={footer ?? undefined}
         onScroll={onScroll} scrollEventThrottle={100}
         keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         refreshControl={refresh}

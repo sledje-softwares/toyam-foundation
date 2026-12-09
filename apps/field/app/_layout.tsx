@@ -6,6 +6,7 @@ import '../src/outbox/background'; // defines the background send task at module
 import { colors } from '../src/theme';
 import { AppHeader } from '../src/ui/AppHeader';
 import { ConfirmProvider } from '../src/ui/Confirm';
+import { DeleteRefusals } from '../src/ui/DeleteRefusals';
 import { DrainScreen } from '../src/ui/DrainScreen';
 import { OutboxProvider, useOffline } from '../src/ui/OutboxProvider';
 import { ShareIntake } from '../src/ui/ShareIntake';
@@ -43,6 +44,7 @@ function Gate() {
       <Stack.Screen name="index" options={{ title: 'My cases', animation: anim.modal }} />
       <Stack.Screen name="case/[id]" options={{ title: 'Case' }} />
       <Stack.Screen name="outbox" options={{ title: 'Outbox' }} />
+      <Stack.Screen name="deleted/[id]" options={{ title: 'Deleted by me' }} />
       <Stack.Screen name="share" options={{ title: 'Send to a case', animation: anim.modal }} />
       <Stack.Screen name="camera" options={{ headerShown: false, animation: anim.modal }} />
     </Stack>
@@ -59,6 +61,7 @@ export default function RootLayout() {
           <OutboxProvider>
             <Gate />
             <ShareIntake />
+            <DeleteRefusals />
           </OutboxProvider>
         </ConfirmProvider>
       </SnackbarProvider>

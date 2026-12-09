@@ -4,6 +4,7 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as TaskManager from 'expo-task-manager';
 import { getCommentQueue } from '../comments/runtime';
+import { getDeleteQueue } from '../deletes/runtime';
 import { getOutbox } from './runtime';
 
 export const OUTBOX_TASK = 'toyam-outbox-send';
@@ -14,6 +15,8 @@ TaskManager.defineTask(OUTBOX_TASK, async () => {
     await outbox.run();
     // file comments (D54) wait in their own queue; best effort, the outbox result decides
     await getCommentQueue().then((q) => q.run()).catch(() => {});
+    // file deletes (D80) likewise
+    await getDeleteQueue().then((q) => q.run()).catch(() => {});
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
     return BackgroundTask.BackgroundTaskResult.Failed;

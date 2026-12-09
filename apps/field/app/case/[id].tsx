@@ -13,8 +13,13 @@ import { attachState } from '../../src/capture/context';
 import { NO_TASK_TEXT } from '../../src/capture/item';
 import { useCaptureContext } from '../../src/capture/useCaptureContext';
 import {
-  confirmedIds, deliveryItems, mergeThread, newlyStored, readMark, stableOrder, trackDelivery, type ThreadFile, type ThreadRow,
+  confirmedIds, deliveryItems, mergeThreadWithHidden, newlyStored, readMark, stableOrder, trackDelivery, type ThreadFile, type ThreadRow,
 } from '../../src/thread/model';
+import { useDeletes } from '../../src/deletes/useDeletes';
+import {
+  deleteConfirm, deletedList, deletedRowLabel, deletedSnack, newlyDoneDeletes, phoneDeletedIds, serverDeletedIds,
+} from '../../src/ui-logic/fileDelete';
+import { Icon } from '../../src/ui/Icon';
 import { colors, space, typo } from '../../src/theme';
 import {
   anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, itemsLeftNotice, rowsForTask, stepTask, switchDots,
@@ -110,6 +115,7 @@ export default function CaseScreen() {
   const [fileSheet, setFileSheet] = useState<{ rowKey: string; file: ThreadFile } | null>(null);
   const { width, height } = useWindowDimensions();
   const { queue: comments, snapshot: commentSnap } = useComments();
+  const { queue: deletes, snapshot: deleteSnap } = useDeletes();
   const filesRef = useRef(files.files);
   useEffect(() => { filesRef.current = files.files; }, [files.files]);
   // photos go to the shown task when the operator switched between several open ones (else the context's latest open task)
@@ -277,15 +283,34 @@ export default function CaseScreen() {
     if (ids.size > 0) void comments?.confirm(ids);
   }, [files.files, comments]);
 
+  // D80: a delete of this case reached the server → fetch soon (checklist counts, "Deleted by me"); fetched ones leave the queue
+  const doneSeen = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const done = newlyDoneDeletes(doneSeen.current, deleteSnap.deletes, id ?? '');
+    if (!done) return;
+    doneSeen.current = new Set(done);
+    if (!refetchTimer.current) {
+      refetchTimer.current = setTimeout(() => { refetchTimer.current = null; void loadThread(); void loadChecklist(); }, AFTER_DELIVERY_MS);
+    }
+  }, [deleteSnap.deletes, id, loadThread, loadChecklist]);
+  useEffect(() => {
+    const ids = serverDeletedIds(files.files);
+    if (ids.size > 0) void deletes?.confirm(ids);
+  }, [files.files, deletes]);
+  const deletedHere = useMemo(() => phoneDeletedIds(deleteSnap.deletes, id ?? ''), [deleteSnap.deletes, id]);
+  const deletedCount = useMemo(() => deletedList(files.files, me, deleteSnap.deletes, id ?? '').length, [files.files, me, deleteSnap.deletes, id]);
+
   const send = { online, paused: snapshot.paused, next_retry_at: snapshot.next_retry_at };
-  const thread = useMemo(
-    () => mergeThread({
+  const merged = useMemo(
+    () => mergeThreadWithHidden({
       server: msgs, files: files.files, outbox: deliveryItems(tracked, id), me, staffLastReadAt: files.staff_last_read_at, send, now,
       compressing: snapshot.compressing, // D74: "Compressing 45 %" on a video still on the phone
+      deleted: deletedHere, // D80: deleted on this phone, maybe not on the server yet
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is rebuilt from these snapshot fields
-    [msgs, files, tracked, me, online, snapshot.paused, snapshot.next_retry_at, snapshot.compressing, now],
+    [msgs, files, tracked, me, online, snapshot.paused, snapshot.next_retry_at, snapshot.compressing, now, deletedHere],
   );
+  const thread = merged.rows;
   // rows already on screen keep their order through the outbox → server hand-over (no jumps)
   const [order, setOrder] = useState<string[]>([]);
   const ordered = useMemo(() => {
@@ -302,9 +327,9 @@ export default function CaseScreen() {
 
   // server copies fetched with all their files: the provider stops keeping those items
   useEffect(() => {
-    const ids = confirmedIds(thread);
+    const ids = [...confirmedIds(merged.rows), ...merged.hidden];
     if (ids.length > 0) confirmDelivered(ids);
-  }, [thread, confirmDelivered]);
+  }, [merged, confirmDelivered]);
 
   // ---------------------------------------------------------------- checklist, task card, tabs
   // one task's items only (v_case_checklist has a row per item per task)
@@ -397,7 +422,22 @@ export default function CaseScreen() {
     },
     // offline the comment waits on the phone: say so once (online its line shows "Sending…")
     savedNote: () => (online ? null : 'Comment saved · will send when online'),
-  }), [comments, id, confirm, online]);
+    // D80: confirm, queue (works offline), close the viewer / sheet, say where it is
+    onDelete: (f) => {
+      if (!f.evidenceId || !id) return;
+      const evidenceId = f.evidenceId;
+      const c = deleteConfirm(f);
+      void confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: 'danger' }).then(async (ok) => {
+        if (!ok) return;
+        if (!deletes) { snackbar.show({ message: 'Not ready yet. Try again in a moment.', kind: 'warning' }); return; }
+        const r = await deletes.add({ case_id: id, evidence_id: evidenceId });
+        if (!r.ok) { snackbar.show({ message: r.error, kind: 'warning' }); return; }
+        setViewer(null);
+        setFileSheet(null);
+        snackbar.show({ message: deletedSnack(f, online), kind: 'success' });
+      });
+    },
+  }), [comments, deletes, id, confirm, online, snackbar]);
   const openPending = useCallback((cid: string) => setClockId(cid), []);
   const retry = useCallback(() => { void outbox?.sendNow(id); }, [outbox, id]);
   const refresh = useRefresh(async () => {
@@ -597,6 +637,17 @@ export default function CaseScreen() {
             caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
             loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
             onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+            footer={deletedCount > 0 && id ? (
+              // D80: quiet row, only when something was deleted; opens the list
+              <PressableScale
+                onPress={() => router.push({ pathname: '/deleted/[id]', params: { id } })} scaleTo={1}
+                accessibilityRole="button" accessibilityHint="Files you deleted from this case"
+                style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.xs, marginTop: space.sm }}
+              >
+                <Text style={typo.meta}>{deletedRowLabel(deletedCount)}</Text>
+                <Icon name="chevron-right" size={16} color={colors.text3} />
+              </PressableScale>
+            ) : null}
           />
         </>
       ) : (
