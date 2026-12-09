@@ -112,6 +112,7 @@ async function loadIntentionGaps(supabase: Supabase, caseId: string): Promise<In
       .select("id, task_id, evidence_labels(source, is_active, created_at, intention_answered, intention_note)")
       .eq("case_id", caseId)
       .is("withdrawn_at", null)
+      .is("deleted_at", null) // D80: a file its operator deleted answers nothing
       .neq("relevance", "not_relevant")
       .neq("evidence_type", "note")
       .not("task_id", "is", null)

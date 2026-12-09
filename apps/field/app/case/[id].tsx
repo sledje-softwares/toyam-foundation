@@ -402,6 +402,11 @@ export default function CaseScreen() {
     for (const r of ordered) for (const f of r.images) if (f.evidenceId && isSelectable(f, r, pdfTaskId)) ok.add(f.evidenceId);
     return ok;
   }, [ordered, pdfTaskId]);
+  // a photo deleted (D80) or withdrawn while chosen leaves the selection
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- keeps the selection to pages that can still be used
+    setPdfSel((cur) => (cur && cur.some((x) => !pdfSelectable.has(x)) ? cur.filter((x) => pdfSelectable.has(x)) : cur));
+  }, [pdfSelectable]);
   const pdfSelection = useMemo<PdfSelectionState>(() => ({
     active: pdfSel !== null,
     selected: pdfSel ?? [],
