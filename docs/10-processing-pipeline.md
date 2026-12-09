@@ -56,7 +56,8 @@ not as an always-on container. The database wakes it:
 
 - a statement-level trigger on `processing_jobs` (every insert; an update that leaves a job `queued` with
   `run_after <= now()`) and the `pg_cron` job `pipeline-sweep` every 5 minutes (back-off ended, stale `running` jobs,
-  lost wakes) call **`private.wake_pipeline()`**: nothing to do → return; Vault secrets `pipeline_run_url` /
+  lost wakes) call **`private.wake_pipeline()`**: nothing to do (no due / running `processing_jobs`, `compiled_pdf_jobs`
+  (D83) or `email_analysis_jobs` (D77, since `20261208900000`)) → return; Vault secrets `pipeline_run_url` /
   `pipeline_run_secret` missing → return (local stack); at most one call per 10 s (`FOR UPDATE SKIP LOCKED` on a
   one-row state table, never blocks an inserter); `net.http_post` with the header `x-pipeline-secret`; any error is a
   WARNING, never the caller's failure (migration `20261203000000_pipeline_runner.sql`, pgTAP 56);
