@@ -5,7 +5,7 @@ import { chronological, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
-import { aiTextFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
+import { aiTextFromLabels, compiledPages, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
 import { EmptyState, ErrorState } from "@/components/ui";
 import { Composer } from "@/components/cases/composer";
 import { ThreadView, type ThreadFile, type ThreadMessage } from "@/components/cases/thread-view";
@@ -19,7 +19,7 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 // Each file carries what the evidence viewer shows (labels, AI description, OCR, operator comments) and the hashes the
 // browser file cache needs for the 64 px thumbnail; all read under RLS.
 const FILE_COLS =
-  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, device_info, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 
 export default async function CaseThreadPage({ params }: { params: Promise<{ ref: string }> }) {
   await requireRole(STAFF_ROLES);
@@ -85,6 +85,7 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
           taskTitle: task?.title ?? null,
           noteText: r.note_text,
           media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
+          compiledPages: compiledPages(r.capture_source, r.device_info),
         };
       });
       return { ...m, sender: one(m.sender), task, files };
