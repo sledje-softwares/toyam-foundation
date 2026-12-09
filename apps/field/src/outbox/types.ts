@@ -65,7 +65,7 @@ export type LegacyCopyWidth = 384 | 1600;
 
 /**
  * A shrunk JPEG copy of an image (D51, D73): 1024 px for reports, 512 px for labelling. A rebuildable cache,
- * not evidence: no EXIF / GPS, shown to the operator only as thread thumbnails (src/thread), dropped silently when it cannot be made or
+ * not evidence: carries a small EXIF block (D79: GPS, known capture time, Orientation 1), shown to the operator only as thread thumbnails (src/thread), dropped silently when it cannot be made or
  * uploaded (the report then uses the original). Present on the file only while it still has to be sent.
  */
 export interface OutboxCopy {
