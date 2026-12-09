@@ -59,3 +59,21 @@ photos; on the evidence board the PDF sits with the documents as a document tile
 "Made from 4 photos by Ravi". Open and download through evidence-view as for any document. The source photos stay
 where they were: evidence is immutable. The PDF can be chosen in the report wherever documents go - annexures - like
 any other PDF.
+
+## Server contract
+
+- request_compiled_pdf - task, evidence ids, name, checklist item, client request id - returns the job id. Field operator
+  holding the open task; idempotent on the client id; 1 to 50 photos; 42501 for a photo that is not one of the operator's photos
+  on this task, 22023 for a video, a withdrawn photo, a bad name or an item of another task.
+- compiled_pdf_jobs: the operator reads own rows - status, last_error, evidence_id, page_count; retry_compiled_pdf on a failed one.
+- The PDF's thread message has client_message_id = client_request_id; the evidence row has capture_source compiled_pdf,
+  evidence_type document, original_filename = name + ".pdf", device_info.pages; evidence_sources lists its pages.
+- Which files can be pages: private.compiled_pdf_source_problem - the one helper to extend for new file states.
+
+## Open questions
+
+- Photos behind a "+N" tile of a bubble with more than 6 photos cannot be selected yet; a full-grid sheet would fix it.
+- Only open tasks: an operator who marked the task done cannot make a PDF afterwards.
+- The footer uses a standard PDF font: characters outside Latin-1, e.g. Devanagari names, print as "?" in the footer; the file
+  name keeps them.
+- Office "Making PDF..." state is not shown; the office sees the PDF when it is made.

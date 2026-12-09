@@ -220,6 +220,20 @@ Approval, `approve_own_report`, `request_report_send`, `request_portal_pack` and
 | `evidence_comments` | `id`, `evidence_id`, `case_id` (copied from the evidence row by the insert trigger, never from the caller), `author_id`, `body` (trimmed, 1–1000 characters), `client_comment_id` (unique, offline idempotency), `created_at` (server time). Part of the file, **not** a thread message (no bubble, no unread count). Shown to staff beside the image and kept for the AI report drafting step (later phase); **never sent to the labeller** and independent of labels / descriptions (a file takes comments as soon as it is on the server). Append-only: `evidence_comments_guard` refuses every update and delete (table owner included); audited on insert. Read: staff through `can_manage_evidence` (D44), field users for the files they can see (RLS on `evidence`). No insert / update / delete policy or grant for API roles. In the `supabase_realtime` publication |
 | `add_evidence_comment(evidence, body, client_comment_id)` → comment id | Security definer. Field operator only; file sent in a thread message visible to everyone (`visibility = 'all'`), not withdrawn, and the caller may post on the case (`field_can_post`: a non-cancelled task on an open case). At most 50 comments per file and author. A retry with the same `client_comment_id`, author and file returns the stored id before any other check. Errcodes: 42501 (not a field user / "You have no open task on this case"), 22023 (missing id, blank or > 1000 characters, file not sent in the thread), P0002 "File not found" (also unknown, other operators' and staff-only files), 55000 withdrawn, 54000 cap, 23505 `client_comment_id` used for another file or author |
 
+### Compiled PDFs (D83, `20261208510000_compiled_pdfs.sql`)
+
+- `compiled_pdf_jobs`: an operator's request to make a PDF of photos they sent on their task (`client_request_id` unique, title
+  3-80, `source_ids` 1-50 in page order, optional task checklist item, job status / attempts / lease like `processing_jobs`, result
+  `evidence_id` / `message_id` / `page_count` / `skipped`). RLS: the requester reads own rows; staff in D44 scope read the case's
+  rows; no direct writes. RPCs: `request_compiled_pdf`, `retry_compiled_pdf` (operator); `claim_compiled_pdf_jobs`,
+  `compiled_pdf_context`, `release_compiled_pdf_job`, `complete_compiled_pdf_job`, `record_compiled_pdf` (service role).
+- `evidence_sources (compiled_evidence_id, source_evidence_id, page_no, case_id, variant)`: pages of a compiled PDF; insert-only.
+  RLS: staff in scope; field when they can see the compiled file.
+- The PDF is an `evidence` row with `capture_source = 'compiled_pdf'`, `evidence_type = 'document'`, `device_info =
+  {compiled_pdf_job_id, pages, builder}`, hash computed on the server (rule 3 exception, D83). No processing jobs.
+- `private.compiled_pdf_source_problem(evidence, task, actor)` is the single check of which files can be pages (extend it for new
+  file states).
+
 ## Case status automation
 
 | Event | Status change |
