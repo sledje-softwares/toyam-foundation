@@ -73,3 +73,9 @@ then a success toast "File restored" and the row moves back into the board (page
 - Operator undelete on the phone; bulk delete; deleting other people's files.
 - Re-sending the exact same bytes after a delete: the server keeps one row per `(case, sha256)` (rule 6), so the
   re-send is a duplicate and the file stays deleted until the office restores it (open question in the D80 report).
+
+## Status (2026-12-09)
+
+Built on branch `worktree-agent-a685011ec636af4a2`. Tests pass (pgTAP 60, field, web, pipeline). **Not seen:** the web
+section was not screenshotted (too little free memory for a dev server + Chrome) and the field UI has not run on a
+phone.
