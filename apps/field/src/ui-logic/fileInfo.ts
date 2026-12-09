@@ -8,6 +8,7 @@ import type { CommentSnapshot } from '../comments/queue';
 import { isUnsent, type PendingComment } from '../comments/types';
 import { detailName } from '../thread/info';
 import type { FileLabel, ThreadFile } from '../thread/model';
+import { canDeleteFile, DELETED_VIEWER_NOTE } from './fileDelete';
 
 export interface InfoChip {
   key: string;
@@ -55,7 +56,12 @@ export interface FileInfoView {
   cannotCommentText: string | null;
   /** Server comments plus the phone's own that are not on the server yet. */
   count: number;
+  /** D80: "Delete this file" as the last row (the operator's own sent file, in the thread). */
+  canDelete: boolean;
 }
+
+/** Where the panel is shown: the thread, or (D80) a file the operator deleted (read-only). */
+export type FileInfoMode = 'thread' | 'deleted';
 
 export const GENERATING_TEXT = 'Description being generated…';
 export const TRANSCRIPT_TITLE = 'Transcript';
@@ -158,10 +164,11 @@ export function commentStatus(c: PendingComment, q: Pick<CommentSnapshot, 'onlin
 }
 
 export function fileInfoView(
-  f: Pick<ThreadFile, 'evidenceId' | 'labels' | 'comments' | 'processing'>,
+  f: Pick<ThreadFile, 'evidenceId' | 'labels' | 'comments' | 'processing'> & Partial<Pick<ThreadFile, 'capturedBy' | 'state'>>,
   q: CommentSnapshot,
   me: string | null,
   now: Date,
+  mode: FileInfoMode = 'thread',
 ): FileInfoView {
   const chips = labelChips(f.labels);
   const description = labelDescription(f.labels);
@@ -191,12 +198,15 @@ export function fileInfoView(
       status: st.text, stuck: st.stuck, retry: st.retry, removable: isUnsent(c) && c.state !== 'sending', clientCommentId: c.client_comment_id,
     });
   }
-  const canComment = f.evidenceId !== null;
+  // D80: a deleted file is read-only (no comment box, no Delete; the server refuses comments on it)
+  const deleted = mode === 'deleted';
+  const canComment = f.evidenceId !== null && !deleted;
   return {
     chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
     transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), details: generating ? [] : labelDetails(f.labels), comments, canComment,
-    cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
+    cannotCommentText: deleted ? DELETED_VIEWER_NOTE : canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,
+    canDelete: !deleted && canDeleteFile(f, me),
   };
 }
 

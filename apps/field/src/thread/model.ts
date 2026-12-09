@@ -34,6 +34,15 @@ export interface ServerFile {
   comments?: ServerComment[];
   /** D74: a video's duration (evidence.media_info.duration_ms); absent / null when unknown. */
   duration_ms?: number | null;
+  /** Who sent the file (evidence.captured_by; null for insurer attachments). Absent in old caches. */
+  captured_by?: string | null;
+  /** Server time the file was stored ("sent 5 Dec, 14:02" in "Deleted by me"). Absent in old caches. */
+  created_at?: string | null;
+  /**
+   * D80: set while the operator who sent the file has deleted it (RLS: only the sender still reads it, for the
+   * "Deleted by me" list). Never in the thread. Absent in old caches / before 20261208200000 (= not deleted).
+   */
+  deleted_at?: string | null;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -107,6 +116,8 @@ export interface ThreadFile {
   durationMs: number | null;
   /** D74: 0–1 while the video is being compressed on the phone; null otherwise. */
   compressing: number | null;
+  /** D80: who sent a server file (evidence.captured_by); absent when not read (old cache) or on the phone. */
+  capturedBy?: string | null;
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -241,7 +252,7 @@ function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<Fi
   };
 }
 
-function serverThreadFile(f: ServerFile): ThreadFile {
+export function serverThreadFile(f: ServerFile): ThreadFile {
   const kind = fileKind(f.evidence_type, f.mime_type);
   return {
     key: f.sha256 ?? f.id,
@@ -262,6 +273,7 @@ function serverThreadFile(f: ServerFile): ThreadFile {
     frame: kind === 'video' && f.copies.includes(512),
     durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0 ? f.duration_ms : null,
     compressing: null,
+    ...(f.captured_by !== undefined ? { capturedBy: f.captured_by } : {}),
   };
 }
 
@@ -506,6 +518,11 @@ export interface MergeInput {
   now: Date;
   /** D74: videos being compressed on the phone, by outbox file id (OutboxSnapshot.compressing). */
   compressing?: Readonly<Record<string, number>>;
+  /**
+   * D80: evidence ids the operator deleted on this phone that the server may not know yet (src/deletes). They and
+   * files read with deleted_at leave the thread; a message left with no file and no text is not shown.
+   */
+  deleted?: ReadonlySet<string>;
 }
 
 function split(files: ThreadFile[]): { images: ThreadFile[]; tiles: ThreadFile[]; others: ThreadFile[] } {
@@ -514,8 +531,28 @@ function split(files: ThreadFile[]): { images: ThreadFile[]; tiles: ThreadFile[]
 
 /** Rows oldest first. Items still on the phone (or not fetched yet) come after every server message. */
 export function mergeThread(input: MergeInput): ThreadRow[] {
-  const byMessage = new Map<string, ServerFile[]>();
+  return mergeThreadWithHidden(input).rows;
+}
+
+/**
+ * mergeThread plus `hidden`: client_message_ids of own server messages left out because every file was deleted (D80)
+ * and they have no text. Their delivered outbox copies can be confirmed like shown rows (confirmedIds).
+ */
+export function mergeThreadWithHidden(input: MergeInput): { rows: ThreadRow[]; hidden: string[] } {
+  // D80: deleted files (read with deleted_at, or deleted on this phone and not sent yet) leave the thread
+  const goneIds = new Set<string>(input.deleted ?? []);
+  for (const f of input.files) if (f.deleted_at) goneIds.add(f.id);
+  const goneShas = new Set<string>();
+  const goneMessages = new Set<string>();
   for (const f of input.files) {
+    if (!goneIds.has(f.id)) continue;
+    if (f.sha256) goneShas.add(f.sha256);
+    goneMessages.add(f.message_id);
+  }
+  const liveFiles = goneIds.size === 0 ? input.files : input.files.filter((f) => !goneIds.has(f.id));
+  const hidden: string[] = [];
+  const byMessage = new Map<string, ServerFile[]>();
+  for (const f of liveFiles) {
     const l = byMessage.get(f.message_id);
     if (l) l.push(f);
     else byMessage.set(f.message_id, [f]);
@@ -525,7 +562,7 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
   const rows: ThreadRow[] = [];
 
   const bySha = new Map<string, ServerFile>();
-  for (const f of input.files) if (f.sha256 && !bySha.has(f.sha256)) bySha.set(f.sha256, f);
+  for (const f of liveFiles) if (f.sha256 && !bySha.has(f.sha256)) bySha.set(f.sha256, f);
 
   const server = [...input.server].sort((a, b) => a.created_at.localeCompare(b.created_at));
   for (const m of server) {
@@ -537,10 +574,13 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
     const sf = withdrawn ? [] : byMessage.get(m.id) ?? [];
     let files: ThreadFile[];
     let dup = false;
+    let hadGone = !withdrawn && goneMessages.has(m.id);
     if (it && !withdrawn) {
       // the phone knows the message: keep its file order (same tiles, same keys) and its local copies
       const own = new Map(sf.map((f) => [f.sha256, f] as const));
-      files = it.files.map((o) => {
+      const kept = goneShas.size === 0 ? it.files : it.files.filter((o) => !goneShas.has(o.sha256));
+      if (kept.length < it.files.length) hadGone = true;
+      files = kept.map((o) => {
         const phone = outboxThreadFile(it, o, { state: 'sent', progress: null });
         const here = own.get(o.sha256);
         if (here) return bothThreadFile(here, phone);
@@ -556,6 +596,11 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
       for (const f of sf) if (!f.sha256 || !known.has(f.sha256)) files.push(serverThreadFile(f));
     } else {
       files = sf.map(serverThreadFile);
+    }
+    // D80: every file of the message was deleted and it has no text: not shown
+    if (hadGone && files.length === 0 && !(m.body && m.body.trim() !== '')) {
+      if (cid) hidden.push(cid);
+      continue;
     }
     let tick: Tick | null = null;
     if (mine && !withdrawn && m.kind !== 'system') {
@@ -612,7 +657,7 @@ export function mergeThread(input: MergeInput): ThreadRow[] {
       fromServer: false,
     });
   }
-  return rows;
+  return { rows, hidden };
 }
 
 /** Text for a row without files or caption. */

@@ -8,7 +8,7 @@ import { colors, size as sizes } from '../theme';
 
 export const ICON_NAMES = [
   'back', 'chevron-right', 'chevron-down', 'chevron-up', 'plus', 'camera', 'check', 'cross', 'more', 'upload',
-  'clock', 'alert', 'wifi-off', 'document', 'chat', 'send',
+  'clock', 'alert', 'wifi-off', 'document', 'chat', 'send', 'trash',
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number];
 
@@ -111,6 +111,13 @@ const draw: Record<IconName, (p: Pen) => ReactNode[]> = {
     line(p, 'ta', 0.25, 0.77, 0.2, 119), line(p, 'tb', 0.33, 0.775, 0.3, -33),
   ],
   send: (p) => [line(p, 'shaft', 0.48, 0.5, 0.6, 0), line(p, 'a', 0.7, 0.39, 0.3, 45), line(p, 'b', 0.7, 0.61, 0.3, -45)],
+  // D80 "Delete this file": lid, handle, can with two ribs
+  trash: (p) => [
+    line(p, 'lid', 0.5, 0.24, 0.68, 0),
+    box(p, 'handle', 0.39, 0.1, 0.61, 0.24, 0.04),
+    box(p, 'can', 0.24, 0.3, 0.76, 0.9, 0.08),
+    line(p, 'r1', 0.42, 0.6, 0.3, 90), line(p, 'r2', 0.58, 0.6, 0.3, 90),
+  ],
 };
 
 export function Icon({ name, size = sizes.icon, color = colors.text, stroke = 2, style }: IconProps) {

@@ -11,7 +11,9 @@ import {
   COMMENT_PLACEHOLDER, DETAILS_TITLE, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, TRANSLATION_MORE, TRANSLATION_TITLE,
   type FileInfoView, type InfoComment,
 } from '../../ui-logic/fileInfo';
+import { DELETE_ACTION_LABEL } from '../../ui-logic/fileDelete';
 import { BottomSheet, haptic, PressableScale } from '../ux';
+import { Icon } from '../Icon';
 import { SheetNoteView, useSheetNote } from './fx';
 
 const AMBER = '#8a5a00';
@@ -24,12 +26,14 @@ export interface CommentActions {
   onRemove: (clientCommentId: string) => void;
   /** after a comment was saved: the note to show under the box ("Comment saved · will send when online"), or null */
   savedNote?: () => string | null;
+  /** D80: "Delete this file" pressed (confirm first); the row shows only when the view allows it and this is given. */
+  onDelete?: (f: ThreadFile) => void;
 }
 
 function palette(dark: boolean) {
   return dark
-    ? { text: '#fff', muted: '#D0D5DD', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(29,78,216,0.8)', input: '#1F2630', border: '#344054', amber: AMBER_DARK, bg: '#161B22' }
-    : { text: colors.text, muted: colors.muted, chip: '#eef1f5', ownChip: '#dbe8fb', input: colors.card, border: colors.border, amber: AMBER, bg: colors.card };
+    ? { text: '#fff', muted: '#D0D5DD', chip: 'rgba(255,255,255,0.16)', ownChip: 'rgba(29,78,216,0.8)', input: '#1F2630', border: '#344054', amber: AMBER_DARK, bg: '#161B22', danger: '#FF8A80' }
+    : { text: colors.text, muted: colors.muted, chip: '#eef1f5', ownChip: '#dbe8fb', input: colors.card, border: colors.border, amber: AMBER, bg: colors.card, danger: colors.error };
 }
 
 function CommentItem({ c, dark, onRetry, onRemove }: { c: InfoComment; dark: boolean; onRetry: () => void; onRemove: (id: string) => void }) {
@@ -205,6 +209,19 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
         </View>
       ) : view.cannotCommentText ? (
         <Text style={{ fontSize: 15, color: p.muted, marginTop: 8 }}>{view.cannotCommentText}</Text>
+      ) : null}
+      {view.canDelete && actions.onDelete ? (
+        // D80: the last row, below the comments, after a divider; red text, not a filled button (rarely used, easy to avoid)
+        <View style={{ marginTop: 10, borderTopWidth: 1, borderTopColor: p.border }}>
+          <Pressable
+            onPress={() => actions.onDelete?.(file)} accessibilityRole="button" accessibilityLabel={DELETE_ACTION_LABEL}
+            accessibilityHint="Asks first. The office keeps a copy."
+            style={({ pressed }) => ({ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 10, opacity: pressed ? 0.6 : 1 })}
+          >
+            <Icon name="trash" size={20} color={p.danger} />
+            <Text style={{ fontSize: 16, fontWeight: '700', color: p.danger }}>{DELETE_ACTION_LABEL}</Text>
+          </Pressable>
+        </View>
       ) : null}
     </View>
   );

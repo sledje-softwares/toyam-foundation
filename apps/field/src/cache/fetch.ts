@@ -1,6 +1,7 @@
 // Network reads for the cache (thin, untested). RLS limits every query to this operator's cases.
 import { supabase } from '../lib/supabase';
 import { readLabelsWithFallback, type LabelRead, LABEL_COLUMNS } from './labelColumns';
+import { EVIDENCE_COLUMNS, readEvidenceWithFallback, type EvidenceRead } from './evidenceColumns';
 import type { CaseRow } from '../lib/cases';
 import type { ChecklistRow } from '../ui-logic/offline';
 import type { OpenTaskRow, RpcErrorLike } from '../ui-logic/taskDone';
@@ -76,15 +77,18 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
-  const [ev, proc, st, lab, com, vid] = await Promise.all([
-    supabase
-      .from('evidence')
-      .select('id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, evidence_derivatives(width)')
-      .eq('case_id', caseId)
-      .not('message_id', 'is', null)
-      .is('withdrawn_at', null)
-      .order('created_at', { ascending: true })
-      .limit(1000),
+  // D80: own deleted files come back too (RLS lets the sender read them, for "Deleted by me"); mergeThread leaves
+  // them out of the thread. Before 20261208200000 the read is repeated without deleted_at (nothing deleted).
+  const evidence = (columns: string) => supabase
+    .from('evidence')
+    .select(columns)
+    .eq('case_id', caseId)
+    .not('message_id', 'is', null)
+    .is('withdrawn_at', null)
+    .order('created_at', { ascending: true })
+    .limit(1000);
+  const [ev0, proc, st, lab, com, vid] = await Promise.all([
+    evidence(EVIDENCE_COLUMNS),
     supabase.from('v_evidence_processing').select('evidence_id, state').eq('case_id', caseId).limit(2000),
     supabase.rpc('case_thread_state', { p_case_id: caseId }),
     supabase
@@ -108,6 +112,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
       .not('media_info', 'is', null)
       .limit(1000),
   ]);
+  const ev = await readEvidenceWithFallback(ev0 as EvidenceRead, (cols) => evidence(cols) as unknown as PromiseLike<EvidenceRead>);
   if (ev.error) return null;
   // D75: before 20261202000000 is applied the view has no transcript_en; read the labels again without it
   // D78: and before the `details` column is there, without that first
@@ -128,6 +133,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
   type Row = {
     id: string; message_id: string; evidence_type: string; mime_type: string | null; size_bytes: number | null;
     original_filename: string | null; sha256: string | null; evidence_derivatives: { width: number }[] | null;
+    captured_by?: string | null; created_at?: string | null; deleted_at?: string | null;
   };
   const files: ServerFile[] = ((ev.data ?? []) as unknown as Row[]).map((r) => ({
     id: String(r.id),
@@ -140,6 +146,9 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     copies: (r.evidence_derivatives ?? []).map((d) => Number(d.width)).sort((a, b) => a - b),
     processing: state.get(String(r.id)) ?? 'none',
     ...(r.evidence_type === 'video' ? { duration_ms: durations.get(String(r.id)) ?? null } : {}),
+    captured_by: r.captured_by ?? null,
+    created_at: r.created_at ?? null,
+    deleted_at: r.deleted_at ?? null,
   }));
   const withInfo = attachInfo(
     files,
