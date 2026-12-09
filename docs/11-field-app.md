@@ -236,6 +236,16 @@ OCR text.
 
 Long-press → Withdraw (within 10 minutes, D19). The message shows "Message withdrawn"; its files disappear for everyone else and cannot be used in reports. Nothing is deleted.
 
+## Delete a file I sent (D80)
+
+Any time after sending (also after the task closed), the file info panel of the operator's own file ends with
+"Delete this file" (confirm: "Delete this photo? It will be removed from the case for you and the office. The office
+keeps a copy and can put it back if needed."). The delete is queued offline like a comment (`src/deletes`, own sqlite,
+`client_request_id`, `delete_own_evidence`); the file leaves the thread and the checklist counts at once. The operator
+keeps a read-only "Deleted by me" list per case (bottom of the Messages tab); only the office can restore. Other
+operators no longer see the file. A file still in the outbox is removed from the Outbox instead. Spec:
+`docs/21-images-and-pdfs/B-delete-restore.md`.
+
 ## What operators never see
 
 Staff-only messages (orchestrator ↔ office notes, assignment reasons, "report sent") and any file posted in them are filtered out by the database (D32); the app needs no special handling. The phone reads and sends the OCR text of its photos (above) but can never read OCR rows back (RLS). Labels show only as category names and a description (D54); confidence and model are never selected or shown.
