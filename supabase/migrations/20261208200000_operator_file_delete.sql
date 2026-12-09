@@ -25,7 +25,7 @@
 --
 -- Rule for every reader (and for later migrations that add readers): a file is in use when
 --     withdrawn_at is null and deleted_at is null
--- (private.evidence_in_use(evidence_id) for callers that only hold an id).
+-- (not private.evidence_is_removed(evidence_id) for callers that only hold an id).
 -- Pinned by supabase/tests/60_operator_file_delete.test.sql.
 
 -- ---------------------------------------------------------------------
@@ -42,16 +42,16 @@ comment on column public.evidence.deleted_by is 'D80: the operator who deleted t
 
 create index ix_evidence_deleted on public.evidence (case_id) where deleted_at is not null;
 
--- One helper for readers that hold only an id (e.g. later gap checks).
-create or replace function private.evidence_in_use(p_evidence_id uuid) returns boolean
+-- One helper for readers that hold only an id (e.g. counts of an operator's uploads on a task, gap checks).
+create or replace function private.evidence_is_removed(p_evidence_id uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
-    select coalesce((select e.withdrawn_at is null and e.deleted_at is null
-                       from public.evidence e where e.id = p_evidence_id), false);
+    select coalesce((select e.withdrawn_at is not null or e.deleted_at is not null
+                       from public.evidence e where e.id = p_evidence_id), true);
 $$;
-comment on function private.evidence_in_use(uuid) is
-    'D19 + D80: false when the file was withdrawn or deleted by its operator (or does not exist).';
-revoke all on function private.evidence_in_use(uuid) from public, anon;
-grant execute on function private.evidence_in_use(uuid) to authenticated, service_role;
+comment on function private.evidence_is_removed(uuid) is
+    'D19 + D80: true when the file was withdrawn or deleted by its operator (or does not exist): leave it out.';
+revoke all on function private.evidence_is_removed(uuid) from public, anon;
+grant execute on function private.evidence_is_removed(uuid) to authenticated, service_role;
 
 -- ---------------------------------------------------------------------
 -- 2. Events

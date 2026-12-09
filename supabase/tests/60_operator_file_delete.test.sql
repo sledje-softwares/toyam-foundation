@@ -6,7 +6,7 @@
 -- processing jobs skipped and re-queued, audit rows and staff-only notes. Self-contained; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(68);
+select plan(71);
 
 -- ---------------------------------------------------------------------
 -- Fixture (prefix 60): b1 office (owns D1), b2 office (out of scope), c1 orchestrator,
@@ -254,6 +254,11 @@ select throws_ok($$delete from public.evidence_removals where true$$, '42501',
 select is((select deleted_at from public.evidence where id = pg_temp.id('p2')), null, 'P2 restored by the orchestrator');
 select is((select count(*)::int from public.evidence where deleted_at is not null and case_id = '60300000-0000-4000-8000-000000000001'), 0,
     'nothing on the case is deleted at the end');
+
+-- [69-71] the helper for readers that hold only an id
+select ok(not private.evidence_is_removed(pg_temp.id('p3')), 'a file in use is not removed');
+select ok(private.evidence_is_removed(pg_temp.id('p4')), 'a withdrawn file is removed');
+select ok(private.evidence_is_removed(gen_random_uuid()), 'an unknown file counts as removed');
 
 select * from finish();
 rollback;
