@@ -35,6 +35,8 @@ export interface InfoComment {
 }
 
 export interface FileInfoView {
+  /** D79: the location line (coordinates · place · capture time), under the description; null = none. */
+  location: string | null;
   chips: InfoChip[];
   description: string | null;
   /** Shown on the description line: no description yet and the AI has not finished with the file. */
@@ -158,7 +160,7 @@ export function commentStatus(c: PendingComment, q: Pick<CommentSnapshot, 'onlin
 }
 
 export function fileInfoView(
-  f: Pick<ThreadFile, 'evidenceId' | 'labels' | 'comments' | 'processing'>,
+  f: Pick<ThreadFile, 'evidenceId' | 'labels' | 'comments' | 'processing'> & { location?: string | null },
   q: CommentSnapshot,
   me: string | null,
   now: Date,
@@ -193,7 +195,7 @@ export function fileInfoView(
   }
   const canComment = f.evidenceId !== null;
   return {
-    chips, description, generating, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
+    chips, description, generating, location: f.location ?? null, transcript, transcriptCollapsible: transcriptCollapsible(transcript),
     transcriptEn, transcriptEnCollapsible: transcriptCollapsible(transcriptEn), details: generating ? [] : labelDetails(f.labels), comments, canComment,
     cannotCommentText: canComment ? null : NOT_SENT_COMMENT_TEXT,
     count: comments.length,

@@ -13,6 +13,7 @@ import {
 } from '../../ui-logic/fileInfo';
 import { BottomSheet, haptic, PressableScale } from '../ux';
 import { SheetNoteView, useSheetNote } from './fx';
+import { LocationLine } from './LocationLine';
 
 const AMBER = '#8a5a00';
 const AMBER_DARK = '#ffcc66';
@@ -146,6 +147,7 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
           ) : null}
         </View>
         {view.description ? <Text style={{ fontSize: 16, color: p.text, marginTop: 8 }}>{view.description}</Text> : null}
+        {view.location ? <LocationLine text={view.location} color={p.muted} /> : null}
         {view.details.length > 0 ? (
           <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }} accessibilityLabel="Details read by AI">
             <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{DETAILS_TITLE}</Text>

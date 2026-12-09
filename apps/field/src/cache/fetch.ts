@@ -7,6 +7,7 @@ import type { OpenTaskRow, RpcErrorLike } from '../ui-logic/taskDone';
 import type { TaskDetails } from '../ui-logic/caseScreen';
 import { MESSAGE_LIMIT, type OpenTask } from './logic';
 import type { ProcState, ServerFile } from '../thread/model';
+import type { LocationRow } from '../../../../supabase/functions/_shared/location/line.ts';
 import { attachInfo, labelRowsFromView, type CommentRow, type FieldLabelViewRow } from '../thread/info';
 import type { CaseHeader, Msg, ThreadFiles } from './caseCache';
 
@@ -75,8 +76,36 @@ const PROC: readonly ProcState[] = ['none', 'pending', 'processing', 'failed', '
  * rule 4: never confidence, model or OCR) and the file comments come from two separate reads, so the thread still loads when either is refused or not deployed
  * yet; a failed one keeps the labels / comments of `previous` (the files on screen or in the cache).
  */
+const LOCATION_COLUMNS = 'id, capture_source, evidence_type, device_captured_at, latitude, longitude, capture_place, capture_time_source, media_info';
+const LOCATION_COLUMNS_OLD = 'id, capture_source, evidence_type, device_captured_at, latitude, longitude, media_info';
+
+type LocationDbRow = {
+  id: string; capture_source: string | null; evidence_type: string | null; device_captured_at: string | null;
+  latitude: number | null; longitude: number | null; capture_place?: string | null; capture_time_source?: string | null;
+  media_info?: { recorded_at?: unknown } | null;
+};
+
+function readLocations(caseId: string, cols: string) {
+  return supabase.from('evidence').select(cols).eq('case_id', caseId).not('message_id', 'is', null).limit(1000);
+}
+
+/** PostgREST answer for a column that is not there yet (42703 / PGRST204). */
+const isMissingColumnError = (e: { code?: string; message?: string } | null): boolean =>
+  !!e && (e.code === '42703' || e.code === 'PGRST204' || /column .* does not exist/i.test(e.message ?? ''));
+
+/** D79: the evidence columns of the location line (pure). */
+export function toLocationRow(r: LocationDbRow): LocationRow {
+  const rec = r.media_info?.recorded_at;
+  return {
+    capture_source: r.capture_source ?? null, evidence_type: r.evidence_type ?? null, device_captured_at: r.device_captured_at ?? null,
+    latitude: typeof r.latitude === 'number' ? r.latitude : null, longitude: typeof r.longitude === 'number' ? r.longitude : null,
+    capture_place: r.capture_place ?? null, capture_time_source: r.capture_time_source ?? null,
+    media_recorded_at: typeof rec === 'string' ? rec : null,
+  };
+}
+
 export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
-  const [ev, proc, st, lab, com, vid] = await Promise.all([
+  const [ev, proc, st, lab, com, vid, loc] = await Promise.all([
     supabase
       .from('evidence')
       .select('id, message_id, evidence_type, mime_type, size_bytes, original_filename, sha256, withdrawn_at, evidence_derivatives(width)')
@@ -107,6 +136,9 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
       .eq('evidence_type', 'video')
       .not('media_info', 'is', null)
       .limit(1000),
+    // D79: the location line's columns in a read of their own (capture_place / capture_time_source arrive with
+    // 20261208100000; before that the read is retried without them below)
+    readLocations(caseId, LOCATION_COLUMNS),
   ]);
   if (ev.error) return null;
   // D75: before 20261202000000 is applied the view has no transcript_en; read the labels again without it
@@ -115,6 +147,13 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
   const state = new Map<string, ProcState>();
   for (const r of (proc.data ?? []) as { evidence_id: string; state: string }[]) {
     state.set(String(r.evidence_id), (PROC as readonly string[]).includes(r.state) ? (r.state as ProcState) : 'none');
+  }
+  const locRead = isMissingColumnError(loc.error) ? await readLocations(caseId, LOCATION_COLUMNS_OLD) : loc;
+  const locations = new Map<string, LocationRow>();
+  if (locRead.error) {
+    for (const p of previous) if (p.location) locations.set(p.id, p.location);
+  } else {
+    for (const r of (locRead.data ?? []) as unknown as LocationDbRow[]) locations.set(String(r.id), toLocationRow(r));
   }
   const durations = new Map<string, number>();
   if (vid.error) {
@@ -140,6 +179,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     copies: (r.evidence_derivatives ?? []).map((d) => Number(d.width)).sort((a, b) => a - b),
     processing: state.get(String(r.id)) ?? 'none',
     ...(r.evidence_type === 'video' ? { duration_ms: durations.get(String(r.id)) ?? null } : {}),
+    ...(locations.has(String(r.id)) ? { location: locations.get(String(r.id)) } : {}),
   }));
   const withInfo = attachInfo(
     files,
