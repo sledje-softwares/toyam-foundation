@@ -146,6 +146,9 @@ select throws_ok($$select public.release_processing_job(-56)$$, '22023', null, '
 -- [36-39] Work check
 -- =====================================================================
 update public.processing_jobs set status = 'done' where status in ('queued', 'running');
+-- other job sources wake the runner too (D83 compiled PDFs, D77 mail analysis: 20261208900000)
+update public.compiled_pdf_jobs set status = 'done' where status in ('queued', 'running');
+update public.email_analysis_jobs set status = 'done' where status in ('queued', 'running');
 select pg_temp.undebounce();
 select private.wake_pipeline();
 select is(pg_temp.reqs(), 5, '[36] no queued / running job: no request');

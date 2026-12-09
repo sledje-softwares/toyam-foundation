@@ -73,8 +73,10 @@ select is(pg_temp.cnt(), 2, '[1] office: P1 and the insurer photo count for the 
 select pg_temp.as_user('65000000-0000-4000-8000-0000000000f1');
 select is(pg_temp.cnt(), 1, '[2] f1: the shared insurer photo does not count (D81), P1 does');
 select ok(exists (select 1 from public.evidence where id = '65700000-0000-4000-8000-0000000000e1'), '[3] f1 reads the shared insurer photo');
+reset role; reset request.jwt.claims;
 select is(private.task_upload_count('65400000-0000-4000-8000-000000000001', '65000000-0000-4000-8000-0000000000f1'), 2,
     '[4] two uploads on T1 before any delete');
+select pg_temp.as_user('65000000-0000-4000-8000-0000000000f1');
 select is(public.my_task_upload_count('65400000-0000-4000-8000-000000000001'), 2, '[5] my_task_upload_count agrees');
 
 -- f1 deletes P1
