@@ -348,3 +348,16 @@ describe("videos (D74)", () => {
   });
 });
 
+
+describe("compiled PDFs (D83)", () => {
+  it("page count only for compiled_pdf; the line names the operator", async () => {
+    const { compiledPages, compiledLine } = await import("./evidence-item");
+    expect(compiledPages("camera", { pages: 3 })).toBeNull();
+    expect(compiledPages("compiled_pdf", { pages: 4, compiled_pdf_job_id: "j" })).toBe(4);
+    expect(compiledPages("compiled_pdf", {})).toBe(0);
+    expect(compiledLine({ compiledPages: 4, uploader: "Ravi" })).toBe("Made from 4 photos by Ravi");
+    expect(compiledLine({ compiledPages: 1, uploader: null })).toBe("Made from 1 photo");
+    expect(compiledLine({ compiledPages: 0, uploader: "Ravi" })).toBe("Made from photos by Ravi");
+    expect(compiledLine({ compiledPages: null, uploader: "Ravi" })).toBeNull();
+  });
+});
