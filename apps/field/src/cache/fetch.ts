@@ -258,6 +258,16 @@ export async function completeTask(taskId: string): Promise<RpcErrorLike | null>
   }
 }
 
+/** D82: files of mine on this task that reached the server (my_task_upload_count). Null = unknown. */
+export async function fetchTaskUploadCount(taskId: string): Promise<number | null> {
+  try {
+    const { data, error } = await supabase.rpc('my_task_upload_count', { p_task_id: taskId });
+    return error || typeof data !== 'number' ? null : data;
+  } catch {
+    return null;
+  }
+}
+
 /** add_field_checklist_item: online only, never queued. Returns null when added (also when the id was already used). */
 export async function addChecklistItem(taskId: string, description: string, clientItemId: string): Promise<RpcErrorLike | null> {
   try {

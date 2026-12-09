@@ -359,5 +359,8 @@ export function doneThumbs<F extends ServerFileLike>(
   return { shown, more: Math.max(0, count - shown.length), count };
 }
 
+/** D82: what an item with files says about them ("1 photo", "3 photos"); one item takes as many as the operator sends. */
+export const photoCountText = (n: number): string => `${n} ${n === 1 ? 'photo' : 'photos'}`;
+
 /** "Mark task done" is the strong button once nothing required is left (and something is on the checklist). */
 export const doneIsPrimary = (p: { requiredLeft: number; total: number }): boolean => p.total > 0 && p.requiredLeft === 0;

@@ -298,6 +298,13 @@ select throws_ok($$select public.escalate_unattended_cases()$$, '42501', null::t
 select public.complete_field_task(t.id) from public.tasks t where t.assignee_id = '17000000-0000-4000-8000-0000000000f1' and t.status in ('pending', 'in_progress');
 select is((select status::text from public.cases where id = '37000000-0000-4000-8000-000000000001'), 'field_in_progress',
           'case stays in field work while another task is open');
+reset role;
+-- D82: f2 needs an uploaded file on the task before marking it done
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select t.case_id, t.id, 'photo', 'camera', 'cases/' || t.case_id || '/tasks/' || t.id || '/' || repeat('f2', 32) || '.jpg',
+       'image/jpeg', repeat('f2', 32), t.assignee_id
+  from public.tasks t where t.assignee_id = '17000000-0000-4000-8000-0000000000f2' and t.status in ('pending', 'in_progress');
+set local role authenticated;
 set local request.jwt.claims to '{"sub":"17000000-0000-4000-8000-0000000000f2","role":"authenticated"}';
 select public.complete_field_task(t.id) from public.tasks t where t.assignee_id = '17000000-0000-4000-8000-0000000000f2' and t.status in ('pending', 'in_progress');
 set local request.jwt.claims to '{"sub":"17000000-0000-4000-8000-0000000000f1","role":"authenticated"}';

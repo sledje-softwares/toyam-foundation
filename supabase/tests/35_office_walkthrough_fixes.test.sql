@@ -235,6 +235,16 @@ insert into public.task_checklist_items (task_id, position, description, is_mand
  ('35300000-0000-4000-8000-000000000004', 1, 'DL front',    true,  'pending'),
  ('35300000-0000-4000-8000-000000000004', 2, 'DL back',     true,  'pending');
 
+-- D82: an operator needs at least one uploaded file on a task before marking it done
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '35200000-0000-4000-8000-000000000006', '35300000-0000-4000-8000-000000000001', 'photo', 'camera',
+       'cases/35200000-0000-4000-8000-000000000006/tasks/35300000-0000-4000-8000-000000000001/' || repeat('1d', 32) || '.jpg', 'image/jpeg', repeat('1d', 32), '35000000-0000-4000-8000-0000000000f1';
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '35200000-0000-4000-8000-000000000006', '35300000-0000-4000-8000-000000000002', 'photo', 'camera',
+       'cases/35200000-0000-4000-8000-000000000006/tasks/35300000-0000-4000-8000-000000000002/' || repeat('2d', 32) || '.jpg', 'image/jpeg', repeat('2d', 32), '35000000-0000-4000-8000-0000000000f1';
+insert into public.evidence (case_id, task_id, evidence_type, capture_source, storage_path, mime_type, sha256, captured_by)
+select '35200000-0000-4000-8000-000000000006', '35300000-0000-4000-8000-000000000003', 'photo', 'camera',
+       'cases/35200000-0000-4000-8000-000000000006/tasks/35300000-0000-4000-8000-000000000003/' || repeat('3d', 32) || '.jpg', 'image/jpeg', repeat('3d', 32), '35000000-0000-4000-8000-0000000000f1';
 set local role authenticated;
 set local request.jwt.claims to '{"sub":"35000000-0000-4000-8000-0000000000f1","role":"authenticated"}';
 select lives_ok($$select public.complete_field_task('35300000-0000-4000-8000-000000000001')$$,
