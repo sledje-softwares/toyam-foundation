@@ -3,7 +3,7 @@
 The web app (`apps/web/lib/evidence-view.ts`, server side) calls this with the signed-in user's own
 session to show evidence thumbnails, open files and download insurer attachments. Any signed-in
 user may call it; what they get is decided by RLS, so a field operator only gets links for files
-posted into their own threads (rule 4) and an office user only for the cases RLS lets them read
+posted into their own threads and for insurer mail files the office shared with one of their tasks (rule 4, D81) and an office user only for the cases RLS lets them read
 (D44). Files are never public: every link expires.
 
 The field app (`apps/field/src/thread/runtime.ts`) calls it directly with the operator's session for
@@ -73,7 +73,8 @@ Order of work, all **with the caller's JWT** (no service-role key):
      whoever wrote it), valid 300 s, with signed
      `response-content-type` (the database's mime type) and `response-content-disposition` overrides.
    - `storage_backend = 'supabase'` and attachments (bucket `email-raw`): `createSignedUrl(path, 300)`
-     made with the caller's client, so the `email_raw_staff_select` storage policy applies too.
+     made with the caller's client, so the `email_raw_staff_select` storage policy applies too (field users:
+     `email_raw_field_shared_select`, only objects of attachments shared with one of their tasks, D81).
      For a download, Storage sets `Content-Disposition: attachment` with the file name.
 5. `inline` is honoured only for types a browser can show safely (the evidence-upload allow-list
    of images, PDF, audio and video, plus `image/gif` and `text/plain`). HTML, SVG, XML, Office files

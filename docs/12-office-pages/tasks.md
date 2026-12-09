@@ -145,6 +145,13 @@ Still open:
 6. No way to add **ad-hoc checklist items** to a re-investigation task through a function (staff could insert `task_checklist_items` directly; not offered).
 7. Field-operator availability: `profiles.availability` exists for every profile but only `set_availability()` changes it and there is no screen for operators; the picker shows it when set.
 
+## Files from the insurer (D81)
+
+- `/tasks/new`: collapsed section "Files from the insurer (n) · none chosen" after the checklist (`components/tasks/insurer-files-picker.tsx`): one row per image / PDF of the case's insurer mails, checkbox **unticked**, thumbnail (opens the file in a new tab), name, AI category, size, mail subject and date; other kinds are named in one line ("stay with the office"). Ticked files are shared after the task is created (`share_task_files`); if that fails the task stands and the toast says to share them on the task page.
+- `/tasks/[id]`: section "Files from the insurer" under Summary (`components/tasks/shared-files-panel.tsx`, actions `share-actions.ts`): shared files with "Shared … by …" and **Stop sharing** (confirm), "Share more files…" (open tasks), and "No longer shared (n)" history.
+- Data: `lib/insurer-files-load.ts` (evidence with capture_source `email_attachment`, active label category, mail subject; `task_shared_files` with names).
+
+
 ## Mail suggestions (D77)
 
 The AI's field-work suggestions from the insurer's mail (`mail_field_suggestions`, staff only; spec and states in `cases.md` "Mail suggestions (D77)"). Same person and moment: assigning field work and deciding what extra to ask for. Nothing is ticked or added by itself (rule 5, D70).

@@ -2113,6 +2113,50 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"task_shared_files": {
+                  Row: {
+                    "case_id": string,"evidence_id": string,"id": string,"shared_at": string,"shared_by": string | null,"task_id": string,"unshared_at": string | null,"unshared_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "case_id": string,"evidence_id": string,"id"?: string,"shared_at"?: string,"shared_by"?: string | null,"task_id": string,"unshared_at"?: string | null,"unshared_by"?: string | null
+                  }
+                  Update: {
+                    "case_id"?: string,"evidence_id"?: string,"id"?: string,"shared_at"?: string,"shared_by"?: string | null,"task_id"?: string,"unshared_at"?: string | null,"unshared_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "task_shared_files_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_shared_files_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "evidence"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_shared_files_shared_by_fkey"
+      columns: ["shared_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_shared_files_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_shared_files_unshared_by_fkey"
+      columns: ["unshared_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"tasks": {
                   Row: {
                     "assignee_id": string | null,"case_id": string,"completed_at": string | null,"created_at": string,"created_by": string | null,"due_at": string | null,"id": string,"instructions": string | null,"kind": Database["public"]['Enums']["task_kind"],"location_lat": number | null,"location_lng": number | null,"location_text": string | null,"parent_task_id": string | null,"reason": string | null,"started_at": string | null,"status": Database["public"]['Enums']["task_status"],"title": string,"updated_at": string
@@ -2678,6 +2722,9 @@ isOneToOne: false
 "set_report_photo_choices":
 { Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
                            },
+"share_task_files":
+{ Args: { "p_evidence_ids": (string)[],"p_task_id": string }; Returns: number
+                           },
 "skip_pending_email_analysis":
 { Args: { "p_reason"?: string }; Returns: number
                            },
@@ -2685,6 +2732,9 @@ isOneToOne: false
 { Args: Record<PropertyKey, never>; Returns: {
               "open_cases": number,"open_tasks": number,"profile_id": string
             }[]
+                           },
+"unshare_task_files":
+{ Args: { "p_evidence_ids": (string)[],"p_task_id": string }; Returns: number
                            },
 "update_field_task":
 { Args: { "p_due_at"?: string,"p_instructions"?: string,"p_location_text"?: string,"p_task_id": string,"p_title": string }; Returns: boolean

@@ -160,6 +160,56 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
   return { files: withInfo, staff_last_read_at: row?.staff_last_read_at ?? null };
 }
 
+/**
+ * D81: the insurer's mail files the office shared with this operator (evidence under RLS p_evidence_field_shared_r:
+ * capture_source 'email_attachment', shared through one of their tasks, not cancelled), with their copies and active
+ * labels (v_field_evidence_labels: categories, AI description, details; never OCR). Not thread files: message_id ''.
+ * Null when the read fails; a failed label read keeps the labels of `previous`.
+ */
+export async function fetchSharedFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ServerFile[] | null> {
+  const ev = await supabase
+    .from('evidence')
+    .select('id, evidence_type, mime_type, size_bytes, original_filename, sha256, evidence_derivatives(width)')
+    .eq('case_id', caseId)
+    .eq('capture_source', 'email_attachment')
+    .is('withdrawn_at', null)
+    .order('server_received_at', { ascending: true })
+    .limit(200);
+  if (ev.error) return null;
+  type Row = {
+    id: string; evidence_type: string; mime_type: string | null; size_bytes: number | null; original_filename: string | null;
+    sha256: string | null; evidence_derivatives: { width: number }[] | null;
+  };
+  const rows = (ev.data ?? []) as unknown as Row[];
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => String(r.id));
+  const lab = await readLabelsWithFallback(
+    (await supabase.from('v_field_evidence_labels').select(LABEL_COLUMNS).in('evidence_id', ids).limit(2000)) as LabelRead,
+    (cols) => supabase.from('v_field_evidence_labels').select(cols).in('evidence_id', ids).limit(2000),
+  );
+  const files: ServerFile[] = rows.map((r) => ({
+    id: String(r.id), message_id: '', evidence_type: String(r.evidence_type), mime_type: r.mime_type ?? null,
+    size_bytes: r.size_bytes === null || r.size_bytes === undefined ? null : Number(r.size_bytes),
+    original_filename: r.original_filename ?? null, sha256: r.sha256 ?? null,
+    copies: (r.evidence_derivatives ?? []).map((d) => Number(d.width)).sort((a, b) => a - b), processing: 'done',
+  }));
+  return attachInfo(files, lab.error ? null : labelRowsFromView((lab.data ?? []) as unknown as FieldLabelViewRow[]), [], previous);
+}
+
+/** A short evidence-view link (original, inline) to open a file in the system viewer (D81 PDFs). Null when refused / offline. */
+export async function fetchFileLink(evidenceId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.functions.invoke('evidence-view', {
+      body: { evidence_ids: [evidenceId], variant: 'original', disposition: 'inline' },
+    });
+    if (error) return null;
+    const f = ((data as { files?: unknown } | null)?.files as Record<string, unknown>[] | undefined)?.[0];
+    return f && typeof f.url === 'string' ? f.url : null;
+  } catch {
+    return null;
+  }
+}
+
 /** mark_thread_read(p_case_id): the thread is on screen (gap 9). Best effort; false when it did not go. */
 export async function markThreadRead(caseId: string): Promise<boolean> {
   try {

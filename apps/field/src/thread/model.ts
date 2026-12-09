@@ -277,6 +277,11 @@ export function serverThreadFile(f: ServerFile): ThreadFile {
   };
 }
 
+/** D81: insurer files shared with the operator (Case info), shaped like thread files for the viewer and tiles. */
+export function sharedThreadFiles(files: readonly ServerFile[]): ThreadFile[] {
+  return files.map(serverThreadFile);
+}
+
 /** A server file the phone also knows: the server's data, the phone's local files, the frame / duration of either. */
 function bothThreadFile(server: ServerFile, phone: ThreadFile): ThreadFile {
   const s = serverThreadFile(server);
