@@ -30,6 +30,7 @@ import { clearInbox } from '../share/inbox';
 import { clearFileStore } from '../thread/fileStore';
 import { confirmDelivery, emptyDelivery, restoreDelivery, trackDelivery, type Delivery } from '../thread/model';
 import { getCommentQueue } from '../comments/runtime';
+import { getPdfQueue } from '../pdfs/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
 
 interface DrainState {
@@ -223,6 +224,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     try { await (await drainClient())?.finish(left); } catch { /* wipe anyway */ }
     await o.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {}); // file comments are not drained (D54)
+    await getPdfQueue().then((q) => q.wipe()).catch(() => {}); // D83 PDF requests are not drained
     await cacheRef.current?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent
@@ -271,6 +273,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const signOutNow = useCallback(async () => {
     if (outbox) await outbox.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {});
+    await getPdfQueue().then((q) => q.wipe()).catch(() => {});
     await cache?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent to a case

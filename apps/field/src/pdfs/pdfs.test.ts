@@ -101,11 +101,11 @@ describe('PdfQueue', () => {
     await q.init();
     const r = await q.add(input);
     expect(r.ok).toBe(true);
-    expect(q.snapshot().requests[0]).toMatchObject({ state: 'queued', title: 'RC copy', evidence_ids: ['e2', 'e1'] });
+    expect(q.snapshot().requests[0]!).toMatchObject({ state: 'queued', title: 'RC copy', evidence_ids: ['e2', 'e1'] });
     expect(store.rows.size).toBe(1);
     q.setOnline(true);
     await q.whenIdle();
-    expect(q.snapshot().requests[0]).toMatchObject({ state: 'sent', job_id: 'job-r-1' });
+    expect(q.snapshot().requests[0]!).toMatchObject({ state: 'sent', job_id: 'job-r-1' });
     expect(server.calls).toEqual(['r-1']);
   });
 
@@ -123,16 +123,16 @@ describe('PdfQueue', () => {
     await q.add(input);
     q.setOnline(true);
     await q.whenIdle();
-    expect(q.snapshot().requests[0].state).toBe('queued');
+    expect(q.snapshot().requests[0]!.state).toBe('queued');
     expect(timers).toHaveLength(1);
-    timers[0]();
+    timers[0]!();
     await q.whenIdle();
-    expect(q.snapshot().requests[0].state).toBe('sent');
+    expect(q.snapshot().requests[0]!.state).toBe('sent');
     expect(server.calls).toEqual(['r-1', 'r-1']);
     server.errors.push(new ServerError('rejected', '22023'));
     await q.add(input);
     await q.whenIdle();
-    expect(q.snapshot().requests[1]).toMatchObject({ state: 'held', held_reason: 'rejected' });
+    expect(q.snapshot().requests[1]!).toMatchObject({ state: 'held', held_reason: 'rejected' });
     expect(await q.remove('r-2')).toBe(true);
     expect(q.snapshot().requests).toHaveLength(1);
   });
@@ -145,7 +145,7 @@ describe('PdfQueue', () => {
     store.rows.set('r-1', JSON.stringify({ ...row, state: 'sending' }));
     const q2 = new PdfQueue({ store, server, uuid: () => 'x' });
     await q2.init();
-    expect(q2.snapshot().requests[0].state).toBe('queued');
+    expect(q2.snapshot().requests[0]!.state).toBe('queued');
     q2.setOnline(true);
     await q2.whenIdle();
     await q2.confirm(new Set(['r-1']));
@@ -166,19 +166,19 @@ const req = (over: Partial<PendingPdf> = {}): PendingPdf => ({
 
 describe('pdfRows', () => {
   it('making while on its way or on the server; waiting offline; nothing once in the thread', () => {
-    expect(pdfRows('c1', [req()], [], new Set(), true)[0]).toMatchObject({ state: 'making', text: 'Making PDF...', title: 'RC copy.pdf', pages: 2 });
-    expect(pdfRows('c1', [req()], [], new Set(), false)[0]).toMatchObject({ state: 'waiting', removeId: 'r-1' });
-    expect(pdfRows('c1', [req({ state: 'sent' })], [job({ status: 'running' })], new Set(), false)[0].state).toBe('making');
+    expect(pdfRows('c1', [req()], [], new Set(), true)[0]!).toMatchObject({ state: 'making', text: 'Making PDF...', title: 'RC copy.pdf', pages: 2 });
+    expect(pdfRows('c1', [req()], [], new Set(), false)[0]!).toMatchObject({ state: 'waiting', removeId: 'r-1' });
+    expect(pdfRows('c1', [req({ state: 'sent' })], [job({ status: 'running' })], new Set(), false)[0]!.state).toBe('making');
     expect(pdfRows('c1', [req({ state: 'sent' })], [job({ status: 'done' })], new Set(), true)).toEqual([]);
     expect(pdfRows('c1', [req({ state: 'sent' })], [], new Set(['r-1']), true)).toEqual([]);
     expect(pdfRows('c2', [req()], [job()], new Set(), true)).toEqual([]);
   });
 
   it('failed jobs offer Try again; held requests offer Remove; jobs without a phone copy still show', () => {
-    const f = pdfRows('c1', [], [job({ status: 'failed', last_error: 'too_large' })], new Set(), true)[0];
+    const f = pdfRows('c1', [], [job({ status: 'failed', last_error: 'too_large' })], new Set(), true)[0]!;
     expect(f).toMatchObject({ state: 'failed', retryJobId: 'j1', removeId: null });
     expect(f.text).toMatch(/25 MB/);
-    expect(pdfRows('c1', [req({ state: 'held', held_reason: 'no_task' })], [], new Set(), true)[0]).toMatchObject({ state: 'held', removeId: 'r-1' });
+    expect(pdfRows('c1', [req({ state: 'held', held_reason: 'no_task' })], [], new Set(), true)[0]!).toMatchObject({ state: 'held', removeId: 'r-1' });
     const done = finishedRequestIds([job({ status: 'done' }), job({ client_request_id: 'r-2', status: 'running' })], new Set(['m']));
     expect([...done].sort()).toEqual(['m', 'r-1']);
   });
@@ -189,8 +189,8 @@ describe('pdfServer', () => {
     const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
     const s = pdfServer({ rpc: async (fn, args) => { calls.push({ fn, args }); return { data: 'job-1', error: null }; } });
     expect(await s.request({ task_id: 't', evidence_ids: ['a'], title: 'RC copy', checklist_item_id: null, client_request_id: 'r' })).toBe('job-1');
-    expect(calls[0].fn).toBe('request_compiled_pdf');
-    expect(calls[0].args).toMatchObject({ p_task_id: 't', p_evidence_ids: ['a'], p_title: 'RC copy', p_checklist_item_id: null, p_client_request_id: 'r' });
+    expect(calls[0]!.fn).toBe('request_compiled_pdf');
+    expect(calls[0]!.args).toMatchObject({ p_task_id: 't', p_evidence_ids: ['a'], p_title: 'RC copy', p_checklist_item_id: null, p_client_request_id: 'r' });
     expect(classifyPdfError({ code: '22023', message: 'Photo 1 was withdrawn' }).kind).toBe('rejected');
     expect(classifyPdfError({ code: '42501', message: 'x' }).code).toBe('42501');
   });

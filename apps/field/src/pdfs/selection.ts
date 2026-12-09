@@ -34,7 +34,7 @@ export function move(selected: readonly string[], id: string, by: -1 | 1): strin
   const j = i + by;
   if (i < 0 || j < 0 || j >= selected.length) return [...selected];
   const out = [...selected];
-  out[i] = out[j];
+  out[i] = out[j] as string;
   out[j] = id;
   return out;
 }
