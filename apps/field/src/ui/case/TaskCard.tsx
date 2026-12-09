@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { colors, size, space, tones, typo } from '../../theme';
-import type { DueChip, Fact } from '../../ui-logic/caseScreen';
+import { intentionView, INTENTION_LINES, type DueChip, type Fact } from '../../ui-logic/caseScreen';
 import type { Tone } from '../../ui-logic/offline';
 import type { ProgressSummaryView } from '../../ui-logic/progressSummary';
 import { Icon, type IconName } from '../Icon';
@@ -48,7 +48,29 @@ function Step({ icon, label, onPress, dot = false }: { icon: IconName; label: st
   );
 }
 
-export function TaskCard({ title, due, done, progress, facts, freshness, switcher, collapsible = false }: {
+/** D84: what to look for, at the top of the task (3 lines, "More" for the rest). Read before shooting, outdoors. */
+function Intention({ text }: { text: string | null | undefined }) {
+  const [more, setMore] = useState(false);
+  const v = intentionView(text);
+  if (!v) return null;
+  return (
+    <View testID="task-intention" style={{ marginTop: space.md, paddingLeft: space.md, borderLeftWidth: 3, borderLeftColor: colors.action }}>
+      <Text style={typo.label}>What to look for</Text>
+      <Text style={[typo.body, { marginTop: space.xs }]} numberOfLines={more ? undefined : INTENTION_LINES} selectable>{v.text}</Text>
+      {v.long ? (
+        <PressableScale
+          onPress={() => setMore((x) => !x)} scaleTo={1} accessibilityRole="button" accessibilityState={{ expanded: more }}
+          accessibilityLabel={more ? 'Show less of what to look for' : 'Show all of what to look for'}
+          style={{ minHeight: size.touch, justifyContent: 'center', alignSelf: 'flex-start', marginBottom: -space.md }}
+        >
+          <Text style={[typo.bodyStrong, { color: colors.action }]}>{more ? 'Less' : 'More'}</Text>
+        </PressableScale>
+      ) : null}
+    </View>
+  );
+}
+
+export function TaskCard({ title, due, done, progress, facts, freshness, switcher, collapsible = false, intention = null }: {
   title: string | null;
   due: DueChip | null;
   /** the task is finished (no open task on the case) */
@@ -61,6 +83,8 @@ export function TaskCard({ title, due, done, progress, facts, freshness, switche
   switcher?: TaskSwitcher | null;
   /** Messages tab: one line (title · progress) until tapped */
   collapsible?: boolean;
+  /** D84: the task's "what to look for" (null: none written) */
+  intention?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -113,6 +137,7 @@ export function TaskCard({ title, due, done, progress, facts, freshness, switche
           </PressableScale>
         ) : null}
       </View>
+      <Intention text={intention} />
       {progress.empty ? null : <ProgressSummary view={progress} style={{ marginTop: space.md }} />}
       {freshness.tone === 'amber' ? <Text style={[typo.meta, { marginTop: space.xs, color: tones.needs.fg }]}>{freshness.text}</Text> : null}
       {facts.length > 0 ? (

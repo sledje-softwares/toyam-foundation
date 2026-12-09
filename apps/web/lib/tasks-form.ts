@@ -3,6 +3,7 @@
  * Pure; the server action re-reads the allowed operators, checklists and parent tasks before calling create_field_task().
  */
 import { isGuid } from "./tasks";
+import { intentionError, normaliseIntention } from "./task-intention";
 
 export type TaskMode = "task" | "reinvestigation";
 
@@ -34,12 +35,14 @@ export type TaskFormValues = {
   due_at: string;
   location: string;
   reason: string;
+  /** D84: what to look for (pre-filled from the checklist; empty allowed). */
+  intention: string;
 };
 
 export type TaskFieldErrors = Partial<Record<keyof TaskFormValues, string>>;
 
 export function emptyTaskForm(mode: TaskMode): TaskFormValues {
-  return { mode, case_id: "", assignee_id: "", kind: "", parent_task_id: "", title: "", instructions: "", checklist_id: "", due_at: "", location: "", reason: "" };
+  return { mode, case_id: "", assignee_id: "", kind: "", parent_task_id: "", title: "", instructions: "", checklist_id: "", due_at: "", location: "", reason: "", intention: "" };
 }
 
 export function readTaskForm(fd: FormData): TaskFormValues {
@@ -59,6 +62,7 @@ export function readTaskForm(fd: FormData): TaskFormValues {
     due_at: s("due_at"),
     location: s("location"),
     reason: s("reason"),
+    intention: normaliseIntention(typeof fd.get("intention") === "string" ? (fd.get("intention") as string) : ""),
   };
 }
 
@@ -106,6 +110,8 @@ export type CreateTaskInput = {
   p_location_text?: string;
   p_parent_task_id?: string;
   p_reason?: string;
+  /** D84: sent only when not empty (old databases without the parameter keep working for empty boxes). */
+  p_intention?: string;
 };
 
 /** Field errors, and the create_field_task() arguments when there are none. */
@@ -139,6 +145,8 @@ export function validateTaskForm(v: TaskFormValues, ctx: TaskFormContext): { err
   if (v.location.length > LOCATION_MAX) e.location = `Use at most ${LOCATION_MAX} characters.`;
   if (v.reason && (v.reason.length < REASON_MIN || v.reason.length > REASON_MAX))
     e.reason = `Enter a reason of ${REASON_MIN} to ${REASON_MAX} characters, or leave it empty.`;
+  const intentionProblem = intentionError(v.intention);
+  if (intentionProblem) e.intention = intentionProblem;
 
   if (Object.keys(e).length > 0 || !kind) return { errors: e, input: null };
   return {
@@ -154,6 +162,7 @@ export function validateTaskForm(v: TaskFormValues, ctx: TaskFormContext): { err
       ...(v.location && { p_location_text: v.location }),
       ...(v.parent_task_id && { p_parent_task_id: v.parent_task_id }),
       ...(v.reason && { p_reason: v.reason }),
+      ...(v.intention && { p_intention: v.intention }),
     },
   };
 }

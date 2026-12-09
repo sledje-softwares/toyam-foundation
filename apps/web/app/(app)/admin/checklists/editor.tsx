@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, ButtonLink, ConfirmDialog, FormField, InlineAlert, Select, TextInput, toast } from "@/components/ui";
+import { Button, ButtonLink, ConfirmDialog, FormField, InlineAlert, Select, Textarea, TextInput, toast } from "@/components/ui";
+import { INTENTION_MAX } from "@/lib/task-intention";
 import {
   addItem,
   countGroup,
@@ -212,6 +213,25 @@ export function ChecklistEditor({ initial, isActive, insurers, categories, relev
             <FormField label="Applies to" required>
               {(p) => <Select {...p} value={state.insurer_id} options={insurerOptions} onChange={(e) => setState((s) => ({ ...s, insurer_id: e.target.value }))} />}
             </FormField>
+            {/* D84: the default "what to look for" of tasks with this checklist */}
+            <div className="md:col-span-3">
+              <FormField
+                label="Default: what to look for"
+                hint="Pre-fills each new task with this checklist; the office adjusts it per task. The operator reads it before shooting and the AI judges each photo against it."
+                error={errors.fieldErrors.intention}
+              >
+                {(p) => (
+                  <Textarea
+                    {...p}
+                    rows={4}
+                    value={state.intention ?? ""}
+                    maxLength={INTENTION_MAX}
+                    placeholder="e.g. Check that the damage matches the accident story; read chassis and engine no.; note the odometer; look for old repaired damage."
+                    onChange={(e) => setState((s) => ({ ...s, intention: e.target.value }))}
+                  />
+                )}
+              </FormField>
+            </div>
           </section>
 
           {([false, true] as const).map((extra) => {

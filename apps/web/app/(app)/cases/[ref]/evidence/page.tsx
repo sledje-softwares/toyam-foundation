@@ -23,7 +23,9 @@ const SELECT =
 // Until a migration adds evidence_labels.transcript_en (D75) / transcript (D56), the read repeats without it.
 const SELECT_NO_TRANSLATION = SELECT.replace(" transcript_en,", "");
 // D78: evidence_labels.details is read with a runtime-only column (the generated types do not know it yet).
-const SELECT_DETAILS = SELECT.replace(" transcript_en,", " transcript_en, details,") as typeof SELECT;
+const SELECT_DETAILS_ONLY = SELECT.replace(" transcript_en,", " transcript_en, details,") as typeof SELECT;
+// D84: the answer to the task's intention, same runtime-only pattern (dropped first when the column is missing).
+const SELECT_DETAILS = SELECT.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof SELECT;
 const SELECT_NO_TRANSCRIPT = SELECT_NO_TRANSLATION.replace(" transcript,", "");
 // D80: before 20261208200000 there is no evidence.deleted_at; the read repeats without it (nothing is deleted then).
 const DELETED_COLS = " deleted_at, deleter:profiles!evidence_deleted_by_fkey(full_name),";
@@ -72,7 +74,9 @@ export default async function CaseEvidencePage({
           .eq("template_id", c.template_id)
       : null,
   ]);
-  const deletedTry = deletedMissing(firstTry.error) ? await run(noDeleted(SELECT_DETAILS)) : firstTry;
+  // D84 intention columns are dropped first, then D80 deleted_at (with its deleter embed), then D78 details.
+  const noIntention = isMissingColumn(firstTry.error, "intention_answered") ? await run(SELECT_DETAILS_ONLY) : firstTry;
+  const deletedTry = deletedMissing(noIntention.error) ? await run(noDeleted(SELECT_DETAILS_ONLY)) : noIntention;
   const retried = isMissingColumn(deletedTry.error, "details") ? await run(noDeleted(SELECT)) : deletedTry;
   const { data, error } = isMissingColumn(retried.error, "transcript_en")
     ? await run(noDeleted(SELECT_NO_TRANSLATION) as typeof SELECT)

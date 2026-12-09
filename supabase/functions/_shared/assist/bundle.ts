@@ -2,6 +2,9 @@
 // string escaped and delimited. JSON lines inside <case_data>, then <judgement>. Files are short handles E1…En,
 // numbered by server_received_at then id, only files that can be cited (not withdrawn, not `not_relevant`).
 //
+// Task intentions (D84): `# Field tasks: what each was to look for` lists each task with an intention and the count of
+// its files per verdict; each file line carries `intention_answered` / `intention_note` when its task had one.
+//
 // Statements (D75): a transcript that has an English translation is sent as `transcript_en` only (the original
 // Devanagari text stays in the database and on screen, it is not sent to the model).
 //
@@ -10,7 +13,7 @@
 // Still over: `too_large`.
 import { sha256Hex } from '../crosscheck/index.ts';
 import type { Finding } from '../crosscheck/index.ts';
-import type { FileModel, Outcome, TemplateModel } from './context.ts';
+import type { FileModel, Outcome, TaskIntentionModel, TemplateModel } from './context.ts';
 import { createRedactor, type Redactor } from './redact.ts';
 import { clip, escapeData } from './text.ts';
 
@@ -32,6 +35,9 @@ export const CAP = {
   task: 200,
   finding: 300,
   notes: 4_000,
+  intention: 1_000,
+  intentionTrimmed: 300,
+  intentionNote: 500,
 } as const;
 
 export interface ChecklistItem {
@@ -48,6 +54,8 @@ export interface BundleInput {
   checklist: ChecklistItem[];
   findings: Finding[];
   openTasks: string[];
+  /** D84: tasks with an intention (buildTaskIntentions); [] or absent = no section. */
+  taskIntentions?: TaskIntentionModel[];
   judgement: { id: string; outcome: Outcome; notes: string };
 }
 
@@ -108,7 +116,21 @@ function render(input: BundleInput, handles: Map<string, Handle>, trim: Trim, re
       comments: file.comments.length ? file.comments.slice(0, CAP.commentsPerFile).map((c) => r(c, CAP.comment)) : undefined,
       ocr,
       matched_fields: matched ? file.matchedKeys : undefined,
+      intention_answered: file.intentionAnswered ?? undefined,
+      intention_note: file.intentionAnswered ? r(file.intentionNote, CAP.intentionNote) : undefined,
     }));
+  }
+  if (input.taskIntentions?.length) {
+    out.push('# Field tasks: what each was to look for (intention) and how many of its files answer it (pending = not yet checked by the AI)');
+    for (const t of input.taskIntentions) {
+      out.push(line({
+        task: r(t.title, CAP.task),
+        status: t.status,
+        intention: r(t.intention, trim >= 2 ? CAP.intentionTrimmed : CAP.intention),
+        files: t.files,
+        answered: t.answered,
+      }));
+    }
   }
   const ext = Object.keys(input.extraction).sort();
   if (ext.length) {

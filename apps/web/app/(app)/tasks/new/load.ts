@@ -95,7 +95,7 @@ export async function loadChecklistOptions(supabase: Supabase, c: CaseForTask): 
   if (c.template_id) {
     const { data } = await supabase
       .from("case_template_checklists")
-      .select("is_default, checklist_templates!inner(id, name, is_active, checklist_template_items(count))")
+      .select("is_default, checklist_templates!inner(id, name, is_active, default_intention, checklist_template_items(count))")
       .eq("template_id", c.template_id)
       .eq("checklist_templates.is_active", true);
     const linked = (data ?? []).map((l) => ({
@@ -103,17 +103,18 @@ export async function loadChecklistOptions(supabase: Supabase, c: CaseForTask): 
       name: l.checklist_templates.name,
       items: itemCount(l.checklist_templates.checklist_template_items),
       is_default: l.is_default,
+      intention: l.checklist_templates.default_intention,
     }));
     if (linked.length) return sortChecklistOptions(linked);
   }
   const { data } = await supabase
     .from("checklist_templates")
-    .select("id, name, checklist_template_items(count)")
+    .select("id, name, default_intention, checklist_template_items(count)")
     .eq("is_active", true)
     .eq("claim_type", c.claim_type)
     .or(`insurer_id.is.null,insurer_id.eq.${c.insurer_id}`)
     .limit(100);
-  return sortChecklistOptions((data ?? []).map((t) => ({ id: t.id, name: t.name, items: itemCount(t.checklist_template_items), is_default: false })));
+  return sortChecklistOptions((data ?? []).map((t) => ({ id: t.id, name: t.name, items: itemCount(t.checklist_template_items), is_default: false, intention: t.default_intention })));
 }
 
 /** Tasks of the case, newest first (possible parents of a re-investigation). */

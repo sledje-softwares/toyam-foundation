@@ -228,8 +228,13 @@ select public.load_evidence_categories($tpl$[{"code":"vehicle_photo","name":"Veh
 -- END GENERATED CATEGORIES
 
 -- Field checklist linked from both templates (by name); items carry evidence categories (D41/D42).
-insert into public.checklist_templates (id, name, claim_type)
-values ('c0000000-0000-4000-8000-000000000003', 'Motor OD — garage and spot visit', 'motor');
+-- D84: the default "what to look for" pre-fills each task's intention (editable per task).
+insert into public.checklist_templates (id, name, claim_type, default_intention)
+values ('c0000000-0000-4000-8000-000000000003', 'Motor OD — garage and spot visit', 'motor',
+        E'Check that the damage matches the accident story in the claim (point of impact, height, direction).\n'
+        'Read the registration, chassis and engine numbers and match them with the RC and the policy.\n'
+        'Note the odometer reading.\n'
+        'Look for old or repaired damage, and whether the spot fits the story (road, marks, debris).');
 
 insert into public.checklist_template_items
     (template_id, position, description, required_evidence_type, is_mandatory, camera_only, category_id)
@@ -358,8 +363,11 @@ create function pg_temp.mk_task(p_id uuid, p_case uuid, p_kind public.task_kind,
                                 p_parent uuid default null, p_checklist uuid default null) returns void language plpgsql as $$
 begin
     perform pg_temp.as_user(p_by);
-    insert into public.tasks (id, case_id, kind, parent_task_id, title, instructions, assignee_id, due_at, location_text, created_by)
-    values (p_id, p_case, p_kind, p_parent, p_title, p_instr, p_assignee, p_due, p_loc, p_by);
+    -- D84: the task's intention starts from its checklist's default
+    insert into public.tasks (id, case_id, kind, parent_task_id, title, instructions, assignee_id, due_at, location_text, created_by,
+                              intention)
+    values (p_id, p_case, p_kind, p_parent, p_title, p_instr, p_assignee, p_due, p_loc, p_by,
+            (select t.default_intention from public.checklist_templates t where t.id = p_checklist));
     if p_checklist is not null then
         perform public.apply_checklist_template(p_id, p_checklist);
     end if;

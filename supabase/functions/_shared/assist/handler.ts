@@ -13,7 +13,7 @@ import { buildBundle, type ChecklistItem } from './bundle.ts';
 import { buildCheckInputs, identifierCandidates, readExtraction } from './checks.ts';
 import type { AssistConfig } from './config.ts';
 import {
-  allFields, buildFiles, buildTemplateModel, type CategoryRow, type ChecklistRow, type CommentRow, type EvidenceRow, type FieldRow, type LabelRow,
+  allFields, buildFiles, buildTaskIntentions, buildTemplateModel, type CategoryRow, type ChecklistRow, type CommentRow, type EvidenceRow, type FieldRow, type LabelRow,
   type MatchRow, type OcrRow, type SectionCategoryRow, type SectionRow, type SuggestionRow, type TaskRow, type TemplateModel, type TemplateRow,
   type ValueRow,
 } from './context.ts';
@@ -604,7 +604,8 @@ async function doDraft(p: Extract<Parsed, { action: 'draft' }>, uid: string, cfg
     .map((c) => ({ description: c.description, mandatory: c.is_mandatory, status: c.status, files: c.evidence_count ?? 0 }));
   const openTasks = taskRows.filter((x) => x.status === 'pending' || x.status === 'in_progress').map((x) => x.title).sort();
 
-  const built = buildBundle({ template: tpl, files, extraction: check.extraction, checklist: checklistItems, findings, openTasks, judgement: { id: jr.data.id, outcome, notes: jr.data.notes } }, cfg.caps.draft);
+  const taskIntentions = buildTaskIntentions(taskRows, files);
+  const built = buildBundle({ template: tpl, files, extraction: check.extraction, checklist: checklistItems, findings, openTasks, taskIntentions, judgement: { id: jr.data.id, outcome, notes: jr.data.notes } }, cfg.caps.draft);
   if (!built.ok) {
     gw.log(`draft bundle too large: ${built.chars} chars assist ${assistId}`);
     return failEarly('too_large', fail('too_large'));

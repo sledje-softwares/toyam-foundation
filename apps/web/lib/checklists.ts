@@ -1,6 +1,7 @@
 /** Checklist templates (docs/08 §2.3): pure list and editor logic shared by the pages, the editor and the server actions. */
 import { z } from "zod";
 import type { Enums } from "@/lib/database.types";
+import { INTENTION_MAX, intentionError, normaliseIntention } from "./task-intention";
 
 export type ClaimType = Enums<"claim_type">;
 export type EvidenceType = Enums<"evidence_type">;
@@ -141,6 +142,8 @@ export type EditorState = {
   /** "" = all insurers. */
   insurer_id: string;
   items: EditorItem[];
+  /** D84: default "what to look for" for tasks with this checklist ("" = none). Absent = not loaded (kept as is). */
+  intention?: string;
 };
 
 export function newItem(key: string, type: EvidenceType = "photo"): EditorItem {
@@ -206,7 +209,7 @@ export function updateItem(items: EditorItem[], key: string, patch: Partial<Omit
 export type OtherTemplate = { id: string; name: string; claim_type: ClaimType; insurer_id: string | null; is_active: boolean; version: number };
 
 export type Validation = {
-  fieldErrors: { name?: string; claim_type?: string; items?: string };
+  fieldErrors: { name?: string; claim_type?: string; items?: string; intention?: string };
   itemErrors: Record<string, string>;
   warnings: string[];
 };
@@ -226,6 +229,8 @@ export function validateChecklist(s: EditorState, opts: { isActive?: boolean; ot
     fieldErrors.name = "Another checklist in use for this claim type and insurer has this name.";
   }
   if (!s.claim_type) fieldErrors.claim_type = "Choose a claim type.";
+  const intentionProblem = intentionError(s.intention);
+  if (intentionProblem) fieldErrors.intention = intentionProblem;
   const standard = countGroup(s.items, false);
   const extra = countGroup(s.items, true);
   if (standard === 0) fieldErrors.items = extra > 0 ? "Keep at least one standard item (extra items are not copied by default)." : "Add at least one item.";
@@ -287,6 +292,8 @@ export const SavePayloadSchema = z
     claim_type: z.enum(CLAIM_TYPES),
     insurer_id: z.guid().nullable(),
     items: z.array(SaveItemSchema).max(MAX_ITEMS * 2),
+    /** D84: "" clears, absent keeps the stored default. */
+    default_intention: z.string().max(INTENTION_MAX).optional(),
   })
   .refine((p) => p.items.some((i) => !i.is_extra), { message: "At least one standard item is required." })
   .refine((p) => p.items.filter((i) => !i.is_extra).length <= MAX_ITEMS && p.items.filter((i) => i.is_extra).length <= MAX_ITEMS, {
@@ -314,13 +321,14 @@ export function buildSavePayload(s: EditorState): SavePayload {
       category_id: it.category_id || null,
       is_extra: it.is_extra,
     })),
+    ...(s.intention !== undefined && { default_intention: normaliseIntention(s.intention) }),
   };
 }
 
 /** True when the form differs from what was loaded (keys and ids of new items are ignored). */
 export function isDirty(initial: EditorState, current: EditorState): boolean {
   const snap = (s: EditorState) =>
-    JSON.stringify([s.name, s.claim_type, s.insurer_id, s.items.map((i) => [i.id, i.description, i.required_evidence_type, i.is_mandatory, i.camera_only, i.category_id, i.is_extra])]);
+    JSON.stringify([s.name, s.claim_type, s.insurer_id, normaliseIntention(s.intention), s.items.map((i) => [i.id, i.description, i.required_evidence_type, i.is_mandatory, i.camera_only, i.category_id, i.is_extra])]);
   return snap(initial) !== snap(current);
 }
 

@@ -183,3 +183,11 @@ Suggested from the insurer's mail  [✦ AI]
 ### /tasks/[id]: under the checklist
 
 For whoever may edit the checklist (D57: open task, user manages the case, case not Submitted / Closed / Cancelled) and while the task is below the item limit: the same card as the case page, inside the Checklist section, without the task picker. **Add** puts the suggestion on this task (`add_mail_suggestion_to_task`), **Dismiss** dismisses it; a suggestion whose `duplicate_of_item_id` is the source of an item on this task shows "Already on this task: <item>" and only Dismiss. Decided ones: the collapsed "n added · n dismissed" summary. The task page shows nothing for a case without a mail job.
+
+## What to look for (D84)
+
+- `/tasks/new`: **What to look for** under Title (`components/tasks/intention-field.tsx`), pre-filled from the chosen checklist's default; follows the checklist until the office types, then "Use the checklist's text"; counter past 800 of 1000; sent as `p_intention` only when not empty.
+- `/tasks/[id]`: **What to look for** section first in the left column (`components/tasks/intention-card.tsx`), Edit / Add while the task is open and the user manages it → `set_task_intention` (`intention-actions.ts`).
+- `/admin/checklists`: **Default: what to look for** under name / claim type / insurer (`p_default_intention`).
+- Evidence viewer: **What the task asked: AI check** under the AI description (`components/evidence/intention-answer.tsx`).
+- Report workspace gap checklist: one amber line per task whose intention no file answers yet (`intentionGaps`, `loadIntentionGaps` in the report loader is the one place that picks the files).

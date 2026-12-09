@@ -240,15 +240,17 @@ export async function fetchCaseOpenTasks(caseId: string): Promise<OpenTaskRow[] 
  * task's own title, due date, instructions, reason and location, nothing else).
  */
 export async function fetchCaseTasks(caseId: string): Promise<TaskDetails[] | null> {
-  const { data, error } = await supabase
-    .from('tasks')
-    .select('id, title, status, created_at, due_at, instructions, reason, location_text')
-    .eq('case_id', caseId);
+  const cols = 'id, title, status, created_at, due_at, instructions, reason, location_text';
+  const read = (c: string) => supabase.from('tasks').select(c).eq('case_id', caseId);
+  // D84: the task's intention; read again without it before 20261208600000 is applied
+  let res = await read(`${cols}, intention`);
+  if (res.error && /intention/.test(res.error.message ?? '')) res = await read(cols);
+  const { data, error } = res as { data: Record<string, unknown>[] | null; error: unknown };
   if (error) return null;
   return (data ?? []).map((t) => ({
     id: String(t.id), title: String(t.title), status: String(t.status), created_at: String(t.created_at),
-    due_at: t.due_at ? String(t.due_at) : null, instructions: t.instructions ?? null, reason: t.reason ?? null,
-    location_text: t.location_text ?? null,
+    due_at: t.due_at ? String(t.due_at) : null, instructions: (t.instructions as string | null) ?? null, reason: (t.reason as string | null) ?? null,
+    location_text: (t.location_text as string | null) ?? null, intention: typeof t.intention === 'string' ? t.intention : null,
   }));
 }
 

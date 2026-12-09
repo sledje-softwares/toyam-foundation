@@ -1,5 +1,5 @@
 // Shared shapes of the pipeline worker. Rows mirror the tables in supabase/migrations (see docs/10).
-import type { Detail } from '../../labeller/src/prompt.ts';
+import type { Detail, IntentionVerdict } from '../../labeller/src/prompt.ts';
 
 export type Stage = 'text_extract' | 'label' | 'ocr' | 'field_suggest';
 export const STAGES: Stage[] = ['text_extract', 'label', 'ocr', 'field_suggest'];
@@ -33,6 +33,7 @@ export interface Evidence {
   template_id: string | null;          // the case's template version
   original_filename?: string | null;
   media_info?: { duration_ms?: number | null } | null;   // D74: videos (may be null)
+  task_intention?: string | null;      // D84: the intention of the file's field task (null: no task / none written)
 }
 
 export interface Derivative {
@@ -107,6 +108,8 @@ export interface LabelResult {
   transcript: string | null;           // D56: escalation model only; staff-only in the database
   transcript_en: string | null;        // D75: English translation of a non-English transcript (same answer)
   details: Detail[] | null;            // D78: values read in the file ({kind, value, label}), most important first; null when none
+  intention_answered?: IntentionVerdict | null;  // D84: only for files on a task with an intention
+  intention_note?: string | null;      // D84: what the file shows about the intention
 }
 
 export interface RecordLabelsOutcome { labels: number; superseded: number; field_matches: number; held_for_review: boolean }

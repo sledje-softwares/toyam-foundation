@@ -81,6 +81,9 @@ export interface LabelRow {
   transcript_en?: string | null;
   source?: string | null;
   created_at?: string | null;
+  /** D84: the answer to the file's task intention (LLM rows; null on rows from before label-v6). */
+  intention_answered?: string | null;
+  intention_note?: string | null;
 }
 export interface CommentRow {
   evidence_id: string;
@@ -114,6 +117,8 @@ export interface TaskRow {
   id: string;
   title: string;
   status: string;
+  /** D84: what the task was to look for (null: none written, or a database from before 20261208600000). */
+  intention?: string | null;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -264,6 +269,51 @@ export interface FileModel {
   /** Template field keys this file is matched to (evidence_field_matches). */
   matchedKeys: string[];
   taskTitle: string | null;
+  /** D84: the file's task (null for insurer mail files and office uploads). */
+  taskId: string | null;
+  /** D84: whether the file answers its task's intention, from the newest LLM answer that gave a verdict. */
+  intentionAnswered: IntentionVerdict | null;
+  intentionNote: string | null;
+}
+
+export const INTENTION_VERDICTS = ['yes', 'partly', 'no', 'not_applicable'] as const;
+export type IntentionVerdict = typeof INTENTION_VERDICTS[number];
+const isVerdict = (v: unknown): v is IntentionVerdict => typeof v === 'string' && (INTENTION_VERDICTS as readonly string[]).includes(v);
+
+/** D84: the newest label row with a valid verdict (active rows first): its verdict and note travel together. */
+function intentionAnswer(labels: LabelRow[]): { answered: IntentionVerdict | null; note: string | null } {
+  const rows = labels.filter((l) => isVerdict(l.intention_answered));
+  rows.sort((a, b) => (Number(b.is_active) - Number(a.is_active)) || String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
+  const r = rows[0];
+  if (!r) return { answered: null, note: null };
+  const note = typeof r.intention_note === 'string' && r.intention_note.trim() ? r.intention_note : null;
+  return { answered: r.intention_answered as IntentionVerdict, note };
+}
+
+/** D84: one line per field task with an intention: what it asked for and how its files answer it. */
+export interface TaskIntentionModel {
+  title: string;
+  status: string;
+  intention: string;
+  files: number;
+  answered: Record<IntentionVerdict | 'pending', number>;
+}
+
+/**
+ * Tasks with an intention (not cancelled), in title order, with the verdicts of their citable files (`pending` = no
+ * verdict yet: still being labelled, or labelled before label-v6). Files come from buildFiles (usable files only), so
+ * any exclusion applied there (withdrawn, not relevant, deleted) applies here too.
+ */
+export function buildTaskIntentions(tasks: TaskRow[], files: FileModel[]): TaskIntentionModel[] {
+  return tasks
+    .filter((t) => t.status !== 'cancelled' && typeof t.intention === 'string' && t.intention.trim())
+    .sort((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id))
+    .map((t) => {
+      const own = files.filter((f) => f.taskId === t.id);
+      const answered = { yes: 0, partly: 0, no: 0, not_applicable: 0, pending: 0 };
+      for (const f of own) answered[f.intentionAnswered ?? 'pending']++;
+      return { title: t.title, status: t.status, intention: t.intention as string, files: own.length, answered };
+    });
 }
 
 /** Files that can be cited: this case, not withdrawn, not deleted by the operator (D80), not `not_relevant`, not notes. */
@@ -321,6 +371,7 @@ export function buildFiles(
   return usableEvidence(evidence, caseId).map((e) => {
     const own = labelsBy.get(e.id) ?? [];
     const active = own.filter((l) => l.is_active);
+    const intention = intentionAnswer(own);
     const pages = (ocrBy.get(e.id) ?? [])
       .filter((o) => typeof o.text === 'string' && o.text.trim() && o.is_current !== false)
       .sort((a, b) => (a.page_no ?? 1) - (b.page_no ?? 1));
@@ -344,6 +395,9 @@ export function buildFiles(
       ocr: pages.length ? pages.map((p) => p.text as string).join('\n') : null,
       matchedKeys: [...new Set((matchesBy.get(e.id) ?? []).map((m) => fieldKeyById.get(m.field_id)).filter((k): k is string => !!k))].sort(),
       taskTitle: e.task_id ? task.get(e.task_id) ?? null : null,
+      taskId: e.task_id ?? null,
+      intentionAnswered: intention.answered,
+      intentionNote: intention.note,
     };
   });
 }

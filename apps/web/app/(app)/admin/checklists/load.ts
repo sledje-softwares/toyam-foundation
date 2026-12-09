@@ -51,7 +51,7 @@ export type LoadedTemplate = { state: EditorState; is_active: boolean; updated_a
 export async function loadTemplate(supabase: Supabase, id: string): Promise<LoadedTemplate | null | "error"> {
   const { data, error } = await supabase
     .from("checklist_templates")
-    .select("id, name, claim_type, insurer_id, is_active, version, updated_at, checklist_template_items(*)")
+    .select("id, name, claim_type, insurer_id, is_active, version, updated_at, default_intention, checklist_template_items(*)")
     .eq("id", id)
     .maybeSingle();
   if (error) return "error";
@@ -66,6 +66,7 @@ export async function loadTemplate(supabase: Supabase, id: string): Promise<Load
       name: data.name,
       claim_type: data.claim_type,
       insurer_id: data.insurer_id ?? "",
+      intention: data.default_intention ?? "",
       items: items.map((i) => ({
         key: i.id,
         id: i.id,

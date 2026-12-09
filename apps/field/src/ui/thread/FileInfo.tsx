@@ -8,7 +8,7 @@ import { COMMENT_MAX } from '../../comments/types';
 import { chipLabel, KIND_ICON, type ThreadFile } from '../../thread/model';
 import { colors } from '../../theme';
 import {
-  COMMENT_PLACEHOLDER, DETAILS_TITLE, GENERATING_TEXT, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, TRANSLATION_MORE, TRANSLATION_TITLE,
+  COMMENT_PLACEHOLDER, DETAILS_TITLE, GENERATING_TEXT, INTENTION_TITLE, TRANSCRIPT_LESS, TRANSCRIPT_LINES, TRANSCRIPT_MORE, TRANSCRIPT_TITLE, TRANSLATION_MORE, TRANSLATION_TITLE,
   type FileInfoView, type InfoComment,
 } from '../../ui-logic/fileInfo';
 import { DELETE_ACTION_LABEL } from '../../ui-logic/fileDelete';
@@ -150,6 +150,13 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
           ) : null}
         </View>
         {view.description ? <Text style={{ fontSize: 16, color: p.text, marginTop: 8 }}>{view.description}</Text> : null}
+        {view.intention ? (
+          <View testID="file-intention" style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }} accessibilityLabel={`${INTENTION_TITLE}: ${view.intention.label}`}>
+            <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{INTENTION_TITLE}</Text>
+            <Text style={{ fontSize: 16, fontWeight: '700', color: p.text }}>{view.intention.label}</Text>
+            {view.intention.note ? <Text selectable style={{ fontSize: 16, lineHeight: 23, color: p.text, marginTop: 2 }}>{view.intention.note}</Text> : null}
+          </View>
+        ) : null}
         {view.details.length > 0 ? (
           <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: p.border }} accessibilityLabel="Details read by AI">
             <Text style={{ fontSize: 15, color: p.muted, fontWeight: '700', marginBottom: 4 }}>{DETAILS_TITLE}</Text>

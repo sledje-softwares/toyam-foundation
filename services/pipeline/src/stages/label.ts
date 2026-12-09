@@ -4,7 +4,9 @@
 // D56: a written statement (a statement category, or a detail reason naming prose) is escalated even when the
 // first answer is confident, and the escalation model always gets a high-resolution image (the field app's
 // 1024 px copy, else the legacy 1600 px copy, else the original shrunk to `escalationEdge`, default 1024: D73) and is asked for a verbatim transcript.
-import { parseLabelAnswer, STATEMENT_CATEGORIES, TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, wantsTranscript } from '../../../labeller/src/prompt.ts';
+// D84 (label-v6): a file on a field task with an intention gets the intention as a small suffix of the user turn
+// (primary and escalation alike; the cached system prompt is unchanged) and answers it with a verdict + note.
+import { intentionInstruction, parseLabelAnswer, STATEMENT_CATEGORIES, TRANSCRIBE_INSTRUCTION, USER_INSTRUCTION, wantsTranscript } from '../../../labeller/src/prompt.ts';
 import type { LabelAnswer } from '../../../labeller/src/prompt.ts';
 import type { MediaInput } from '../../../labeller/src/providers.ts';
 import { costOf } from '../../../labeller/src/prices.ts';
@@ -259,6 +261,8 @@ function toResult(a: LabelAnswer, model: string, version: string, withTranscript
     transcript: withTranscript ? a.transcript : null,
     transcript_en: withTranscript && a.transcript ? a.transcript_en : null,
     details: a.details.length ? a.details.map((d) => ({ kind: d.kind, value: d.value, label: d.label })) : null,
+    // D84: only when the request carried the task's intention and the answer has a valid verdict
+    ...(a.intention_answered ? { intention_answered: a.intention_answered, intention_note: a.intention_note } : {}),
   };
 }
 
@@ -269,11 +273,13 @@ export function createLabelStage(deps: LabelDeps) {
   async function ask(model: LabelModel, role: 'primary' | 'escalation', job: Job, ev: Evidence, ctx: TemplateContext, input: Input,
                      version: string, signal?: AbortSignal, reason?: EscalationReason | 'queued'): Promise<{ reply: LabelReply; answer: LabelAnswer }> {
     let reply: LabelReply;
+    // D84: the task's intention, after everything else in the user turn (never in the cached system prompt)
+    const suffix = intentionInstruction(ev.task_intention);
     try {
       reply = await model.label({
         requestId: `${ev.id}.${version}`,
         system: ctx.system,
-        instruction: input.instruction,
+        instruction: suffix ? `${input.instruction}\n${suffix}` : input.instruction,
         image: input.image,
         meta: {
           evidence_id: ev.id, template_id: ctx.templateId, pipeline_version: version, categories: [...ctx.codes], fields: [...ctx.fieldKeys],
@@ -285,7 +291,7 @@ export function createLabelStage(deps: LabelDeps) {
       deps.log.log('warn', 'model_call', { job_id: job.id, evidence_id: ev.id, stage: 'label', role, model: model.key, ok: false, error: errorText(err) });
       throw err;
     }
-    const answer = parseLabelAnswer(reply.text, ctx.codes, ctx.fieldKeys);
+    const answer = parseLabelAnswer(reply.text, ctx.codes, ctx.fieldKeys, { intention: suffix !== '' });
     const u = reply.usage;
     deps.log.log('info', 'model_call', {
       job_id: job.id, evidence_id: ev.id, stage: 'label', role, model: reply.model, input_source: input.source, input_edge: input.edge,
@@ -295,6 +301,7 @@ export function createLabelStage(deps: LabelDeps) {
       transcript_chars: answer.transcript ? answer.transcript.length : undefined,
       transcript_en_chars: answer.transcript_en ? answer.transcript_en.length : undefined,
       details: answer.details.length,
+      intention: suffix !== '' ? answer.intention_answered ?? 'none' : undefined,
       input_tokens: u?.input, cached_read_tokens: u?.cachedRead, cache_write_tokens: u?.cacheWrite, output_tokens: u?.output,
       cost_usd: u ? costOf(reply.model, u) : null, latency_ms: reply.latencyMs,
     });

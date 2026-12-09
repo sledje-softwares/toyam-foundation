@@ -302,7 +302,7 @@ select ok(not has_function_privilege('anon', 'public.cancel_field_task(uuid, tex
 select ok(not has_function_privilege('anon', 'public.reassign_field_task(uuid, uuid, text)', 'execute'), 'anon cannot reassign tasks');
 select ok(not has_function_privilege('anon', 'public.update_field_task(uuid, text, text, timestamptz, text)', 'execute'), 'anon cannot edit tasks');
 select ok(not has_function_privilege('anon',
-    'public.create_field_task(uuid, uuid, text, text, uuid, public.task_kind, timestamptz, text, uuid, text, jsonb)', 'execute'), 'anon cannot create tasks');
+    'public.create_field_task(uuid, uuid, text, text, uuid, public.task_kind, timestamptz, text, uuid, text, jsonb, text)', 'execute'), 'anon cannot create tasks');
 select ok(has_function_privilege('authenticated', 'public.reassign_field_task(uuid, uuid, text)', 'execute'), 'authenticated can call the RPCs');
 select ok(not has_function_privilege('authenticated', 'private.lock_manageable_task(uuid)', 'execute'), 'helpers are not callable by clients');
 select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace

@@ -14,7 +14,7 @@ import { join, relative, extname, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import sharp from 'sharp';
 import { parse as parseYaml } from 'yaml';
-import { buildSystemPrompt, parseLabelAnswer, templateFieldKeys, USER_INSTRUCTION, PROMPT_VERSION } from '../src/prompt.ts';
+import { buildSystemPrompt, intentionInstruction, parseLabelAnswer, templateFieldKeys, USER_INSTRUCTION, PROMPT_VERSION } from '../src/prompt.ts';
 import type { LabelCategory, LabelTemplate } from '../src/prompt.ts';
 import { callModel, parseModelRef, modelKey, API_KEY_ENV } from '../src/providers.ts';
 import type { ImageInput, ModelRef } from '../src/providers.ts';
@@ -43,6 +43,8 @@ const { values: args } = parseArgs({
     out: { type: 'string' },
     prices: { type: 'string' },
     'dry-run': { type: 'boolean', default: false },
+    // D84: one task intention sent with every single-image request (uncached suffix), to measure its cost and verdicts
+    intention: { type: 'string' },
   },
 });
 
@@ -163,9 +165,10 @@ for (const { ref, spec, grid } of runs) {
       const started = Date.now();
       let record: RunRecord;
       try {
-        const reply = await callModel(fetch, ref, apiKey, system, USER_INSTRUCTION, images.get(file)!);
-        const answer = parseLabelAnswer(reply.text, allowed, allowedFields);
-        record = { file, answer, cost: costOf(key, reply.usage, prices), latencyMs: Date.now() - started, ...(answer.error ? { error: answer.error } : {}) };
+        const suffix = intentionInstruction(args.intention);
+        const reply = await callModel(fetch, ref, apiKey, system, suffix ? `${USER_INSTRUCTION}\n${suffix}` : USER_INSTRUCTION, images.get(file)!);
+        const answer = parseLabelAnswer(reply.text, allowed, allowedFields, { intention: suffix !== '' });
+        record = { file, answer, ...(suffix ? { askedIntention: true } : {}), cost: costOf(key, reply.usage, prices), latencyMs: Date.now() - started, ...(answer.error ? { error: answer.error } : {}) };
         appendFileSync(jsonl, JSON.stringify({ ...record, usage: reply.usage }) + '\n');
       } catch (e) {
         record = { file, answer: null, error: (e as Error).message, cost: 0, latencyMs: Date.now() - started };

@@ -29,7 +29,7 @@ export default async function NewChecklistPage({ searchParams }: { searchParams:
   const claim = first(sp.claim_type);
   const supabase = await createClient();
 
-  let initial: EditorState = { id: null, version: null, name: "", claim_type: isClaimType(claim) ? claim : "", insurer_id: "", items: [] };
+  let initial: EditorState = { id: null, version: null, name: "", claim_type: isClaimType(claim) ? claim : "", insurer_id: "", items: [], intention: "" };
   if (copyId) {
     if (!z.guid().safeParse(copyId).success) notFound();
     const src = await loadTemplate(supabase, copyId);

@@ -260,3 +260,9 @@ Each template version carries a category → field map with scores (`case_templa
 - Keep engines and versions in `evidence_ocr.engine/engine_version` and `evidence_labels.pipeline_version` so results can be compared.
 - Language: ML Kit and PaddleOCR handle printed Latin and Devanagari; handwritten registers are unreliable — the vision model's reading is offered for checking and the workspace falls back to a zoom viewer.
 - Data: images go to the labelling provider only as approved by the client (Q21); the bake-off follows the same rule.
+
+## Task intention in the label call (D84, `label-v6`)
+
+`db.getEvidence` also reads the file's task intention (`tasks!evidence_task_id_fkey(intention)`). When there is one, `ask()` appends `intentionInstruction(intention)` (labeller `prompt.ts`) to the user turn after the instruction and the OCR excerpt: a `<task_intention>` block (tags inside neutralised), "a focus, not a limit", and the two extra keys. The system prompt is unchanged (shared cache). `parseLabelAnswer(..., {intention: true})` reads `intention_answered` / `intention_note` (a bad or missing verdict is noted in `error` and dropped, never fails the answer); `record_llm_labels` stores them on the first row (an invalid verdict is dropped there too). Primary and escalation alike; the superseded first answer keeps its own. Log field `intention` = verdict or `none` (no text). Files without a task (insurer mail) or without an intention: request identical to `label-v5`.
+
+**Token cost per file** (Haiku, estimate): without an intention, unchanged. With one: about 230 tokens for the fixed suffix text plus the intention itself (about 1 token per 4 characters: a 300-character intention is about 75 tokens), all uncached input, and about 40-80 output tokens for the verdict and note. At Haiku 5.5 prices that is roughly $0.0005 more per labelled file.

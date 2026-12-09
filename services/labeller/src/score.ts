@@ -15,6 +15,7 @@ export interface RunRecord {
   error?: string;
   cost: number | null;            // USD
   latencyMs: number;
+  askedIntention?: boolean;       // D84: the request carried a task intention (--intention)
 }
 
 export interface PassMarks {
@@ -43,6 +44,8 @@ export interface Summary {
   detail: { flaggedRight: number; missed: number; extra: number; recall: number | null; precision: number | null };
   fields: { files: number; precision: number | null; recall: number | null; topHit: number | null } | null;
   descriptionRate: number | null; // share of usable answers that carry a description
+  /** D84: share of usable answers to an intention request (--intention) that carry a valid verdict; null when none asked. */
+  intentionRate: number | null;
   routing: Array<{ threshold: number; coverage: number; accuracy: number | null }>;
   categories: CategoryScore[];
   confusions: Array<{ truth: string; predicted: string; count: number }>;
@@ -157,6 +160,10 @@ export function summarise(model: string, records: RunRecord[], truth: Map<string
     detail: { flaggedRight, missed, extra, recall: detailRecall, precision: detailPrecision },
     fields,
     descriptionRate,
+    intentionRate: (() => {
+      const asked = usable.filter((r) => r.askedIntention);
+      return asked.length ? asked.filter((r) => r.answer?.intention_answered).length / asked.length : null;
+    })(),
     routing,
     categories,
     confusions,

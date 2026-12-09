@@ -4,6 +4,7 @@
  */
 import type { Enums } from "@/lib/database.types";
 import type { ApprovalModel, MatchOrigin } from "./reports";
+import { intentionGapLabel, type IntentionGap } from "./task-intention";
 
 type CaseStatus = Enums<"case_status">;
 type UserRole = Enums<"user_role">;
@@ -469,7 +470,7 @@ export const SOURCE_LABEL: Record<CrosscheckFinding["values"][number]["source"],
 // ---------------------------------------------------------------------
 // Gap checklist (docs/17 E, D64): advisory, rules only, never blocking
 // ---------------------------------------------------------------------
-export type GapId = "evidence" | "checklist" | "thread" | "crosscheck" | "judgement" | "draft_review" | "placeholders";
+export type GapId = "evidence" | "checklist" | "thread" | "crosscheck" | "judgement" | "draft_review" | "placeholders" | "intention";
 
 /** Where the page opens the judgement form / the draft review panel (WP5 gives these elements the ids). */
 export const GAP_JUDGEMENT_ANCHOR = "#judgement";
@@ -492,6 +493,8 @@ export type GapData = {
   aiUnreviewed: { sectionKey: string; fieldKey: string }[];
   /** Saved values that still contain "[to be confirmed". */
   placeholders: { sectionKey: string; fieldKey: string; label: string }[];
+  /** D84: tasks whose intention no file answers yet (intentionGaps); absent on old callers. */
+  intention?: IntentionGap[];
 };
 
 export type GapItem = {
@@ -559,6 +562,17 @@ export function gapItems(input: {
       sectionKey: null,
       fieldKey: null,
       href: data.checklist.length === 1 ? `/tasks/${data.checklist[0].taskId}` : input.tasksHref,
+    });
+  }
+  // D84: per task with an intention that no file answers yet (the notes of partly / no files say what is missing)
+  for (const g of data.intention ?? []) {
+    out.push({
+      id: "intention",
+      label: g.notes.length ? `${intentionGapLabel(g)}. AI: “${g.notes[0]}”` : intentionGapLabel(g),
+      action: "Open the task",
+      sectionKey: null,
+      fieldKey: null,
+      href: `/tasks/${g.taskId}`,
     });
   }
   if (data.thread) {

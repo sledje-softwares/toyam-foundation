@@ -38,12 +38,23 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
       .order("created_at", { ascending: false })
       .limit(THREAD_LIMIT);
   // D78: `details` is a runtime-only column (generated types do not know it yet); read again without it when missing.
-  const withDetails = await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS);
-  const plain = isMissingColumn(withDetails.error, "details") ? await loadMessages(FILE_COLS) : withDetails;
-  // D80: before 20261208200000 there is no evidence.deleted_at (nothing is deleted then).
-  const { data, error } = isMissingColumn(plain.error, "deleted_at")
-    ? await loadMessages(FILE_COLS.replace(" deleted_at,", "") as typeof FILE_COLS)
-    : plain;
+  // D84 intention columns, D80 evidence.deleted_at (before 20261208200000 nothing is deleted): the read steps down
+  // through these lists while PostgREST names one of the newer columns as missing.
+  const withDeleted = FILE_COLS;
+  const noDeleted = FILE_COLS.replace(" deleted_at,", "") as typeof FILE_COLS;
+  const withDetails = (cols: typeof FILE_COLS) => cols.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS;
+  const attempts: (typeof FILE_COLS)[] = [
+    FILE_COLS.replace(" transcript_en,", " transcript_en, details, intention_answered, intention_note,") as typeof FILE_COLS,
+    withDetails(withDeleted),
+    withDetails(noDeleted),
+    noDeleted,
+  ];
+  let read = await loadMessages(attempts[0]);
+  for (const cols of attempts.slice(1)) {
+    if (!["intention_answered", "intention_note", "details", "deleted_at"].some((col) => isMissingColumn(read.error, col))) break;
+    read = await loadMessages(cols);
+  }
+  const { data, error } = read;
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.
   await supabase.rpc("mark_thread_read", { p_case_id: c.id });

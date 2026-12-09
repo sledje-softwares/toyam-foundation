@@ -72,11 +72,13 @@ export function createSupabaseDb(sb: SupabaseLike): PipelineDb {
 
     async getEvidence(id) {
       const row = must('evidence', await sb.from('evidence')
-        .select('id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, deleted_at, original_filename, media_info, cases(template_id)')
-        .eq('id', id).maybeSingle()) as (Omit<Evidence, 'template_id'> & { cases: { template_id: string | null } | null }) | null;
+        .select('id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, deleted_at, original_filename, media_info, cases(template_id), task:tasks!evidence_task_id_fkey(intention)')
+        .eq('id', id).maybeSingle()) as (Omit<Evidence, 'template_id' | 'task_intention'> & {
+          cases: { template_id: string | null } | null; task: { intention: string | null } | null }) | null;
       if (!row) return null;
-      const { cases, ...rest } = row;
-      return { ...rest, template_id: cases?.template_id ?? null };
+      const { cases, task, ...rest } = row;
+      // D84: the intention of the file's task (insurer mail files have no task)
+      return { ...rest, template_id: cases?.template_id ?? null, task_intention: task?.intention ?? null };
     },
     async getDerivative(evidenceId, width) {
       return must('evidence_derivatives', await sb.from('evidence_derivatives')

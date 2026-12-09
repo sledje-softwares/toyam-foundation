@@ -5,7 +5,7 @@
 // Rule 4: only category code / name, source, description and transcript are read (from v_field_evidence_labels,
 // D56 as amended 2026-11-28). Confidence, model, pipeline version and OCR are not in that view, so they cannot
 // reach the screen.
-import type { FileDetail, FileLabel, ServerComment, ServerFile } from './model';
+import { INTENTION_VERDICTS, type FileDetail, type FileLabel, type IntentionVerdict, type ServerComment, type ServerFile } from './model';
 
 /** One `evidence` row with its embedded labels (`labels:evidence_labels(...)`, category embedded as one row). */
 export interface LabelRow {
@@ -17,6 +17,8 @@ export interface LabelRow {
     transcript?: string | null;
     transcript_en?: string | null;
     details?: unknown;
+    intention_answered?: string | null;
+    intention_note?: string | null;
     category?: { code?: string | null; name?: string | null } | { code?: string | null; name?: string | null }[] | null;
   }[] | null;
 }
@@ -34,6 +36,9 @@ export interface FieldLabelViewRow {
   transcript_en?: string | null;
   /** D78: null or an array of {kind, value, label}; parsed tolerantly */
   details?: unknown;
+  /** D84: the AI's answer to the task's intention (yes / partly / no / not_applicable) and its note */
+  intention_answered?: string | null;
+  intention_note?: string | null;
   category_code?: string | null;
   category_name?: string | null;
 }
@@ -44,7 +49,7 @@ export function labelRowsFromView(rows: readonly FieldLabelViewRow[]): LabelRow[
   for (const r of rows) {
     const k = String(r.evidence_id);
     const list = by.get(k) ?? [];
-    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, transcript_en: r.transcript_en ?? null, details: r.details ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
+    list.push({ is_active: true, source: r.source ?? null, description: r.description ?? null, transcript: r.transcript ?? null, transcript_en: r.transcript_en ?? null, details: r.details ?? null, intention_answered: r.intention_answered ?? null, intention_note: r.intention_note ?? null, category: { code: r.category_code ?? null, name: r.category_name ?? null } });
     by.set(k, list);
   }
   return [...by].map(([id, labels]) => ({ id, labels }));
@@ -76,9 +81,12 @@ export function labelsByEvidence(rows: readonly LabelRow[]): Map<string, FileLab
       const t = cleanTranscript(l.transcript);
       const dt = parseDetails(l.details);
       const te = t ? cleanTranscript(l.transcript_en) : null; // a translation only with its transcript (same row)
+      const ia = INTENTION_VERDICTS.includes(l.intention_answered as IntentionVerdict) ? (l.intention_answered as IntentionVerdict) : null;
+      const inote = ia ? l.intention_note?.trim() || null : null;
       list.push({
         code: cat?.code ?? null, name, source: String(l.source ?? ''), description: d ? d : null,
         ...(t ? { transcript: t } : {}), ...(te ? { transcriptEn: te } : {}), ...(dt.length > 0 ? { details: dt } : {}),
+        ...(ia ? { intention: { answered: ia, note: inote } } : {}),
       });
     }
     out.set(String(r.id), list);

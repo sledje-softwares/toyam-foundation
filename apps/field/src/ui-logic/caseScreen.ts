@@ -56,6 +56,16 @@ export interface TaskDetails {
   instructions?: string | null;
   reason?: string | null;
   location_text?: string | null;
+  /** D84: what the office wants the operator (and the AI) to look for; absent in old caches */
+  intention?: string | null;
+}
+
+/** D84: the intention shows 3 lines; longer text gets "More". */
+export const INTENTION_LINES = 3;
+export function intentionView(text: string | null | undefined): { text: string; long: boolean } | null {
+  const t = (text ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!t) return null;
+  return { text: t, long: t.split('\n').length > INTENTION_LINES || t.length > 160 };
 }
 
 /** Same names as the kit's Chip tones (src/ui/kit.tsx). */

@@ -112,8 +112,11 @@ function gateway(authHeader: string): Gateway {
       return { data, error };
     },
     async labels(ids) {
-      const { data, error } = await caller
-        .from('evidence_labels').select('evidence_id, category_id, is_active, description, transcript, transcript_en, source, created_at').in('evidence_id', ids).limit(MAX_ROWS * 4);
+      const base = 'evidence_id, category_id, is_active, description, transcript, transcript_en, source, created_at';
+      // D84 columns; a database without 20261208600000 answers 42703: read the rest as before
+      const first = await caller.from('evidence_labels').select(`${base}, intention_answered, intention_note`).in('evidence_id', ids).limit(MAX_ROWS * 4);
+      if (first.error?.code !== '42703') return { data: first.data, error: first.error };
+      const { data, error } = await caller.from('evidence_labels').select(base).in('evidence_id', ids).limit(MAX_ROWS * 4);
       return { data, error };
     },
     async comments(caseId) {
@@ -134,6 +137,8 @@ function gateway(authHeader: string): Gateway {
       return { data, error };
     },
     async tasks(caseId) {
+      const first = await caller.from('tasks').select('id, title, status, intention').eq('case_id', caseId).limit(MAX_ROWS);
+      if (first.error?.code !== '42703') return { data: first.data, error: first.error };
       const { data, error } = await caller.from('tasks').select('id, title, status').eq('case_id', caseId).limit(MAX_ROWS);
       return { data, error };
     },
