@@ -11,18 +11,26 @@ import { aiTextFromLabels, isMissingColumn, parseVideoMedia, type EvidenceItem }
 import { orderedCategories, parseFrom, parseShow, parseView, type CategoryRef } from "@/lib/evidence-groups";
 import { EvidenceBoard } from "@/components/evidence/evidence-board";
 import { correctLabels, setRelevance } from "@/app/(app)/reports/[caseRef]/actions";
+import { DeletedByOperator, type DeletedFile } from "@/components/evidence/deleted-by-operator";
+import { restoreEvidenceAction } from "../actions";
 import { loadCase, refParam } from "../load";
 
 /** Files are grouped in the browser, so the whole case is read at once (as the report workspace does). */
 const MAX_FILES = 1000;
 
 const SELECT =
-  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, deleted_at, deleter:profiles!evidence_deleted_by_fkey(full_name), captured:profiles!evidence_captured_by_fkey(full_name), task:tasks!evidence_task_id_fkey(title), message:case_messages!evidence_message_id_fkey(visibility), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 // Until a migration adds evidence_labels.transcript_en (D75) / transcript (D56), the read repeats without it.
 const SELECT_NO_TRANSLATION = SELECT.replace(" transcript_en,", "");
 // D78: evidence_labels.details is read with a runtime-only column (the generated types do not know it yet).
 const SELECT_DETAILS = SELECT.replace(" transcript_en,", " transcript_en, details,") as typeof SELECT;
 const SELECT_NO_TRANSCRIPT = SELECT_NO_TRANSLATION.replace(" transcript,", "");
+// D80: before 20261208200000 there is no evidence.deleted_at; the read repeats without it (nothing is deleted then).
+const DELETED_COLS = " deleted_at, deleter:profiles!evidence_deleted_by_fkey(full_name),";
+const noDeleted = <T extends string>(s: T) => s.replace(DELETED_COLS, "") as T;
+// the deleter embed fails first (unknown relationship, PGRST200) when the column is missing
+const deletedMissing = (e: { code?: string | null; message?: string | null } | null) =>
+  isMissingColumn(e, "deleted_at") || isMissingColumn(e, "deleted_by") || e?.code === "PGRST200";
 
 function one<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
@@ -64,11 +72,12 @@ export default async function CaseEvidencePage({
           .eq("template_id", c.template_id)
       : null,
   ]);
-  const retried = isMissingColumn(firstTry.error, "details") ? await run(SELECT) : firstTry;
+  const deletedTry = deletedMissing(firstTry.error) ? await run(noDeleted(SELECT_DETAILS)) : firstTry;
+  const retried = isMissingColumn(deletedTry.error, "details") ? await run(noDeleted(SELECT)) : deletedTry;
   const { data, error } = isMissingColumn(retried.error, "transcript_en")
-    ? await run(SELECT_NO_TRANSLATION as typeof SELECT)
+    ? await run(noDeleted(SELECT_NO_TRANSLATION) as typeof SELECT)
     : isMissingColumn(retried.error, "transcript")
-      ? await run(SELECT_NO_TRANSCRIPT as typeof SELECT)
+      ? await run(noDeleted(SELECT_NO_TRANSCRIPT) as typeof SELECT)
       : retried;
   const state = new Map((processing.data ?? []).map((r) => [r.evidence_id, r.state]));
 
@@ -87,7 +96,22 @@ export default async function CaseEvidencePage({
   // Thumbnails (512 px copy, 384 px from older APKs, else an inline-safe original) and the viewer's image (1024 px copy,
   // 1600 px from older APKs) load in the browser
   // through the hash-checked file cache: the hashes of every variant come from this RLS read.
-  const items: EvidenceItem[] = (data ?? []).map((r) => {
+  // D80: files their operator deleted stay out of the board; they are listed below it (Deleted by operator).
+  const rows = data ?? [];
+  const isDeleted = (r: (typeof rows)[number]) => Boolean((r as { deleted_at?: string | null }).deleted_at);
+  const deleted: DeletedFile[] = rows.filter(isDeleted).map((r) => ({
+    id: r.id,
+    type: r.evidence_type,
+    name: r.original_filename || `${r.evidence_type} file`,
+    mime: r.mime_type,
+    file: r.storage_path ? toCachedFile(r) : null,
+    media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
+    sentBy: one(r.captured)?.full_name ?? null,
+    sentAt: r.server_received_at,
+    deletedBy: one((r as { deleter?: { full_name: string } | { full_name: string }[] | null }).deleter)?.full_name ?? null,
+    deletedAt: (r as { deleted_at?: string | null }).deleted_at as string,
+  }));
+  const items: EvidenceItem[] = rows.filter((r) => !isDeleted(r)).map((r) => {
     const active = (r.labels ?? []).filter((l) => l.is_active);
     return {
       id: r.id,
@@ -136,7 +160,15 @@ export default async function CaseEvidencePage({
   );
 
   if (error) return <ErrorState what="The evidence list" />;
-  if (items.length === 0 && required.length === 0) return <EmptyState title="No files yet" />;
+  const canEdit = canManageCase(me.role, c.office_owner_id, me.id);
+  const deletedSection = <DeletedByOperator files={deleted} caseRef={c.case_ref} canRestore={canEdit} restore={restoreEvidenceAction} />;
+  if (items.length === 0 && required.length === 0)
+    return (
+      <>
+        <EmptyState title="No files yet" />
+        {deletedSection}
+      </>
+    );
   return (
     <>
       <h2 className="sr-only">Files of case {c.case_ref}</h2>
@@ -146,10 +178,11 @@ export default async function CaseEvidencePage({
         required={required}
         initial={{ from: parseFrom(first(sp.from)), show: parseShow(first(sp.show)), view: parseView(first(sp.view)) }}
         caseRef={c.case_ref}
-        canEdit={canManageCase(me.role, c.office_owner_id, me.id)}
+        canEdit={canEdit}
         labelOptions={labelOptions}
         actions={{ setRelevance, correctLabels }}
       />
+      {deletedSection}
       {items.length >= MAX_FILES && <p className="mt-4 text-xs text-text-muted">Showing the newest {MAX_FILES} files.</p>}
     </>
   );

@@ -64,7 +64,7 @@ export const loadCaseFlow = cache(async (caseId: string): Promise<CaseFlowData> 
       .eq("case_id", caseId)
       .order("created_at", { ascending: false }),
     supabase.from("v_case_checklist").select("task_id, status, is_mandatory, evidence_count").eq("case_id", caseId),
-    supabase.from("evidence").select("task_id").eq("case_id", caseId).not("task_id", "is", null).is("withdrawn_at", null).limit(5000),
+    supabase.from("evidence").select("task_id").eq("case_id", caseId).not("task_id", "is", null).is("withdrawn_at", null).is("deleted_at", null).limit(5000),
     supabase.from("report_approvals").select("decision, requested_at, comments").eq("case_id", caseId),
     supabase.rpc("case_outbox_status", { p_case_id: caseId }),
   ]);

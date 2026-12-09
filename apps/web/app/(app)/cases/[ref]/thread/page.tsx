@@ -19,7 +19,7 @@ function one<T>(v: T | T[] | null | undefined): T | null {
 // Each file carries what the evidence viewer shows (labels, AI description, OCR, operator comments) and the hashes the
 // browser file cache needs for the 64 px thumbnail; all read under RLS.
 const FILE_COLS =
-  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
+  "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, server_received_at, device_captured_at, is_flagged, flag_reason, relevance, withdrawn_at, deleted_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 
 export default async function CaseThreadPage({ params }: { params: Promise<{ ref: string }> }) {
   await requireRole(STAFF_ROLES);
@@ -39,7 +39,11 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
       .limit(THREAD_LIMIT);
   // D78: `details` is a runtime-only column (generated types do not know it yet); read again without it when missing.
   const withDetails = await loadMessages(FILE_COLS.replace(" transcript_en,", " transcript_en, details,") as typeof FILE_COLS);
-  const { data, error } = isMissingColumn(withDetails.error, "details") ? await loadMessages(FILE_COLS) : withDetails;
+  const plain = isMissingColumn(withDetails.error, "details") ? await loadMessages(FILE_COLS) : withDetails;
+  // D80: before 20261208200000 there is no evidence.deleted_at (nothing is deleted then).
+  const { data, error } = isMissingColumn(plain.error, "deleted_at")
+    ? await loadMessages(FILE_COLS.replace(" deleted_at,", "") as typeof FILE_COLS)
+    : plain;
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.
   await supabase.rpc("mark_thread_read", { p_case_id: c.id });
@@ -47,7 +51,8 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
   const messages: ThreadMessage[] = chronological(
     (data ?? []).map((m) => {
       const task = one(m.task);
-      const files: ThreadFile[] = (m.files ?? []).map((r) => {
+      // D80: a file its operator deleted leaves the thread (listed under Deleted by operator on the Evidence tab).
+      const files: ThreadFile[] = (m.files ?? []).filter((r) => !(r as { deleted_at?: string | null }).deleted_at).map((r) => {
         const active = (r.labels ?? []).filter((l) => l.is_active);
         return {
           id: r.id,
@@ -87,9 +92,9 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
           media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
         };
       });
-      return { ...m, sender: one(m.sender), task, files };
+      return { ...m, sender: one(m.sender), task, files, hadFiles: (m.files ?? []).length > 0 };
     }),
-  );
+  ).filter((m) => !(m.hadFiles && m.files.length === 0 && !m.body?.trim()));
 
   return (
     <div className="max-w-4xl space-y-4">

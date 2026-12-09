@@ -89,7 +89,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
       ? supabase.from("tasks").select("id, title, kind, status").eq("id", t.parent_task_id).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from("tasks").select("id, title, kind, status, created_at").eq("parent_task_id", id).order("created_at"),
-    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("task_id", id).is("withdrawn_at", null),
+    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("task_id", id).is("withdrawn_at", null).is("deleted_at", null),
   ]);
 
   const items = checklistRes.data ?? [];

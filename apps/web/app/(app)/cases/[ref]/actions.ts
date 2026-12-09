@@ -120,3 +120,32 @@ export async function postCaseMessageAction(formData: FormData): Promise<CaseAct
   refresh(case_ref);
   return { error: null, fieldErrors: {}, message: mode === "staff" ? "Staff note added." : "Message sent to the field." };
 }
+
+const RestoreInput = z.object({
+  evidence_id: z.guid(),
+  case_ref: z.string(),
+  reason: z.string().trim().max(500, { message: "Keep the reason under 500 characters." }).optional(),
+});
+
+/**
+ * D80: public.restore_evidence(p_evidence_id, p_reason). Puts a file its operator deleted back in the thread, checklist,
+ * board and report. Office owner of the case, orchestrator, admin (the database checks the scope).
+ */
+export async function restoreEvidenceAction(formData: FormData): Promise<{ error: string | null }> {
+  await requireRole(STAFF_ROLES);
+  const parsed = RestoreInput.safeParse({
+    evidence_id: formData.get("evidence_id"),
+    case_ref: formData.get("case_ref"),
+    reason: formData.get("reason") ?? undefined,
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Reload the page and try again." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("restore_evidence", {
+    p_evidence_id: parsed.data.evidence_id,
+    p_reason: parsed.data.reason || undefined,
+  });
+  if (error) return { error: mapDbError(error).message };
+  refresh(parsed.data.case_ref);
+  revalidatePath("/reports", "layout");
+  return { error: null };
+}

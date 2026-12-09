@@ -911,14 +911,14 @@ isOneToOne: false
                   ]
                 },"evidence": {
                   Row: {
-                    "archive_location": string | null,"archive_sha256_verified": boolean | null,"archived_at": string | null,"capture_source": Database["public"]['Enums']["capture_source"],"captured_by": string | null,"case_id": string,"checklist_item_id": string | null,"cloud_purged_at": string | null,"created_at": string,"device_captured_at": string | null,"device_info": NonNullable<Json>,"email_attachment_id": string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif": NonNullable<Json>,"flag_reason": string | null,"gps_accuracy_m": number | null,"id": string,"is_flagged": boolean,"latitude": number | null,"longitude": number | null,"media_info": Json | null,"message_id": string | null,"mime_type": string | null,"note_text": string | null,"original_filename": string | null,"relevance": Database["public"]['Enums']["evidence_relevance"],"relevance_at": string | null,"relevance_by": string | null,"server_received_at": string,"sha256": string | null,"size_bytes": number | null,"storage_backend": string,"storage_path": string | null,"task_id": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                    "archive_location": string | null,"archive_sha256_verified": boolean | null,"archived_at": string | null,"capture_source": Database["public"]['Enums']["capture_source"],"captured_by": string | null,"case_id": string,"checklist_item_id": string | null,"cloud_purged_at": string | null,"created_at": string,"deleted_at": string | null,"deleted_by": string | null,"device_captured_at": string | null,"device_info": NonNullable<Json>,"email_attachment_id": string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif": NonNullable<Json>,"flag_reason": string | null,"gps_accuracy_m": number | null,"id": string,"is_flagged": boolean,"latitude": number | null,"longitude": number | null,"media_info": Json | null,"message_id": string | null,"mime_type": string | null,"note_text": string | null,"original_filename": string | null,"relevance": Database["public"]['Enums']["evidence_relevance"],"relevance_at": string | null,"relevance_by": string | null,"server_received_at": string,"sha256": string | null,"size_bytes": number | null,"storage_backend": string,"storage_path": string | null,"task_id": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_source": Database["public"]['Enums']["capture_source"],"captured_by"?: string | null,"case_id": string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_source": Database["public"]['Enums']["capture_source"],"captured_by"?: string | null,"case_id": string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Update: {
-                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_source"?: Database["public"]['Enums']["capture_source"],"captured_by"?: string | null,"case_id"?: string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type"?: Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_source"?: Database["public"]['Enums']["capture_source"],"captured_by"?: string | null,"case_id"?: string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type"?: Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -957,6 +957,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_checklist"
       referencedColumns: ["checklist_item_id"]
+    },{
+      foreignKeyName: "evidence_deleted_by_fkey"
+      columns: ["deleted_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "evidence_email_attachment_id_fkey"
       columns: ["email_attachment_id"]
@@ -1211,6 +1217,62 @@ isOneToOne: false
       referencedColumns: ["evidence_id"]
     },{
       foreignKeyName: "evidence_ocr_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
+    }
+                  ]
+                },"evidence_removals": {
+                  Row: {
+                    "action": string,"actor_id": string,"case_id": string,"client_request_id": string | null,"created_at": string,"evidence_id": string,"id": string,"reason": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id": string,"case_id": string,"client_request_id"?: string | null,"created_at"?: string,"evidence_id": string,"id"?: string,"reason"?: string | null
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string,"case_id"?: string,"client_request_id"?: string | null,"created_at"?: string,"evidence_id"?: string,"id"?: string,"reason"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "evidence_removals_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_removals_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_removals_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_removals_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "evidence_removals_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "evidence"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_removals_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: false
+      referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_removals_evidence_id_fkey"
       columns: ["evidence_id"]
 isOneToOne: false
       referencedRelation: "v_field_evidence_labels"
@@ -2377,6 +2439,9 @@ isOneToOne: false
 "create_report_version":
 { Args: { "p_case_id": string,"p_files": Json,"p_notes"?: string,"p_photos": Json,"p_report_id": string,"p_values_token": string }; Returns: Json
                            },
+"delete_own_evidence":
+{ Args: { "p_client_request_id": string,"p_evidence_id": string }; Returns: Json
+                           },
 "device_derivative_target":
 { Args: { "p_originals": (string)[],"p_task_id": string }; Returns: Json
                            },
@@ -2584,6 +2649,9 @@ isOneToOne: false
                            },
 "resolve_report_send":
 { Args: { "p_id": string,"p_sent_at"?: string,"p_was_sent": boolean }; Returns: undefined
+                           },
+"restore_evidence":
+{ Args: { "p_evidence_id": string,"p_reason"?: string }; Returns: undefined
                            },
 "retry_auto_assign":
 { Args: { "p_case_id": string }; Returns: string

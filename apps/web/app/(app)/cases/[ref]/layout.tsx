@@ -38,7 +38,7 @@ export default async function CaseLayout({ children, params }: { children: React
   const supabase = await createClient();
   const [messages, files, flow, intake] = await Promise.all([
     supabase.from("case_messages").select("id", { count: "exact", head: true }).eq("case_id", c.id),
-    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id),
+    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id).is("deleted_at", null),
     loadCaseFlow(c.id),
     loadIntake(c.id, c.template_id),
   ]);

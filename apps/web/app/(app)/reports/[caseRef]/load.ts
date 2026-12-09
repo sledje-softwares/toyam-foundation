@@ -149,6 +149,7 @@ async function loadPanelEvidence(supabase: Supabase, caseId: string) {
       .select(cols)
       .eq("case_id", caseId)
       .is("withdrawn_at", null)
+      .is("deleted_at", null) // D80
       .neq("evidence_type", "note")
       .order("server_received_at", { ascending: false })
       .limit(1000);
@@ -232,15 +233,17 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     ? await Promise.all([
         supabase
           .from("evidence_field_matches")
-          .select("evidence_id, field_id, score, model, evidence!inner(case_id)")
+          .select("evidence_id, field_id, score, model, evidence!inner(case_id, deleted_at)")
           .eq("evidence.case_id", c.id)
+          .is("evidence.deleted_at", null) // D80
           .in("field_id", allFieldIds)
           .gte("score", MATCH_MIN_SCORE)
           .limit(5000),
         supabase
           .from("field_suggestions")
-          .select("field_id, evidence!inner(case_id)")
+          .select("field_id, evidence!inner(case_id, deleted_at)")
           .eq("evidence.case_id", c.id)
+          .is("evidence.deleted_at", null) // D80
           .in("field_id", allFieldIds)
           .eq("status", "pending")
           .limit(5000),
