@@ -1,7 +1,8 @@
 /**
  * One evidence file as the office cards and the evidence viewer show it (report workspace panel, case evidence tab),
  * plus the pure helpers they share: label order and origin, card states, which image variant the viewer loads,
- * keyboard mapping, zoom scroll and grouping. No React, no server imports.
+ * keyboard mapping, zoom scroll and grouping. No React, no server import type { EvidenceLocation } from "./location";
+imports.
  */
 import type { Enums } from "@/lib/database.types";
 import { chooseSource, type CachedFile, type Source } from "@/lib/file-cache/view-core";
@@ -66,6 +67,8 @@ export type EvidenceItem = {
   noteText?: string | null;
   /** D74: what the phone recorded about a video (evidence.media_info); null / missing = unknown (older APKs, other types). */
   media?: VideoMedia | null;
+  /** D79: where / when the file was captured (lib/location.ts); null = no line (insurer file without GPS, note). */
+  location?: EvidenceLocation | null;
 };
 
 // ---------------------------------------------------------------------

@@ -29,6 +29,7 @@ import { Badge, buttonClass, ModalDialog } from "@/components/ui";
 import { LOW_CONFIDENCE } from "@/lib/evidence-groups";
 import { CachedImage } from "./cached-image";
 import { Icon, SOURCE_ICONS } from "./icons";
+import { LocationLine } from "./location-line";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
 
@@ -273,9 +274,10 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
         </div>
       )}
 
-      {f.description && (
-        <Section title="AI description">
-          <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>
+      {(f.description || f.location) && (
+        <Section title={f.description ? "AI description" : "Location"}>
+          {f.description && <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>}
+          {f.location && <LocationLine location={f.location} />}
         </Section>
       )}
 
