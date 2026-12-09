@@ -5,8 +5,7 @@
 // Rule 4: only category code / name, source, description and transcript are read (from v_field_evidence_labels,
 // D56 as amended 2026-11-28). Confidence, model, pipeline version and OCR are not in that view, so they cannot
 // reach the screen.
-import type { FileDetail, FileLabel, ServerComment, ServerFile } from './model';
-import { INTENTION_VERDICTS, type IntentionVerdict } from './model';
+import { INTENTION_VERDICTS, type FileDetail, type FileLabel, type IntentionVerdict, type ServerComment, type ServerFile } from './model';
 
 /** One `evidence` row with its embedded labels (`labels:evidence_labels(...)`, category embedded as one row). */
 export interface LabelRow {
