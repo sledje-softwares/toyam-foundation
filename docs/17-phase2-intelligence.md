@@ -244,6 +244,7 @@ The readiness checklist (`readinessChecklist()` in `apps/web/lib/report-workspac
 | `judgement` | template has `judgement` and no judgement is recorded | judgement form |
 | `draft_review` | boxes still **AI draft · not reviewed** (`case_unreviewed_ai_fields`, D71): "N AI boxes not reviewed". Suggestions beside boxes with office text are not counted (Keep mine is a valid answer and is not stored); the judgement card counts them | first such field |
 | `placeholders` | saved values containing `[to be confirmed` | that field |
+| `intention` | D84: a task (not cancelled) with an intention has no file whose AI verdict is `yes`: "no file yet", "n files still being checked by the AI", or "no file answers what the task asked" with the first `partly` / `no` note | `/tasks/[id]` |
 
 ## F. Transcription (D67)
 

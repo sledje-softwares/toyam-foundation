@@ -270,3 +270,7 @@ New task, request (re-investigation), office reply, case reassigned. Tokens in `
 
 - Expo with a custom development build (share intent handling and ML Kit need native modules). ML Kit lives in the local Expo module `modules/toyam-ocr` (autolinked; no config plugin needed). Video compression and poster frames live in `modules/toyam-media` (autolinked; its `build.gradle` adds `androidx.media3:media3-transformer`, `-effect`, `-common` 1.9.0; first Gradle build not yet run, see its README).
 - Test on the operators' actual phones early (Android versions and OEM share sheets differ).
+
+## What to look for (D84)
+
+The task card at the top of the case screen shows the task's **What to look for** under the title: three lines, **More** / **Less** for longer text (`intentionView`, `TaskCard`). It comes with the task details (`fetchCaseTasks`, read again without the column on an older server) and is cached with them, so it shows offline. Nothing when the office wrote none. The file details panel shows **What the task asked**: the AI's verdict in words (Answers the task / Partly answers the task / Does not show what the task asked / Not related to the task) and its note, under the description (`labelIntention`; the view columns are dropped first on an older server, `LABEL_COLUMNS_NO_INTENTION`). Not yet seen on a phone.
