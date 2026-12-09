@@ -14,7 +14,7 @@ const ME = 'u-me';
 const NOW = new Date('2026-12-08T10:00:00Z');
 const tf = (over: Partial<ThreadFile> = {}): ThreadFile => ({
   key: 'k', sha256: 'k', evidenceId: 'e1', kind: 'image', name: 'a.jpg', sizeBytes: 1, mime: 'image/jpeg', local: null, copies: [],
-  state: null, progress: null, labels: [], comments: [], processing: 'done', frame: false, durationMs: null, compressing: null, capturedBy: ME, ...over,
+  state: null, progress: null, labels: [], comments: [], processing: 'done', frame: false, durationMs: null, compressing: null, location: null, capturedBy: ME, ...over,
 });
 const sfile = (id: string, messageId: string, over: Partial<ServerFile> = {}): ServerFile => ({
   id, message_id: messageId, evidence_type: 'photo', mime_type: 'image/jpeg', size_bytes: 1, original_filename: id + '.jpg', sha256: 'sha-' + id,

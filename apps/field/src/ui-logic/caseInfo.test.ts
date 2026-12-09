@@ -8,7 +8,7 @@ import type { FileInfoView } from './fileInfo';
 const file = (over: Partial<ThreadFile>): ThreadFile => ({
   key: 'k', sha256: null, evidenceId: 'e1', kind: 'image', name: 'a.jpg', sizeBytes: 100_000, mime: 'image/jpeg', local: null,
   copies: [], state: null, progress: null, labels: [], comments: [], processing: 'done', frame: false, durationMs: null,
-  compressing: null, ...over,
+  compressing: null, location: null, ...over,
 });
 const header: CaseHeader = {
   case_ref: 'INV-2026-000009', title: null, insurer_name: 'IGI', claim_no: 'C-1', policy_no: ' ', incident_date: '2026-11-30',

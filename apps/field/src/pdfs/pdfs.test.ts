@@ -11,7 +11,7 @@ import type { PdfJob, PendingPdf } from './types';
 const file = (over: Partial<ThreadFile> = {}): ThreadFile => ({
   key: 'k', sha256: 'a'.repeat(64), evidenceId: 'e1', kind: 'image', name: 'p.jpg', sizeBytes: 1, mime: 'image/jpeg', local: null,
   copies: [512, 1024], state: null, progress: null, labels: [], comments: [], processing: 'done', frame: false, durationMs: null,
-  compressing: null, taskId: 't1', captureSource: 'gallery', checklistItemId: null, ...over,
+  compressing: null, location: null, taskId: 't1', captureSource: 'gallery', checklistItemId: null, ...over,
 });
 const own = { mine: true, withdrawn: false };
 
