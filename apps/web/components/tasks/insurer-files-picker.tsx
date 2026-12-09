@@ -78,6 +78,9 @@ export function InsurerFilesPicker({
 }) {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   if (files.length === 0 && !note) return null;
+  // all from one mail (the usual case): say the mail once instead of on every row
+  const mails = new Set(files.map((f) => `${f.mailSubject ?? ""}|${f.mailReceivedAt ?? ""}`));
+  const one = mails.size === 1 ? files[0] : undefined;
   const toggle = (id: string, on: boolean) => {
     setChosen((cur) => {
       const next = new Set(cur);
@@ -99,6 +102,11 @@ export function InsurerFilesPicker({
       <div className="border-t border-border px-4 pb-3 pt-1">
         <p className="py-2 text-xs text-text-muted">
           Tick the files the operator should have on site. They see only these files (with the AI description), never the mail.
+          {one?.mailSubject && (
+            <span className="mt-1 block">
+              From the mail “{one.mailSubject}”{one.mailReceivedAt ? ` of ${formatDate(one.mailReceivedAt)}` : ""}.
+            </span>
+          )}
         </p>
         {files.length > 0 && (
           <ul className="divide-y divide-border">
@@ -107,6 +115,7 @@ export function InsurerFilesPicker({
                 <InsurerFileRow
                   f={f}
                   labelFor={`share-${f.id}`}
+                  meta={one ? <></> : undefined}
                   lead={
                     <input
                       type="checkbox"
