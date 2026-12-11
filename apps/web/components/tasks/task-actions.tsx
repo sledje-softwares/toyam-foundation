@@ -46,7 +46,18 @@ export function CancelTaskButton({ taskId, title, action }: { taskId: string; ti
   );
 }
 
-export function ReassignTaskForm({ taskId, operators, action }: { taskId: string; operators: OperatorChoice[]; action: Action }) {
+export function ReassignTaskForm({
+  taskId,
+  operators,
+  place = "",
+  action,
+}: {
+  taskId: string;
+  operators: OperatorChoice[];
+  /** The case's addresses and the task's location: operators of the region named there are listed first. */
+  place?: string;
+  action: Action;
+}) {
   const [open, setOpen] = useState(false);
   const [assignee, setAssignee] = useState("");
   const [reason, setReason] = useState("");
@@ -89,7 +100,7 @@ export function ReassignTaskForm({ taskId, operators, action }: { taskId: string
         <InlineAlert tone="warning">There is no other active field operator.</InlineAlert>
       ) : (
         <>
-          <OperatorPicker operators={operators} value={assignee} onChange={setAssignee} legend="New operator" error={state.fieldErrors.assignee_id} />
+          <OperatorPicker operators={operators} value={assignee} onChange={setAssignee} place={place} legend="New operator" error={state.fieldErrors.assignee_id} />
           <FormField label="Reason" required error={state.fieldErrors.reason} hint="Staff-only note in the thread and the audit log.">
             {(p) => <Textarea {...p} name="reason" rows={3} maxLength={ACTION_REASON_MAX} value={reason} onChange={(e) => setReason(e.target.value)} />}
           </FormField>

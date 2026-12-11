@@ -15,10 +15,9 @@ export default async function UserDetailPage({ params }: { params: Promise<{ use
   if (!z.guid().safeParse(userId).success) notFound();
 
   const supabase = await createClient();
-  const [users, tasks, regionRows] = await Promise.all([
+  const [users, tasks] = await Promise.all([
     supabase.rpc("admin_list_users", { p_user_id: userId }),
     supabase.from("tasks").select("id", { count: "exact", head: true }).eq("assignee_id", userId).in("status", ["pending", "in_progress"]),
-    supabase.from("profiles").select("region").not("region", "is", null).limit(1000),
   ]);
   if (users.error) {
     return (
@@ -32,7 +31,6 @@ export default async function UserDetailPage({ params }: { params: Promise<{ use
   if (!u) notFound();
 
   const openTasks = tasks.count ?? 0;
-  const regions = [...new Set((regionRows.data ?? []).map((r) => r.region).filter((x): x is string => Boolean(x)))].sort();
   const person = {
     id: u.id,
     full_name: u.full_name,
@@ -65,7 +63,7 @@ export default async function UserDetailPage({ params }: { params: Promise<{ use
         }
       />
       <div className="space-y-4">
-        <ProfileForm user={person} isSelf={isSelf} regions={regions} openTasks={openTasks} />
+        <ProfileForm user={person} isSelf={isSelf} openTasks={openTasks} />
         <LoginForm user={person} />
         {showPassword && <PasswordSection userId={u.id} name={u.full_name} />}
         <AccessSection userId={u.id} name={u.full_name} active={u.is_active} isSelf={isSelf} openTasks={openTasks} />

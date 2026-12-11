@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { loginErrors, newUserErrors, profileErrors, type UserFormValues } from "./user-form";
+import { loginErrors, newUserErrors, profileErrors, stateOptions, type UserFormValues } from "./user-form";
 
-const base: UserFormValues = { full_name: "Farid Khan", role: "field", region: "Pune", email: "", phone: "98000 00001" };
+const base: UserFormValues = { full_name: "Farid Khan", role: "field", region: "Maharashtra", email: "", phone: "98000 00001" };
 
 describe("newUserErrors", () => {
   it("accepts a field operator with region and mobile, no email", () => {
@@ -29,6 +29,18 @@ describe("newUserErrors", () => {
 });
 
 describe("profileErrors and loginErrors", () => {
+  it("needs a state, not a city, for field operators; office staff may keep an old value", () => {
+    expect(profileErrors({ full_name: "Asha Rao", role: "field", region: "Pune" }).region).toBe("Choose the state this field operator works in.");
+    expect(profileErrors({ full_name: "Asha Rao", role: "field", region: "Madhya Pradesh" }).region).toBeUndefined();
+    expect(profileErrors({ full_name: "Asha Rao", role: "office", region: "Pune" }).region).toBeUndefined();
+  });
+
+  it("offers every state, and an old non-state value first so it is not lost", () => {
+    expect(stateOptions("")).toHaveLength(36);
+    expect(stateOptions("Maharashtra")).toHaveLength(36);
+    expect(stateOptions("Pune")[0]).toEqual({ value: "Pune", label: "Pune (not a state, choose one)" });
+  });
+
   it("limits region length", () => {
     expect(profileErrors({ full_name: "Asha Rao", role: "admin", region: "x".repeat(61) }).region).toBeTruthy();
   });

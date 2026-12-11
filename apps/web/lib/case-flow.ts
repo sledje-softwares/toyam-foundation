@@ -5,6 +5,7 @@
  */
 import type { Enums } from "@/lib/database.types";
 import { caseHref, isTerminal, newTaskHref } from "./cases";
+import { canonicalState, statesInText } from "./india-states";
 
 type CaseStatus = Enums<"case_status">;
 type UserRole = Enums<"user_role">;
@@ -347,10 +348,16 @@ function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** True when the operator's region is named in the place text (whole word, any case). */
+/**
+ * True when the operator works where the case is. An operator's location is a state: it matches when the place
+ * text (the case's addresses, the task location) names that state or has a PIN code in it. A region saved before
+ * that is not a state (a city) still matches when it is named in the place text (whole word, any case).
+ */
 export function regionMatches(region: string | null | undefined, place: string): boolean {
   const r = (region ?? "").trim();
   if (r.length < 2 || !place) return false;
+  const state = canonicalState(r);
+  if (state) return statesInText(place).has(state);
   return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(r)}($|[^\\p{L}\\p{N}])`, "iu").test(place);
 }
 
@@ -367,6 +374,33 @@ export function defaultOperator(operators: OperatorChoice[], place = ""): string
       a.full_name.localeCompare(b.full_name),
   );
   return ranked[0]?.id ?? "";
+}
+
+export type PlaceSplit<T> = {
+  /** Operators listed first: region named in the case's place text, then any kept operator that is not. */
+  near: T[];
+  /** Everyone else, behind "Show more". Empty when nobody matches (then `near` is the whole list). */
+  others: T[];
+  /** The distinct regions that matched, in list order (for the heading). */
+  regions: string[];
+};
+
+/**
+ * Splits the operators for the picker by the case's location: those whose region is named in the place text
+ * (addresses, task location) come first and the others wait behind "Show more". Operators in `keep` (the chosen
+ * and the suggested one) stay in the first group whatever their region, so a choice is never hidden. When no
+ * region matches, nothing is hidden.
+ */
+export function splitByPlace<T extends Pick<OperatorChoice, "id" | "region">>(operators: T[], place: string, keep: readonly string[] = []): PlaceSplit<T> {
+  const matched = operators.filter((o) => regionMatches(o.region, place));
+  if (matched.length === 0) return { near: operators, others: [], regions: [] };
+  const regions: string[] = [];
+  for (const o of matched) {
+    const r = canonicalState(o.region) ?? (o.region ?? "").trim();
+    if (!regions.some((x) => x.toLowerCase() === r.toLowerCase())) regions.push(r);
+  }
+  const kept = operators.filter((o) => keep.includes(o.id) && !matched.includes(o));
+  return { near: [...matched, ...kept], others: operators.filter((o) => !matched.includes(o) && !kept.includes(o)), regions };
 }
 
 function fold(s: string): string {
@@ -394,7 +428,7 @@ export function searchOperators<T extends Pick<OperatorChoice, "full_name" | "re
 /** Short reason shown next to the suggested operator. */
 export function suggestionReason(op: OperatorChoice, operators: OperatorChoice[], place = ""): string {
   if (op.availability !== null) return "Suggested";
-  if (regionMatches(op.region, place)) return `Suggested · in ${op.region}`;
+  if (regionMatches(op.region, place)) return `Suggested · in ${canonicalState(op.region) ?? op.region}`;
   const fewest = Math.min(...operators.filter((o) => o.availability === null).map((o) => o.open_tasks));
   return op.open_tasks === fewest ? "Suggested · fewest open tasks" : "Suggested";
 }

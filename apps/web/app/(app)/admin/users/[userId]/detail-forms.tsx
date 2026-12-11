@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
 import { ConfirmDialog, FormField, InlineAlert, Select, SubmitButton, TextInput, toast, useUnsavedChangesGuard } from "@/components/ui";
 import { ROLE_LABELS } from "@/lib/format";
-import { profileErrors, ROLES } from "@/lib/user-form";
+import { profileErrors, ROLES, stateOptions } from "@/lib/user-form";
 import { resetPasswordAction, saveProfileAction, setActiveAction, updateLoginAction, type PasswordState, type SaveState } from "../actions";
 import { TempPassword } from "../temp-password";
 
@@ -30,7 +30,7 @@ function Status({ state, savedText }: { state: SaveState; savedText: string }) {
 
 type Person = { id: string; full_name: string; role: string; region: string; email: string; phone: string; is_active: boolean };
 
-export function ProfileForm({ user, isSelf, regions, openTasks }: { user: Person; isSelf: boolean; regions: string[]; openTasks: number }) {
+export function ProfileForm({ user, isSelf, openTasks }: { user: Person; isSelf: boolean; openTasks: number }) {
   const [state, action] = useActionState(saveProfileAction, IDLE);
   const [role, setRole] = useState(user.role);
   const [name, setName] = useState(user.full_name);
@@ -71,16 +71,22 @@ export function ProfileForm({ user, isSelf, regions, openTasks }: { user: Person
           </InlineAlert>
         )}
         {toField && <InlineAlert tone="warning">{first} will lose access to this web app and can only use the field app.</InlineAlert>}
-        <FormField label="Region" required={role === "field"} error={err("region")}>
+        <FormField
+          label="State"
+          required={role === "field"}
+          error={err("region")}
+          hint={role === "field" ? "Cases in this state list this operator first when assigning." : "Optional for office staff."}
+        >
           {(p) => (
-            <>
-              <TextInput {...p} name="region" list="region-options" value={region} onChange={(ev) => setRegion(ev.target.value)} onBlur={blur("region")} autoComplete="off" />
-              <datalist id="region-options">
-                {regions.map((r) => (
-                  <option key={r} value={r} />
-                ))}
-              </datalist>
-            </>
+            <Select
+              {...p}
+              name="region"
+              value={region}
+              onChange={(ev) => setRegion(ev.target.value)}
+              onBlur={blur("region")}
+              placeholder={role === "field" ? "Choose a state" : "None"}
+              options={stateOptions(user.region)}
+            />
           )}
         </FormField>
         <div className="flex justify-end [&_button]:w-full sm:[&_button]:w-auto">

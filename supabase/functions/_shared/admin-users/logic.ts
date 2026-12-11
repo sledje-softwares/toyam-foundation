@@ -68,13 +68,17 @@ export function normaliseEmail(raw: string): string | null {
   return e.length <= 254 && /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(e) ? e : null;
 }
 
-/** Trim, collapse spaces, title case ("pune city" → "Pune City"). */
+/**
+ * Trim, collapse spaces, title case ("pune city" → "Pune City"); "and" / "of" stay lower case after the first word,
+ * so state names keep their spelling ("Andaman and Nicobar Islands", "Jammu and Kashmir").
+ */
 export function normaliseRegion(raw: string): string {
   return raw
     .trim()
     .replace(/\s+/g, ' ')
     .toLowerCase()
-    .replace(/(^|[\s-])(\p{L})/gu, (_m, sep: string, ch: string) => sep + ch.toUpperCase());
+    .replace(/(^|[\s-])(\p{L})/gu, (_m, sep: string, ch: string) => sep + ch.toUpperCase())
+    .replace(/ (And|Of)(?= )/g, (_m, w: string) => ` ${w.toLowerCase()}`);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

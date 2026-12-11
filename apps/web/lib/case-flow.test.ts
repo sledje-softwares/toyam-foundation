@@ -9,6 +9,7 @@ import {
   regionMatches,
   searchOperators,
   showNextStepCard,
+  splitByPlace,
   stepCountLabel,
   stepIndex,
   suggestionReason,
@@ -265,6 +266,15 @@ describe("default operator", () => {
     expect(regionMatches("Navi Mumbai", "Vashi, Navi Mumbai")).toBe(true);
   });
 
+  it("matches an operator's state by name or PIN code in the case's address", () => {
+    expect(regionMatches("Maharashtra", "Flat 4, Hadapsar, Pune, Maharashtra 411028")).toBe(true);
+    expect(regionMatches("Maharashtra", "Garage, Hadapsar, Pune 411028")).toBe(true);
+    expect(regionMatches("Madhya Pradesh", "Garage, Hadapsar, Pune 411028")).toBe(false);
+    expect(regionMatches("Madhya Pradesh", "MP Nagar, Bhopal 462011")).toBe(true);
+    expect(regionMatches("Odisha", "Cuttack, Orissa")).toBe(true);
+    expect(regionMatches("Maharashtra", "")).toBe(false);
+  });
+
   it("prefers available, then the region named in the case, then fewest open tasks", () => {
     const ops = [
       op({ id: "busy-pune", full_name: "A", region: "Pune", open_tasks: 4 }),
@@ -280,6 +290,49 @@ describe("default operator", () => {
   it("falls back to name order and to nobody", () => {
     expect(defaultOperator([op({ id: "b", full_name: "Bina" }), op({ id: "a", full_name: "Anil" })])).toBe("a");
     expect(defaultOperator([])).toBe("");
+  });
+});
+
+describe("operators split by the case's location", () => {
+  it("heads the group with the canonical state", () => {
+    const s = splitByPlace(
+      [
+        { id: "a", region: "maharashtra" },
+        { id: "b", region: "Gujarat" },
+      ],
+      "Nashik 422001",
+    );
+    expect(s.near.map((o) => o.id)).toEqual(["a"]);
+    expect(s.regions).toEqual(["Maharashtra"]);
+  });
+
+  const op = (id: string, region: string | null): OperatorChoice => ({ id, full_name: id, region, open_tasks: 0, availability: null });
+  const ops = [op("a", "Pune"), op("b", "Jaipur"), op("c", "pune"), op("d", null), op("e", "Nagpur")];
+  const ids = (xs: OperatorChoice[]) => xs.map((o) => o.id);
+
+  it("lists operators of the named region first and the rest under more", () => {
+    const s = splitByPlace(ops, "Garage, Shivaji Nagar, Pune 411005");
+    expect(ids(s.near)).toEqual(["a", "c"]);
+    expect(ids(s.others)).toEqual(["b", "d", "e"]);
+    expect(s.regions).toEqual(["Pune"]);
+  });
+
+  it("keeps the chosen / suggested operator in the first group", () => {
+    const s = splitByPlace(ops, "Pune", ["e", ""]);
+    expect(ids(s.near)).toEqual(["a", "c", "e"]);
+    expect(ids(s.others)).toEqual(["b", "d"]);
+  });
+
+  it("hides nobody when no region matches", () => {
+    const s = splitByPlace(ops, "Bhopal", ["b"]);
+    expect(s.near).toBe(ops);
+    expect(s.others).toEqual([]);
+    expect(s.regions).toEqual([]);
+    expect(splitByPlace(ops, "").others).toEqual([]);
+  });
+
+  it("names every matched region once", () => {
+    expect(splitByPlace(ops, "Pune to Nagpur").regions).toEqual(["Pune", "Nagpur"]);
   });
 });
 

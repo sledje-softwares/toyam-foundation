@@ -83,6 +83,27 @@ export async function loadOperators(supabase: Supabase, now: Date): Promise<Oper
   }));
 }
 
+/** Template fields that hold an address or a place (their values say which state the case is in). */
+const PLACE_FIELD = /address|location|place|police_station|city|state|pin/;
+
+/**
+ * The case's place text: the values of its address / place fields joined, which name the state (or carry the PIN
+ * code) an operator should come from. Other values are left out: amounts and claim numbers can look like PIN codes.
+ * An unreadable case gives "" (the picker then lists everyone).
+ */
+export async function loadCasePlace(supabase: Supabase, caseId: string): Promise<string> {
+  const { data } = await supabase
+    .from("case_field_values")
+    .select("value, case_template_fields!inner(key)")
+    .eq("case_id", caseId)
+    .limit(200);
+  return (data ?? [])
+    .filter((r) => PLACE_FIELD.test(r.case_template_fields.key))
+    .map((r) => r.value ?? "")
+    .join(" \n ")
+    .slice(0, 20_000);
+}
+
 function itemCount(v: { count: number }[] | null | undefined): number {
   return v?.[0]?.count ?? 0;
 }

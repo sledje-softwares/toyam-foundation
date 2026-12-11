@@ -27,14 +27,14 @@ Client apps use the **anon / publishable key** only. The service-role key is for
 | Admin | `admin@example.com` | `DevPassw0rd!` |
 | Orchestrator | `orchestrator@example.com` | `DevPassw0rd!` |
 | Office | `office@example.com` | `DevPassw0rd!` |
-| Field 1 (Pune) | phone `+919800000001` | OTP `123456` |
-| Field 2 (Mumbai) | phone `+919800000002` | OTP `123456` |
+| Field 1 (Maharashtra) | phone `+919800000001` | OTP `123456` |
+| Field 2 (Maharashtra) | phone `+919800000002` | OTP `123456` |
 
 Field OTPs come from `[auth.sms.test_otp]` in `config.toml`; no SMS is sent. Field 1 holds the tasks on the two seeded field cases; Field 2 has none (useful for checking isolation).
 
 ## Auth model
 
-- Self-signup is disabled. Admins create users via the admin API with `app_metadata.role` (`admin` | `orchestrator` | `office` | `field`), and optionally `app_metadata.full_name` / `region`.
+- Self-signup is disabled. Admins create users via the admin API with `app_metadata.role` (`admin` | `orchestrator` | `office` | `field`), and optionally `app_metadata.full_name` / `region` (a field operator's state, e.g. `Maharashtra`).
 - A trigger on `auth.users` creates the `profiles` row. Role is read from **app_metadata only** (users can edit their own user_metadata). Missing/invalid role → `field` + `is_active = false`, i.e. no access until an admin activates the user.
 - After creation, `profiles` is the source of truth for role and `is_active`. An inactive profile gets no data (the user can still read their own profile row so the app can say "not active").
 
@@ -81,7 +81,7 @@ Field OTPs come from `[auth.sms.test_otp]` in `config.toml`; no SMS is sent. Fie
 
 `seed.sql` also loads the evidence categories and the two templates in `config/templates` (inlined; regenerate the two marked blocks with `npm run seed:templates -w services/intake`, which resolves each template's report layout and embeds its assets like `templates:load`; `npm run seed:check -w services/intake` fails when they are out of date) and eight demo cases for the office pages. All names, phones, vehicles and claim numbers are invented. No files exist in any bucket, so open / download links on seeded evidence, reports and email attachments do not work; processing jobs for them are marked `skipped`.
 
-Extra logins (password `DevPassw0rd!`): `office2@example.com` (Neel Office); Field 1 / 2 / 3 (`+919800000001`, `…02`, `…03`, Feroz Field, Nashik) also sign in with phone + password. Insurers `IGI` and `ICL` match the templates.
+Extra logins (password `DevPassw0rd!`): `office2@example.com` (Neel Office); Field 1 / 2 / 3 (`+919800000001`, `…02`, `…03`, Feroz Field, Gujarat) also sign in with phone + password. Insurers `IGI` and `ICL` match the templates.
 
 | Case ref | Insurer | Status | Owner | Shows |
 |---|---|---|---|---|

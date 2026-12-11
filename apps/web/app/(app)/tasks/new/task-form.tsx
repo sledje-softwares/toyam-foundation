@@ -203,6 +203,7 @@ export function TaskForm({
         }}
         suggested={suggested}
         suggestedNote={note}
+        place={placeText}
         error={e.assignee_id}
       />
       {!touched && !reinv && assignee !== suggested && suggestedOp && (

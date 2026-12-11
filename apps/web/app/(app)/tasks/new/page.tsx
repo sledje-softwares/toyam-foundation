@@ -7,7 +7,7 @@ import { canRaiseTask, caseHref, defaultKind, isCaseRef, isGuid, noFieldWorkReas
 import { emptyTaskForm, parseMode, type TaskFormValues } from "@/lib/tasks-form";
 import { Button, EmptyState, ErrorState, InlineAlert, PageHeader, StatusBadge, TextInput } from "@/components/ui";
 import { defaultOperator } from "@/lib/case-flow";
-import { loadCase, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
+import { loadCase, loadCasePlace, loadCaseTasks, loadCategoryOptions, loadChecklistItems, loadChecklistOptions, loadOperators } from "./load";
 import { TaskForm } from "./task-form";
 import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
 import { loadInsurerFiles } from "@/lib/insurer-files-load";
@@ -99,12 +99,12 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const [operators, checklists, previous, values, categories, mail, insurerFiles] = await Promise.all([
+  const [operators, checklists, previous, place, categories, mail, insurerFiles] = await Promise.all([
     loadOperators(supabase, now),
     loadChecklistOptions(supabase, c),
     loadCaseTasks(supabase, c.id),
     // The case's intake values (addresses, places) name the region an operator should come from.
-    supabase.from("case_field_values").select("value").eq("case_id", c.id).limit(200),
+    loadCasePlace(supabase, c.id),
     loadCategoryOptions(supabase, c.template_id),
     // D77: the AI's suggestions from the insurer's mail (a failed read only hides them; assigning still works).
     loadMailSuggestions(supabase, c.id),
@@ -115,10 +115,6 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
   const mailSuggestions = mail === "error" ? [] : mail.suggestions.filter((s) => s.decision === null);
   const checklistItems = await loadChecklistItems(supabase, checklists.map((o) => o.id));
   if (!checklistItems || !categories) return <ErrorState what="The checklist items" />;
-  const place = (values.data ?? [])
-    .map((r) => r.value ?? "")
-    .join(" \n ")
-    .slice(0, 20_000);
   if (!operators) return <ErrorState what="Field operators" />;
 
   if (operators.length === 0) {

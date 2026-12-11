@@ -30,6 +30,9 @@ describe('normalisation', () => {
   it('title-cases region', () => {
     assert.equal(normaliseRegion('  pune   city '), 'Pune City');
     assert.equal(normaliseRegion('NAVI-mumbai'), 'Navi-Mumbai');
+    assert.equal(normaliseRegion('andaman AND nicobar islands'), 'Andaman and Nicobar Islands');
+    assert.equal(normaliseRegion('Dadra and Nagar Haveli and Daman and Diu'), 'Dadra and Nagar Haveli and Daman and Diu');
+    assert.equal(normaliseRegion('and of'), 'And Of');
   });
   it('FIELD_SIGN_IN defaults to mobile_password', () => {
     assert.equal(parseFieldSignIn(undefined), 'mobile_password');

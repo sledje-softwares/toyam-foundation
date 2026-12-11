@@ -1,18 +1,18 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
-import { ButtonLink, ErrorSummary, FormField, InlineAlert, StickyActions, SubmitButton, TextInput, serverErrorSummary, useUnsavedChangesGuard } from "@/components/ui";
+import { ButtonLink, ErrorSummary, FormField, InlineAlert, Select, StickyActions, SubmitButton, TextInput, serverErrorSummary, useUnsavedChangesGuard } from "@/components/ui";
 import { FIELD_SIGN_IN } from "@/lib/auth-config";
 import { formatPhone, ROLE_LABELS } from "@/lib/format";
-import { newUserErrors, ROLES, type UserFormValues } from "@/lib/user-form";
+import { newUserErrors, ROLES, stateOptions, type UserFormValues } from "@/lib/user-form";
 import { createUserAction, type CreateState } from "../actions";
 import { TempPassword } from "../temp-password";
 
 const fid = (k: string) => `nu-${k}`;
-const FIELDS = Object.fromEntries(Object.entries({ full_name: "Full name", role: "Role", region: "Region", email: "Email", phone: "Mobile number" }).map(([k, label]) => [k, { id: fid(k), label }]));
+const FIELDS = Object.fromEntries(Object.entries({ full_name: "Full name", role: "Role", region: "State", email: "Email", phone: "Mobile number" }).map(([k, label]) => [k, { id: fid(k), label }]));
 const INITIAL: CreateState = { error: null, fieldErrors: {}, values: { full_name: "", role: "", region: "", email: "", phone: "" }, created: null };
 
-export function NewUserForm({ regions }: { regions: string[] }) {
+export function NewUserForm() {
   const [state, action] = useActionState(createUserAction, INITIAL);
   const row = useRef<HTMLDivElement>(null);
   const [vals, setVals] = useState<UserFormValues>(state.values);
@@ -21,7 +21,7 @@ export function NewUserForm({ regions }: { regions: string[] }) {
   const field = role === "field";
   const dirty = !state.created && Object.values(vals).some(Boolean);
   useUnsavedChangesGuard(dirty);
-  const set = (k: keyof UserFormValues) => (ev: React.ChangeEvent<HTMLInputElement>) => setVals((p) => ({ ...p, [k]: ev.target.value }));
+  const set = (k: keyof UserFormValues) => (ev: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setVals((p) => ({ ...p, [k]: ev.target.value }));
   const blur = (k: keyof UserFormValues) => () => setBlurred((b) => ({ ...b, [k]: true }));
   // Checks run on blur; the server's answer for a field wins after a submit.
   const local = newUserErrors(vals, FIELD_SIGN_IN);
@@ -89,20 +89,21 @@ export function NewUserForm({ regions }: { regions: string[] }) {
       </fieldset>
       <FormField
         id={fid("region")}
-        label="Region"
+        label="State"
         required={field}
-        hint={field ? "Used to pick operators for a case area." : "Optional for office staff."}
+        hint={field ? "Cases in this state list this operator first when assigning." : "Optional for office staff."}
         error={e.region}
       >
         {(p) => (
-          <>
-            <TextInput {...p} name="region" list="region-options" value={vals.region} onChange={set("region")} onBlur={blur("region")} autoComplete="off" />
-            <datalist id="region-options">
-              {regions.map((r) => (
-                <option key={r} value={r} />
-              ))}
-            </datalist>
-          </>
+          <Select
+            {...p}
+            name="region"
+            value={vals.region}
+            onChange={set("region")}
+            onBlur={blur("region")}
+            placeholder={field ? "Choose a state" : "None"}
+            options={stateOptions("")}
+          />
         )}
       </FormField>
       <h2 className="border-t border-border pt-3 text-sm font-semibold">Sign-in details</h2>

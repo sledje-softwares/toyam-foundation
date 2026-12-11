@@ -72,7 +72,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       ),
     },
     { key: "role", header: "Role", sortable: true, cell: (r) => ROLE_LABELS[r.role] },
-    { key: "region", header: "Region", sortable: true, cell: (r) => r.region || "—" },
+    { key: "region", header: "State", sortable: true, cell: (r) => r.region || "—" },
     {
       key: "contact",
       mobile: "wide",
@@ -113,7 +113,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
                 { value: "all", label: "All" },
               ],
             },
-            { name: "region", label: "Region", options: regions.map((r) => ({ value: r, label: r })) },
+            { name: "region", label: "State", options: regions.map((r) => ({ value: r, label: r })) },
           ]}
         />
       </Suspense>

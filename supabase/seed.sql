@@ -21,9 +21,9 @@ with u (id, email, phone, meta) as (values
     ('a0000000-0000-4000-8000-000000000003'::uuid, 'office@example.com',       null,
      '{"provider":"email","providers":["email"],"role":"office","full_name":"Uma Office"}'::jsonb),
     ('a0000000-0000-4000-8000-000000000011'::uuid, null, '919800000001',
-     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Farid Field","region":"Pune"}'::jsonb),
+     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Farid Field","region":"Maharashtra"}'::jsonb),
     ('a0000000-0000-4000-8000-000000000012'::uuid, null, '919800000002',
-     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Fatima Field","region":"Mumbai"}'::jsonb)
+     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Fatima Field","region":"Maharashtra"}'::jsonb)
 )
 insert into auth.users (
     instance_id, id, aud, role, email, phone, encrypted_password,
@@ -179,7 +179,7 @@ with u (id, email, phone, meta) as (values
     ('a0000000-0000-4000-8000-000000000004'::uuid, 'office2@example.com', null,
      '{"provider":"email","providers":["email"],"role":"office","full_name":"Neel Office"}'::jsonb),
     ('a0000000-0000-4000-8000-000000000013'::uuid, null, '919800000003',
-     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Feroz Field","region":"Nashik"}'::jsonb)
+     '{"provider":"phone","providers":["phone"],"role":"field","full_name":"Feroz Field","region":"Gujarat"}'::jsonb)
 )
 insert into auth.users (
     instance_id, id, aud, role, email, phone, encrypted_password,
