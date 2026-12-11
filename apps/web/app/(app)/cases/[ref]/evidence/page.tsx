@@ -6,6 +6,8 @@ import type { SearchParams } from "@/lib/list-params";
 import { canManageCase } from "@/lib/reports";
 import { EmptyState, ErrorState } from "@/components/ui";
 import { toCachedFile } from "@/lib/file-cache/view-core";
+import { collapseRecordings, recordingItemFields } from "@/lib/recordings";
+import { loadRecordingMeta, RECORDING_COLS, recordingColsMissing } from "@/lib/recordings-load";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, compiledPages, isMissingColumn, parseVideoMedia, type EvidenceItem } from "@/lib/evidence-item";
@@ -55,17 +57,41 @@ export default async function CaseEvidencePage({
   if (!c || c === "error") notFound();
 
   const supabase = await createClient();
-  const query = (cols: typeof SELECT) => supabase.from("evidence").select(cols).eq("case_id", c.id).order("server_received_at", { ascending: false }).limit(MAX_FILES);
+  // D86: recording parts are read with their recording columns (cropped-out parts only count for the timeline); before
+  // 20261210110000 the read repeats without them.
+  const query = (cols: typeof SELECT, rec: boolean) =>
+    supabase
+      .from("evidence")
+      .select((rec ? cols.replace(" deleted_at,", ` deleted_at,${RECORDING_COLS}`) : cols) as typeof SELECT)
+      .eq("case_id", c.id)
+      .order("server_received_at", { ascending: false })
+      .limit(MAX_FILES);
   // D79: before 20261208100000 the read repeats without capture_place / capture_time_source
-  const run = async (cols: typeof SELECT) => {
-    const r = await query(cols);
-    return missingCaptureColumns(r.error) ? query(withoutCaptureColumns(cols)) : r;
+  const run = async (cols: typeof SELECT, rec: boolean) => {
+    const r = await query(cols, rec);
+    return missingCaptureColumns(r.error) ? query(withoutCaptureColumns(cols), rec) : r;
+  };
+  // D84 intention columns are dropped first, then D80 deleted_at (with its deleter embed), then D78 details.
+  const readFiles = async (rec: boolean) => {
+    const firstTry = await run(SELECT_DETAILS, rec);
+    const noIntention = isMissingColumn(firstTry.error, "intention_answered") ? await run(SELECT_DETAILS_ONLY, rec) : firstTry;
+    const deletedTry = deletedMissing(noIntention.error) ? await run(noDeleted(SELECT_DETAILS_ONLY), rec) : noIntention;
+    const retried = isMissingColumn(deletedTry.error, "details") ? await run(noDeleted(SELECT), rec) : deletedTry;
+    return isMissingColumn(retried.error, "transcript_en")
+      ? await run(noDeleted(SELECT_NO_TRANSLATION) as typeof SELECT, rec)
+      : isMissingColumn(retried.error, "transcript")
+        ? await run(noDeleted(SELECT_NO_TRANSCRIPT) as typeof SELECT, rec)
+        : retried;
+  };
+  const readWithRecording = async () => {
+    const r = await readFiles(true);
+    return recordingColsMissing(r.error) ? readFiles(false) : r;
   };
 
   // Template order and the checklist's required categories (staff read templates under RLS): the one extra read
   // pair this tab makes, next to the files.
-  const [firstTry, processing, sectionCats, checklists] = await Promise.all([
-    run(SELECT_DETAILS),
+  const [files, processing, sectionCats, checklists] = await Promise.all([
+    readWithRecording(),
     supabase.from("v_evidence_processing").select("evidence_id, state").eq("case_id", c.id).limit(MAX_FILES),
     c.template_id
       ? supabase
@@ -80,15 +106,8 @@ export default async function CaseEvidencePage({
           .eq("template_id", c.template_id)
       : null,
   ]);
-  // D84 intention columns are dropped first, then D80 deleted_at (with its deleter embed), then D78 details.
-  const noIntention = isMissingColumn(firstTry.error, "intention_answered") ? await run(SELECT_DETAILS_ONLY) : firstTry;
-  const deletedTry = deletedMissing(noIntention.error) ? await run(noDeleted(SELECT_DETAILS_ONLY)) : noIntention;
-  const retried = isMissingColumn(deletedTry.error, "details") ? await run(noDeleted(SELECT)) : deletedTry;
-  const { data, error } = isMissingColumn(retried.error, "transcript_en")
-    ? await run(noDeleted(SELECT_NO_TRANSLATION) as typeof SELECT)
-    : isMissingColumn(retried.error, "transcript")
-      ? await run(noDeleted(SELECT_NO_TRANSCRIPT) as typeof SELECT)
-      : retried;
+  const { data: finalData, error: finalError } = files;
+  const recordingMeta = await loadRecordingMeta(supabase, c.id);
   const state = new Map((processing.data ?? []).map((r) => [r.evidence_id, r.state]));
 
   // Checklist: the default one linked to the template (else the first); extra items are optional by definition.
@@ -107,7 +126,7 @@ export default async function CaseEvidencePage({
   // 1600 px from older APKs) load in the browser
   // through the hash-checked file cache: the hashes of every variant come from this RLS read.
   // D80: files their operator deleted stay out of the board; they are listed below it (Deleted by operator).
-  const rows = data ?? [];
+  const rows = finalData ?? [];
   const isDeleted = (r: (typeof rows)[number]) => Boolean((r as { deleted_at?: string | null }).deleted_at);
   const deleted: DeletedFile[] = rows.filter(isDeleted).map((r) => ({
     id: r.id,
@@ -121,7 +140,7 @@ export default async function CaseEvidencePage({
     deletedBy: one((r as { deleter?: { full_name: string } | { full_name: string }[] | null }).deleter)?.full_name ?? null,
     deletedAt: (r as { deleted_at?: string | null }).deleted_at as string,
   }));
-  const items: EvidenceItem[] = rows.filter((r) => !isDeleted(r)).map((r) => {
+  const mapped: EvidenceItem[] = rows.filter((r) => !isDeleted(r)).map((r) => {
     const active = (r.labels ?? []).filter((l) => l.is_active);
     return {
       id: r.id,
@@ -162,8 +181,11 @@ export default async function CaseEvidencePage({
       // D74: duration etc. of a video (null for other types and older APKs).
       media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
       compiledPages: compiledPages(r.capture_source, r.device_info),
+      ...recordingItemFields(r),
     };
   });
+  // D86: one tile per recording (or per crop) instead of one per part.
+  const items = collapseRecordings(mapped, recordingMeta, { canRetry: me.role === "orchestrator" || me.role === "admin" });
 
   // Label choices: the template's categories first, then whatever is already applied.
   const labelOptions = orderedCategories(
@@ -171,7 +193,7 @@ export default async function CaseEvidencePage({
     items.flatMap((f) => f.labels.map((l) => ({ id: l.categoryId, name: l.name }))),
   );
 
-  if (error) return <ErrorState what="The evidence list" />;
+  if (finalError) return <ErrorState what="The evidence list" />;
   const canEdit = canManageCase(me.role, c.office_owner_id, me.id);
   const deletedSection = <DeletedByOperator files={deleted} caseRef={c.case_ref} canRestore={canEdit} restore={restoreEvidenceAction} />;
   if (items.length === 0 && required.length === 0)

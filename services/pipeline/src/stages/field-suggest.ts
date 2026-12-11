@@ -16,6 +16,8 @@ export function createFieldSuggestStage(deps: { db: PipelineDb; templates: Templ
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
     if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
+    if (ev.content_erased_at) return { status: 'skipped', reason: 'erased' };          // D86: content gone from R2
+    if (ev.cropped_out_at) return { status: 'skipped', reason: 'cropped_out' };       // D86: a later crop save re-queues it
     if (!ev.template_id) return { status: 'skipped', reason: 'case_has_no_template' };
     // independent reads, one round trip (the template is cached, so it costs nothing when warm)
     const [wanted, currentOcr, ctx, matches, labels] = await Promise.all([

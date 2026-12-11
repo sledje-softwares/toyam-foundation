@@ -13,6 +13,7 @@ import { isPending, type OutboxFile, type OutboxItem } from '../outbox/types';
 import { locationLine, type LocationRow } from '../../../../supabase/functions/_shared/location/line.ts';
 import { FULL_WIDTHS, THUMB_WIDTHS } from './sources';
 import { compressingText, formatDuration } from '../capture/video';
+import type { RecordingView } from '../recording/group';
 
 /** v_evidence_processing.state */
 export type ProcState = 'none' | 'pending' | 'processing' | 'failed' | 'done';
@@ -50,6 +51,17 @@ export interface ServerFile {
   checklist_item_id?: string | null;
   /** D79: what the location line is made from (evidence columns); absent in old caches / when the read failed. */
   location?: LocationRow;
+  /**
+   * D86: a recorded part (capture_source camera) or a cut file (recording_cut, part = crop number); absent / null on
+   * every other file, in old caches and before 20261210110000.
+   */
+  recording_id?: string | null;
+  recording_part?: number | null;
+  recording_duration_ms?: number | null;
+  /** D86: the server hides this part (outside every crop of the latest save); only its uploader still reads it. */
+  cropped_out_at?: string | null;
+  /** D86: the part's content was erased after the cut (always with cropped_out_at). */
+  content_erased_at?: string | null;
 }
 
 /** One active evidence_labels row as the operator sees it (no confidence, model, pipeline version or OCR). */
@@ -137,6 +149,8 @@ export interface ThreadFile {
   checklistItemId?: string | null;
   /** D79: "26.8467, 80.9462 · Hazratganj, Lucknow · 07 Dec 2026, 14:32" / "No location · …"; null = no line. */
   location: string | null;
+  /** D86: a recorded part / cut file: its recording and part (crop) number. Absent on every other file. */
+  recording?: { id: string; part: number };
 }
 
 export type Tick = 'clock' | 'stored' | 'processed' | 'seen';
@@ -172,6 +186,8 @@ export interface ThreadRow {
   hasDuplicates: boolean;
   /** The server message is in the list (the row no longer depends on the outbox). */
   fromServer: boolean;
+  /** D86: the row stands for a whole recording (its parts' rows grouped, src/recording/group). */
+  recording?: RecordingView;
 }
 
 export const TICK_TEXT: Record<Tick, string> = { clock: '🕓', stored: '✓', processed: '✓✓', seen: '✓✓' };
@@ -266,8 +282,9 @@ function outboxThreadFile(it: OutboxItem, f: OutboxFile, st: { state: Exclude<Fi
     comments: [],
     processing: null,
     frame: kind === 'video' && f.video?.frame === true,
-    durationMs: kind === 'video' ? f.video?.media?.duration_ms || null : null,
+    durationMs: kind === 'video' ? f.video?.media?.duration_ms || f.recording?.duration_ms || null : kind === 'audio' ? f.recording?.duration_ms || null : null,
     compressing: kind === 'video' && isPending(it) ? compressing?.[f.id] ?? null : null,
+    ...(f.recording ? { recording: { id: f.recording.id, part: f.recording.part } } : {}),
     location: locationLine({
       capture_source: f.capture_source, evidence_type: f.evidence_type, latitude: f.gps?.latitude ?? null, longitude: f.gps?.longitude ?? null,
       capture_place: f.capture_place ?? null, capture_time_source: f.capture_time_source ?? null, device_captured_at: f.device_captured_at,
@@ -295,8 +312,11 @@ export function serverThreadFile(f: ServerFile): ThreadFile {
     processing: f.processing,
     // D74: the poster frame is recorded as the video's 512 px copy
     frame: kind === 'video' && f.copies.includes(512),
-    durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0 ? f.duration_ms : null,
+    durationMs: kind === 'video' && typeof f.duration_ms === 'number' && f.duration_ms > 0
+      ? f.duration_ms
+      : (kind === 'video' || kind === 'audio') && typeof f.recording_duration_ms === 'number' && f.recording_duration_ms > 0 ? f.recording_duration_ms : null,
     compressing: null,
+    ...(f.recording_id && typeof f.recording_part === 'number' ? { recording: { id: f.recording_id, part: f.recording_part } } : {}),
     ...(f.captured_by !== undefined ? { capturedBy: f.captured_by } : {}),
     ...(f.task_id !== undefined ? { taskId: f.task_id } : {}),
     ...(f.capture_source !== undefined ? { captureSource: f.capture_source } : {}),
@@ -575,6 +595,9 @@ export function mergeThreadWithHidden(input: MergeInput): { rows: ThreadRow[]; h
   // D80: deleted files (read with deleted_at, or deleted on this phone and not sent yet) leave the thread
   const goneIds = new Set<string>(input.deleted ?? []);
   for (const f of input.files) if (f.deleted_at) goneIds.add(f.id);
+  // D86: parts the server hides after a crop save (outside every crop) or erased after the cut leave the thread the
+  // same way (the recording's row shows its crops instead, src/recording/group)
+  for (const f of input.files) if (f.cropped_out_at || f.content_erased_at) goneIds.add(f.id);
   const goneShas = new Set<string>();
   const goneMessages = new Set<string>();
   for (const f of input.files) {

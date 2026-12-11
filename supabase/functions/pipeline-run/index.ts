@@ -22,6 +22,7 @@ import type { JobSource } from '../../../services/pipeline/src/job-source.ts';
 import { createMailDeps, mailAnalysisSource } from '../../../services/pipeline/src/mail/index.ts';
 import { compiledPdfSource, createCompiledPdfDeps } from '../../../services/pipeline/src/compiled-pdf/index.ts';
 import type { PdfLibLike } from '../../../services/pipeline/src/compiled-pdf/index.ts';
+import { createRecordingCutDeps, recordingCutSource } from '../../../services/pipeline/src/recording-cut-job/index.ts';
 import { describeConfig } from '../../../services/pipeline/src/config.ts';
 import { createRunnerState, handlePipelineRequest, loadEdgeConfig } from '../../../services/pipeline/src/edge.ts';
 
@@ -80,6 +81,10 @@ export const SOURCES: JobSource[] = [
   // D83: operator-requested PDFs of sent photos (R2 read + write tokens; no model); before the evidence source,
   // which keeps polling an idle queue for PIPELINE_MIN_RUN_S, because an operator is waiting for the PDF
   compiledPdfSource(createCompiledPdfDeps(sb, createObjectStore({ r2: config.r2, supabase: sb }), Deno.env.toObject(), config.workerId, loadPdfLib)),
+  // D86: cut each crop of a recording into its own file 48 h after the crop save, then erase the parts (R2 write
+  // token: ranged GETs, multipart upload, copy, delete; no model). Before the evidence source: a crop cannot resume
+  // mid-way, so it wants most of a fresh run's time.
+  recordingCutSource(createRecordingCutDeps(sb, Deno.env.toObject(), config.workerId)),
   evidence,
 ];
 

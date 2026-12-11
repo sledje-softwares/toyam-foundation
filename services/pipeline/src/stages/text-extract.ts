@@ -16,6 +16,8 @@ export function createTextExtractStage(deps: { db: PipelineDb; store: ObjectStor
     if (!ev) return { status: 'skipped', reason: 'evidence_not_found' };
     if (ev.withdrawn_at) return { status: 'skipped', reason: 'withdrawn' };
     if (ev.deleted_at) return { status: 'skipped', reason: 'deleted' };   // D80: restore_evidence re-queues it
+    if (ev.content_erased_at) return { status: 'skipped', reason: 'erased' };          // D86: content gone from R2
+    if (ev.cropped_out_at) return { status: 'skipped', reason: 'cropped_out' };       // D86: a later crop save re-queues it
     if (!isPdf(ev.mime_type)) return { status: 'skipped', reason: 'not_pdf' };
     if (!ev.storage_path) return { status: 'skipped', reason: 'no_file' };
     const bytes = await getVerified(deps.store, ev.storage_backend, ev.storage_path, ev.sha256, { maxBytes: deps.maxBytes, signal });

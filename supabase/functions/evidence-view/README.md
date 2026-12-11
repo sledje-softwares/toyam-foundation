@@ -64,7 +64,7 @@ Order of work, all **with the caller's JWT** (no service-role key):
 2. Rate limit per user (in memory, per isolate, sliding minute): 60 calls and 1 000 ids. Best effort
    against a runaway page or script; not a global quota.
 3. `select … from evidence where id in (…)` and `select … from email_attachments where id in (…)`
-   through PostgREST (plus `evidence_derivatives` for a copy variant, see above): RLS decides. An id that is missing **or** not visible comes back as
+   through PostgREST (plus `evidence_derivatives` for a copy variant, see above): RLS decides. The evidence select also reads `content_erased_at` (D86); a database without that column (42703) is read again without it. An id that is missing **or** not visible comes back as
    `not_found` — the reply never tells the two apart.
 4. For each visible row with a file:
    - `storage_backend = 'r2'`: a presigned **GET** for the object key (checked against
@@ -107,6 +107,7 @@ app's browser file cache stores bytes only when their SHA-256 equals this `sha25
 | `not_found` | No such row, or the caller cannot see it (RLS). |
 | `no_file` | A note: there is nothing to open. |
 | `archived` | The cloud copy was purged after a verified archive (D13); ask an admin for the archive copy. |
+| `gone` | A recording part erased after the operator cropped the recording (D86, `evidence.content_erased_at`): the recording cut job stored one file per crop and deleted this part's object, copies and poster frame. The row stays as the audit trail; nothing is signed, for staff and field callers alike (the check comes before any copy lookup or presign). When **every** id of the request is `gone`, the whole reply is `410 gone` instead (see Errors). |
 | `unavailable` | The row is visible but no link could be made (Storage refused the caller, or the stored key is malformed). Logged. |
 
 Links are not cached by the caller across requests: request new ones when they are needed, or use
@@ -131,6 +132,7 @@ the production bucket. The production bucket's live rule may still list localhos
 | 400 | `invalid_body`, `invalid_input` (+ `field`) |
 | 401 | `unauthorized` (no / invalid session, expired JWT) |
 | 405 | `method_not_allowed` |
+| 410 | `gone` (every requested file is an erased recording part, D86; in a mixed request those ids are answered `gone` one by one in a 200) |
 | 429 | `rate_limited` (+ `Retry-After` header) |
 | 502 | `upstream_error` (a select failed) |
 | 503 | `storage_not_configured` (a visible R2 file was asked for and the R2 secrets are not set; Storage-only requests still work) |

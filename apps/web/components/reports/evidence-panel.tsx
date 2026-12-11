@@ -45,7 +45,8 @@ export function EvidencePanel({
   const asPanel = (f: EvidenceItem) => f as PanelFile;
 
   const tileActions = editable
-    ? (f: EvidenceItem) => (
+    ? (f: EvidenceItem) =>
+        f.recording ? null : (
         <>
           <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={actions.setRelevance} iconClassName={TILE_BUTTON} />
           <LabelEditButton
@@ -94,9 +95,11 @@ export function EvidencePanel({
         items={viewer.items}
         openId={viewer.openId}
         onOpenIdChange={viewer.setOpenId}
+        caseRef={caseRef}
         renderActions={
           editable
-            ? (f) => (
+            ? (f) =>
+                f.recording ? null : (
                 <>
                   <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={actions.setRelevance} appearance="button" />
                   <LabelEditButton evidenceId={f.id} caseRef={caseRef} current={asPanel(f).categoryIds} options={labelOptions} action={actions.correctLabels} fileName={f.name} appearance="button" />

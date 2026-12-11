@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
+import { withCroppedOutFilter } from "@/lib/recordings-load";
 import { createClient } from "@/lib/supabase/server";
 import { caseHref, dueState } from "@/lib/cases";
 import { dueFact, INSURED_KEY } from "@/lib/case-page";
@@ -38,7 +39,10 @@ export default async function CaseLayout({ children, params }: { children: React
   const supabase = await createClient();
   const [messages, files, flow, intake] = await Promise.all([
     supabase.from("case_messages").select("id", { count: "exact", head: true }).eq("case_id", c.id),
-    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id).is("deleted_at", null),
+    withCroppedOutFilter((ex) => {
+      const q = supabase.from("evidence").select("id", { count: "exact", head: true }).eq("case_id", c.id).is("deleted_at", null);
+      return ex ? q.is("cropped_out_at", null) : q;
+    }),
     loadCaseFlow(c.id),
     loadIntake(c.id, c.template_id),
   ]);

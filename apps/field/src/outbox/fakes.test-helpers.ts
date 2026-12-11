@@ -150,6 +150,7 @@ export function setup(opts: {
   readOcr?: (f: OutboxFile, it: OutboxItem) => Promise<OutboxOcr | null>;
   prepareVideo?: OutboxDeps['prepareVideo'];
   lookupPlace?: OutboxDeps['lookupPlace'];
+  retainFile?: OutboxDeps['retainFile'];
 } = {}) {
   const store = opts.store ?? new MemoryStore();
   const server = opts.server ?? new FakeServer();
@@ -167,6 +168,7 @@ export function setup(opts: {
     readOcr: opts.readOcr,
     prepareVideo: opts.prepareVideo,
     lookupPlace: opts.lookupPlace,
+    retainFile: opts.retainFile,
     now: clock.now,
     random: () => 0.5,
     uuid: () => `00000000-0000-4000-8000-${String(++n).padStart(12, '0')}`,

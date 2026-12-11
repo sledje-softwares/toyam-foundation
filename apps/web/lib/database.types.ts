@@ -979,14 +979,14 @@ isOneToOne: false
                   ]
                 },"evidence": {
                   Row: {
-                    "archive_location": string | null,"archive_sha256_verified": boolean | null,"archived_at": string | null,"capture_place": string | null,"capture_source": Database["public"]['Enums']["capture_source"],"capture_time_source": string | null,"captured_by": string | null,"case_id": string,"checklist_item_id": string | null,"cloud_purged_at": string | null,"created_at": string,"deleted_at": string | null,"deleted_by": string | null,"device_captured_at": string | null,"device_info": NonNullable<Json>,"email_attachment_id": string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif": NonNullable<Json>,"flag_reason": string | null,"gps_accuracy_m": number | null,"id": string,"is_flagged": boolean,"latitude": number | null,"longitude": number | null,"media_info": Json | null,"message_id": string | null,"mime_type": string | null,"note_text": string | null,"original_filename": string | null,"relevance": Database["public"]['Enums']["evidence_relevance"],"relevance_at": string | null,"relevance_by": string | null,"server_received_at": string,"sha256": string | null,"size_bytes": number | null,"storage_backend": string,"storage_path": string | null,"task_id": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                    "archive_location": string | null,"archive_sha256_verified": boolean | null,"archived_at": string | null,"capture_place": string | null,"capture_source": Database["public"]['Enums']["capture_source"],"capture_time_source": string | null,"captured_by": string | null,"case_id": string,"checklist_item_id": string | null,"cloud_purged_at": string | null,"content_erased_at": string | null,"content_erased_reason": string | null,"created_at": string,"cropped_out_at": string | null,"deleted_at": string | null,"deleted_by": string | null,"device_captured_at": string | null,"device_info": NonNullable<Json>,"email_attachment_id": string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif": NonNullable<Json>,"flag_reason": string | null,"gps_accuracy_m": number | null,"id": string,"is_flagged": boolean,"latitude": number | null,"longitude": number | null,"media_info": Json | null,"message_id": string | null,"mime_type": string | null,"note_text": string | null,"original_filename": string | null,"recording_duration_ms": number | null,"recording_id": string | null,"recording_part": number | null,"relevance": Database["public"]['Enums']["evidence_relevance"],"relevance_at": string | null,"relevance_by": string | null,"server_received_at": string,"sha256": string | null,"size_bytes": number | null,"storage_backend": string,"storage_path": string | null,"task_id": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_place"?: string | null,"capture_source": Database["public"]['Enums']["capture_source"],"capture_time_source"?: string | null,"captured_by"?: string | null,"case_id": string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_place"?: string | null,"capture_source": Database["public"]['Enums']["capture_source"],"capture_time_source"?: string | null,"captured_by"?: string | null,"case_id": string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"content_erased_at"?: string | null,"content_erased_reason"?: string | null,"created_at"?: string,"cropped_out_at"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type": Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"recording_duration_ms"?: number | null,"recording_id"?: string | null,"recording_part"?: number | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Update: {
-                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_place"?: string | null,"capture_source"?: Database["public"]['Enums']["capture_source"],"capture_time_source"?: string | null,"captured_by"?: string | null,"case_id"?: string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"created_at"?: string,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type"?: Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                    "archive_location"?: string | null,"archive_sha256_verified"?: boolean | null,"archived_at"?: string | null,"capture_place"?: string | null,"capture_source"?: Database["public"]['Enums']["capture_source"],"capture_time_source"?: string | null,"captured_by"?: string | null,"case_id"?: string,"checklist_item_id"?: string | null,"cloud_purged_at"?: string | null,"content_erased_at"?: string | null,"content_erased_reason"?: string | null,"created_at"?: string,"cropped_out_at"?: string | null,"deleted_at"?: string | null,"deleted_by"?: string | null,"device_captured_at"?: string | null,"device_info"?: NonNullable<Json>,"email_attachment_id"?: string | null,"evidence_type"?: Database["public"]['Enums']["evidence_type"],"exif"?: NonNullable<Json>,"flag_reason"?: string | null,"gps_accuracy_m"?: number | null,"id"?: string,"is_flagged"?: boolean,"latitude"?: number | null,"longitude"?: number | null,"media_info"?: Json | null,"message_id"?: string | null,"mime_type"?: string | null,"note_text"?: string | null,"original_filename"?: string | null,"recording_duration_ms"?: number | null,"recording_id"?: string | null,"recording_part"?: number | null,"relevance"?: Database["public"]['Enums']["evidence_relevance"],"relevance_at"?: string | null,"relevance_by"?: string | null,"server_received_at"?: string,"sha256"?: string | null,"size_bytes"?: number | null,"storage_backend"?: string,"storage_path"?: string | null,"task_id"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1802,6 +1802,100 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"recording_crops": {
+                  Row: {
+                    "actor_id": string,"case_id": string,"client_crop_id": string,"created_at": string,"crops": NonNullable<Json>,"id": string,"kept_ms": number,"recording_id": string,"seq": number,"task_id": string,"total_ms": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "actor_id": string,"case_id": string,"client_crop_id": string,"created_at"?: string,"crops": NonNullable<Json>,"id"?: string,"kept_ms": number,"recording_id": string,"seq"?: never,"task_id": string,"total_ms": number
+                  }
+                  Update: {
+                    "actor_id"?: string,"case_id"?: string,"client_crop_id"?: string,"created_at"?: string,"crops"?: NonNullable<Json>,"id"?: string,"kept_ms"?: number,"recording_id"?: string,"seq"?: never,"task_id"?: string,"total_ms"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recording_crops_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_crops_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_crops_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_crops_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "recording_crops_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"recording_cut_jobs": {
+                  Row: {
+                    "attempts": number,"case_id": string,"created_at": string,"crop_id": string,"due_at": string,"erased_at": string | null,"finished_at": string | null,"id": string,"last_error": string | null,"locked_at": string | null,"locked_by": string | null,"max_attempts": number,"operator_id": string,"recording_id": string,"run_after": string,"started_at": string | null,"status": string,"task_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"case_id": string,"created_at"?: string,"crop_id": string,"due_at": string,"erased_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_error"?: string | null,"locked_at"?: string | null,"locked_by"?: string | null,"max_attempts"?: number,"operator_id": string,"recording_id": string,"run_after"?: string,"started_at"?: string | null,"status"?: string,"task_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "attempts"?: number,"case_id"?: string,"created_at"?: string,"crop_id"?: string,"due_at"?: string,"erased_at"?: string | null,"finished_at"?: string | null,"id"?: string,"last_error"?: string | null,"locked_at"?: string | null,"locked_by"?: string | null,"max_attempts"?: number,"operator_id"?: string,"recording_id"?: string,"run_after"?: string,"started_at"?: string | null,"status"?: string,"task_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "recording_cut_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_crop_id_fkey"
+      columns: ["crop_id"]
+isOneToOne: false
+      referencedRelation: "recording_crops"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_operator_id_fkey"
+      columns: ["operator_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_task_id_fkey"
+      columns: ["task_id"]
+isOneToOne: false
+      referencedRelation: "tasks"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"report_annexures": {
                   Row: {
@@ -2640,6 +2734,34 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"claim_recording_cut_jobs":
+{ Args: { "p_lease_minutes"?: number,"p_limit": number,"p_worker": string }; Returns: {
+              "attempts": number,
+"case_id": string,
+"created_at": string,
+"crop_id": string,
+"due_at": string,
+"erased_at": string | null,
+"finished_at": string | null,
+"id": string,
+"last_error": string | null,
+"locked_at": string | null,
+"locked_by": string | null,
+"max_attempts": number,
+"operator_id": string,
+"recording_id": string,
+"run_after": string,
+"started_at": string | null,
+"status": string,
+"task_id": string,
+"updated_at": string
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "recording_cut_jobs"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "claim_report_send":
 { Args: { "p_id": string,"p_message_id": string,"p_test_recipient"?: string }; Returns: {
               "attachment_name": string,"body": string,"case_id": string,"case_ref": string,"cc_addresses": (string)[],"formats": (string)[],"id": string,"in_reply_to": string,"message_id": string,"references_ids": (string)[],"report_id": string,"subject": string,"to_addresses": (string)[]
@@ -2662,6 +2784,9 @@ isOneToOne: false
                            },
 "complete_processing_job":
 { Args: { "p_error"?: string,"p_job_id": number,"p_status": Database["public"]['Enums']["job_status"] }; Returns: undefined
+                           },
+"complete_recording_cut_job":
+{ Args: { "p_error"?: string,"p_final"?: boolean,"p_job_id": string,"p_status": string,"p_worker": string }; Returns: undefined
                            },
 "complete_report_send":
 { Args: { "p_delivery": string,"p_id": string,"p_link_expires": string,"p_pack_path": string }; Returns: string
@@ -2719,6 +2844,9 @@ isOneToOne: false
                            },
 "enqueue_reprocessing":
 { Args: { "p_evidence_ids": (string)[],"p_pipeline_version": string,"p_stages": (Database["public"]['Enums']["processing_stage"])[] }; Returns: number
+                           },
+"erase_recording_parts":
+{ Args: { "p_job_id": string,"p_worker": string }; Returns: Json
                            },
 "escalate_stuck_intake_retries":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2847,8 +2975,14 @@ isOneToOne: false
 "record_manual_submission":
 { Args: { "p_case_id": string,"p_channel": Database["public"]['Enums']["submission_channel"],"p_formats": (string)[],"p_insurer_reference": string,"p_note": string,"p_report_id"?: string,"p_submitted_at"?: string }; Returns: string
                            },
+"record_recording_cut_file":
+{ Args: { "p_crop_no": number,"p_job_id": string,"p_result": Json,"p_worker": string }; Returns: Json
+                           },
 "record_submission_ack":
 { Args: { "p_ack_at": string,"p_insurer_reference"?: string,"p_note": string,"p_submission_id": string }; Returns: undefined
+                           },
+"recording_cut_context":
+{ Args: { "p_job_id": string }; Returns: Json
                            },
 "register_field_device":
 { Args: { "p_device_id": string,"p_platform"?: string,"p_secret_sha256": string }; Returns: undefined
@@ -2864,6 +2998,9 @@ isOneToOne: false
                            },
 "release_processing_job":
 { Args: { "p_job_id": number,"p_reason"?: string }; Returns: string
+                           },
+"release_recording_cut_job":
+{ Args: { "p_job_id": string,"p_worker": string }; Returns: undefined
                            },
 "remove_field_checklist_item":
 { Args: { "p_item_id": string }; Returns: undefined
@@ -2915,6 +3052,9 @@ isOneToOne: false
 "retry_compiled_pdf":
 { Args: { "p_job_id": string }; Returns: undefined
                            },
+"retry_recording_cut_job":
+{ Args: { "p_job_id": string }; Returns: undefined
+                           },
 "retry_report_send":
 { Args: { "p_id": string }; Returns: undefined
                            },
@@ -2933,6 +3073,9 @@ isOneToOne: false
                            },
 "set_evidence_labels":
 { Args: { "p_category_ids": (string)[],"p_evidence_id": string }; Returns: undefined
+                           },
+"set_recording_crops":
+{ Args: { "p_client_crop_id": string,"p_crops": Json,"p_recording_id": string }; Returns: Json
                            },
 "set_report_photo_choices":
 { Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
@@ -2965,7 +3108,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
+            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf"|"recording_cut","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3085,7 +3228,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
+            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf", "recording_cut"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
           }
         }
 } as const

@@ -226,6 +226,7 @@ export const CAPTURE_SOURCE_LABELS: Record<Enums<"capture_source">, string> = {
   web_upload: "Web upload",
   email_attachment: "Insurer email",
   compiled_pdf: "PDF from photos",
+  recording_cut: "Cut from a recording",
 };
 
 export const PROCESSING_LABELS: Record<string, { label: string; tone: Tone }> = {

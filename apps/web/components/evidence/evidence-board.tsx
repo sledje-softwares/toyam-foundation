@@ -122,7 +122,7 @@ export function EvidenceBoard({
   const tileActions =
     canEdit
       ? (f: EvidenceItem) =>
-          f.type === "note" || f.withdrawn ? null : (
+          f.type === "note" || f.withdrawn || f.recording ? null : (
             <>
               <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={setRelevance} iconClassName={TILE_BUTTON} />
               <LabelEditButton evidenceId={f.id} caseRef={caseRef} current={currentIds(f)} options={labelOptions} action={correctLabels} fileName={f.name} iconClassName={TILE_BUTTON} />
@@ -177,10 +177,11 @@ export function EvidenceBoard({
         items={viewer.items}
         openId={viewer.openId}
         onOpenIdChange={viewer.setOpenId}
+        caseRef={caseRef}
         renderActions={
           canEdit
             ? (f) =>
-                f.type === "note" || f.withdrawn ? null : (
+                f.type === "note" || f.withdrawn || f.recording ? null : (
                   <>
                     <RelevanceButton evidenceId={f.id} caseRef={caseRef} notRelevant={f.relevance === "not_relevant"} action={setRelevance} appearance="button" />
                     <LabelEditButton evidenceId={f.id} caseRef={caseRef} current={currentIds(f)} options={labelOptions} action={correctLabels} fileName={f.name} appearance="button" />

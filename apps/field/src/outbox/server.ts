@@ -66,6 +66,10 @@ export interface PostItem {
   exif?: Record<string, unknown>;
   /** D74: videos only — duration, upright size, creation time and the picked file's hash / size / type. */
   media?: MediaInfo;
+  /** D86: recorded parts only (all three together; left out on every other file). */
+  recording_id?: string;
+  recording_part?: number;
+  duration_ms?: number;
 }
 
 export interface PostMessage {

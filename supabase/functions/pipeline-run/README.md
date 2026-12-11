@@ -62,6 +62,10 @@ that throws is logged (`source_failed`) and skipped for the rest of the call.
 
 `mail_analysis` (D77), `compiled_pdf` (D83: operator-requested PDFs of sent photos, `services/pipeline/src/compiled-pdf/`; needs the
 R2 read and write tokens, `COMPILED_PDF=off` turns it off; pdf-lib 1.17.1 is imported from jsDelivr, the self-contained ESM build),
+`recording_cut` (D86 piece C: 48 h after an operator's crop save, one file per crop cut from the recording's parts
+without re-encoding, then every part erased from R2; `services/pipeline/src/recording-cut-job/`, cutter
+`services/pipeline/src/recording-cut/`; needs the R2 **write** token, which it uses for ranged GETs, multipart upload,
+copy and delete (`supabase/functions/_shared/r2/s3.ts`); `RECORDING_CUT=off` turns it off and the jobs stay queued),
 `evidence`.
 
 ## Environment
@@ -85,6 +89,9 @@ Same names as `services/pipeline/src/config.ts` (see `services/pipeline/README.m
 | `ANTHROPIC_API_KEY`, `LABEL_*` | off | As in the container; `LABEL_PROVIDER=manual` is container-only (treated as off) |
 | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_READ_ACCESS_KEY_ID`, `R2_READ_SECRET_ACCESS_KEY` | – | Field files and copies |
 | `OCR_ENGINE` | forced `none` | Server OCR dropped on the edge (D76) |
+| `RECORDING_CUT` | `on` | `off`: recording cut jobs stay queued (D86) |
+| `RECORDING_CUT_MBPS` | `8` (0.5–200) | Assumed R2 throughput each way (MiB/s), to decide whether a crop still fits the run; measure on hosted |
+| `RECORDING_CUT_VERIFY_PARTS` | `on` | `off`: skip re-hashing each part against `evidence.sha256` before cutting (~0.5 s CPU per 200 MB) |
 
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` come from the platform. The service-role key never leaves the function.
 
@@ -114,3 +121,6 @@ Rotate: set the new `PIPELINE_SECRET`, then `select vault.update_secret((select 
   `skipped` for a scan, label jobs left queued without a key; and end to end: evidence insert → trigger →
   `wake_pipeline()` → pg_net → this function → job claimed and completed.
 - Not run: a real model call (no key; Q21), the deadline on hosted, R2 reads from the edge, CPU use of a large PDF.
+- `recording_cut` (D86): tested with fake database + fake R2 (real signer and client) only. Not run on hosted: R2
+  multipart / copy / ranged GET with real credentials, throughput between the function and R2, CPU of a 10-minute crop
+  against the 2 s limit, a real MediaRecorder part.

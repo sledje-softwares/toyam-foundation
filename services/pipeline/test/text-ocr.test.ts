@@ -42,6 +42,8 @@ describe('text_extract (real pdf.js)', () => {
     assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'withdrawn' });
     s = setup(makePdf([['x']]), { deleted_at: '2026-12-08T00:00:00Z' });   // D80
     assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'deleted' });
+    s = setup(makePdf([['x']]), { cropped_out_at: '2026-12-10T00:00:00Z' });   // D86
+    assert.deepEqual(await s.run(job({ stage: 'text_extract' })), { status: 'skipped', reason: 'cropped_out' });
   });
 
   test('hash mismatch fails the job', async () => {
@@ -90,6 +92,13 @@ describe('ocr stage', () => {
     s = setup(createNoneEngine());
     s.db.ocr.push({ id: 'o', evidence_id: 'e1', page_no: 1, engine: 'mlkit_device', text: 'MH12AB1234', blocks: [], mean_confidence: null, is_current: true });
     assert.deepEqual(await s.run(job({ stage: 'ocr' })), { status: 'skipped', reason: 'device_ocr_present' }, 'no confidence reported = present');
+  });
+
+  test('D86: a cropped-out or erased recording part is not read', async () => {
+    let s = setup(createNoneEngine(), { cropped_out_at: '2026-12-10T00:00:00Z' });
+    assert.deepEqual(await s.run(job({ stage: 'ocr' })), { status: 'skipped', reason: 'cropped_out' });
+    s = setup(createNoneEngine(), { cropped_out_at: '2026-12-10T00:00:00Z', content_erased_at: '2026-12-12T00:00:00Z' });
+    assert.deepEqual(await s.run(job({ stage: 'ocr' })), { status: 'skipped', reason: 'erased' });
   });
 
   test('device OCR below the confidence threshold: server OCR runs', async () => {

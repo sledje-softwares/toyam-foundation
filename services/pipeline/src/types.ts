@@ -30,6 +30,8 @@ export interface Evidence {
   size_bytes: number | null;
   withdrawn_at: string | null;
   deleted_at?: string | null;          // D80: deleted by its operator (restore re-queues the skipped jobs)
+  cropped_out_at?: string | null;      // D86: a recording part outside every crop (or erased): not in use
+  content_erased_at?: string | null;   // D86: the part's content was erased after its recording was cut
   template_id: string | null;          // the case's template version
   original_filename?: string | null;
   media_info?: { duration_ms?: number | null } | null;   // D74: videos (may be null)

@@ -49,6 +49,7 @@
         }
       ],
       "expo-document-picker",
+      "./plugins/with-recorder.js",
       [
         "expo-share-intent",
         {

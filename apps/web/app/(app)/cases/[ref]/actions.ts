@@ -149,3 +149,18 @@ export async function restoreEvidenceAction(formData: FormData): Promise<{ error
   revalidatePath("/reports", "layout");
   return { error: null };
 }
+
+const RetryCutInput = z.object({ job_id: z.guid(), case_ref: z.string() });
+
+/** D86: public.retry_recording_cut_job(p_job_id). Orchestrator / admin "try again" on a failed recording cut. */
+export async function retryRecordingCutAction(formData: FormData): Promise<{ error: string | null }> {
+  const me = await requireRole(STAFF_ROLES);
+  if (me.role !== "orchestrator" && me.role !== "admin") return { error: "Only an orchestrator or an admin can retry a cut." };
+  const parsed = RetryCutInput.safeParse({ job_id: formData.get("job_id"), case_ref: formData.get("case_ref") });
+  if (!parsed.success) return { error: "Reload the page and try again." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("retry_recording_cut_job", { p_job_id: parsed.data.job_id });
+  if (error) return { error: mapDbError(error).message };
+  refresh(parsed.data.case_ref);
+  return { error: null };
+}

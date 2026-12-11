@@ -8,13 +8,25 @@ import type { ThreadFile, ThreadRow } from '../../thread/model';
 import { isAwayFromLatest, jumpLabel, unseenCount } from '../../thread/scroll';
 import { colors, s } from '../../theme';
 import { Bubble } from './Bubble';
+import { RecordingBubble } from '../recording/RecordingBubble';
+import type { RecordingView } from '../../recording/group';
 import { EnterItem, PressableScale, Skeleton, ThemedRefreshControl, useNewKeys } from '../ux';
+
+/** D86: what the recording bubbles may do (src/ui/recording/RecordingBubble). */
+export interface RecordingActions {
+  canCrop: (view: RecordingView) => boolean;
+  onCrop: (view: RecordingView) => void;
+  /** Long-press "Delete recording"; null when it cannot be offered for this recording. */
+  deletable: (view: RecordingView) => boolean;
+  onDelete: (view: RecordingView) => void;
+}
 
 type Entry = DayEntry<ThreadRow>;
 
 export function ThreadList({
-  caseId, rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry, footer,
+  caseId, rows, now, width, online, lastOwnKey, loading, refreshing, onRefresh, onOpenImage, onOpenFile, onPending, onRetry, footer, recording,
 }: {
+  recording?: RecordingActions;
   /** D80: a quiet row below the newest message ("Deleted by me · 2"), scrolling with the thread. */
   footer?: ReactElement | null;
   caseId: string;
@@ -74,6 +86,19 @@ export function ThreadList({
       );
     }
     const animate = isNew(item.key);
+    const view = item.row.recording;
+    if (view) {
+      return (
+        <EnterItem animate={animate}>
+          <RecordingBubble
+            row={item.row} view={view} now={now} online={online} onRetry={onRetry}
+            showLabel={!item.row.fromServer || item.row.key === lastOwnKey}
+            canCrop={recording?.canCrop(view) ?? false} onCrop={(v) => recording?.onCrop(v)}
+            onLongPress={recording?.deletable(view) ? (v) => recording.onDelete(v) : undefined}
+          />
+        </EnterItem>
+      );
+    }
     return (
       <EnterItem animate={animate}>
         <Bubble
@@ -82,7 +107,7 @@ export function ThreadList({
         />
       </EnterItem>
     );
-  }, [width, online, now, onOpenImage, onOpenFile, onPending, onRetry, lastOwnKey, isNew]);
+  }, [width, online, now, onOpenImage, onOpenFile, onPending, onRetry, lastOwnKey, isNew, recording]);
 
   const refresh = <ThemedRefreshControl refreshing={refreshing} onRefresh={onRefresh} />;
 

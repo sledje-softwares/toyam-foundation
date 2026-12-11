@@ -34,6 +34,7 @@ import { LocationLine } from "./location-line";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
 import { IntentionAnswer } from "./intention-answer";
+import { RecordingNotes, RecordingPlayer } from "./recording-player";
 
 const NAV_BTN =
   "inline-flex size-11 items-center justify-center rounded-md text-text-muted hover:bg-slate-100 hover:text-text disabled:cursor-not-allowed disabled:opacity-40 sm:size-9";
@@ -231,22 +232,23 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
       </span>,
     ],
     ["Uploaded by", f.uploader ?? "—"],
+    ...(f.cutFrom ? ([["Cut from", `a recording${f.uploader ? ` by ${f.uploader}` : ""}`]] as [string, React.ReactNode][]) : []),
     ...(compiledLine(f) ? ([["Made from", compiledLine(f)!.replace(/^Made from /, "")]] as [string, React.ReactNode][]) : []),
     ["Captured", f.capturedAt ? formatDmyHm(f.capturedAt) : "—"],
     ["Received", formatDmyHm(f.server_received_at)],
     ...(f.taskTitle ? ([["Task", f.taskTitle]] as [string, React.ReactNode][]) : []),
     ["Type", [f.mime, fileSize(size)].filter(Boolean).join(" · ") || "—"],
-    ...(f.type === "video" && formatClipDuration(f.media?.durationMs)
+    ...((f.type === "video" || f.recording) && formatClipDuration(f.media?.durationMs)
       ? ([["Length", formatClipDuration(f.media?.durationMs)]] as [string, React.ReactNode][])
       : []),
     ...(ready ? ([["Showing", servedLabel(ready.variant, ready.variant === "original" ? null : ready.naturalWidth)]] as [string, React.ReactNode][]) : []),
   ];
   return (
     <div className="text-sm">
-      {(actions || f.type !== "note") && (
+      {(actions || (f.type !== "note" && !f.recording)) && (
         <div role="toolbar" aria-label="File actions" className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
           {actions}
-          {f.type !== "note" && (
+          {f.type !== "note" && !f.recording && (
             <>
               <a href={fileHref("evidence", f.id, { download: true })} className={buttonClass("secondary")}>
                 <Icon name="download" />
@@ -378,7 +380,7 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
               <dd className="min-w-0 break-words">{v}</dd>
             </div>
           ))}
-          {sha && (
+          {sha && !f.recording && (
             <div className="contents">
               <dt className="text-text-muted">SHA-256</dt>
               <dd className="flex min-w-0 flex-wrap items-center gap-1">
@@ -432,6 +434,7 @@ export function EvidenceViewer({
   onOpenIdChange,
   renderActions,
   renderExtra,
+  caseRef,
 }: {
   items: EvidenceItem[];
   openId: string | null;
@@ -440,6 +443,8 @@ export function EvidenceViewer({
   renderActions?: (f: EvidenceItem) => React.ReactNode;
   /** A last block in the details (e.g. a planned-feature note). */
   renderExtra?: (f: EvidenceItem) => React.ReactNode;
+  /** For the recording block's Retry (D86). */
+  caseRef?: string;
 }) {
   const index = openId ? items.findIndex((f) => f.id === openId) : -1;
   const f = index >= 0 ? items[index] : null;
@@ -509,10 +514,24 @@ export function EvidenceViewer({
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:overflow-hidden">
             <div className="h-[45dvh] sm:h-[55vh] lg:h-full">
-              <Stage key={f.id} f={f} zoomed={zoomed} setZoomed={setZoomed} ready={shownReady} onReady={(r) => setReady({ id: f.id, r })} />
+              {f.recording ? (
+                <RecordingPlayer key={f.id} f={f} />
+              ) : (
+                <Stage key={f.id} f={f} zoomed={zoomed} setZoomed={setZoomed} ready={shownReady} onReady={(r) => setReady({ id: f.id, r })} />
+              )}
             </div>
             <aside aria-label="File details" className="animate-fade-in border-border lg:overflow-y-auto lg:border-l" key={`d-${f.id}`}>
-              <Details f={f} ready={shownReady} actions={renderActions?.(f)} extra={renderExtra?.(f)} />
+              <Details f={f} ready={shownReady} actions={renderActions?.(f)} extra={
+                  f.recording ? (
+                    <>
+                      <RecordingNotes f={f} caseRef={caseRef ?? ""} />
+                      {renderExtra?.(f)}
+                    </>
+                  ) : (
+                    renderExtra?.(f)
+                  )
+                }
+              />
             </aside>
           </div>
         </div>

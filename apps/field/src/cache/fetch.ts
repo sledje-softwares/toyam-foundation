@@ -11,6 +11,8 @@ import type { ProcState, ServerFile } from '../thread/model';
 import type { LocationRow } from '../../../../supabase/functions/_shared/location/line.ts';
 import { attachInfo, labelRowsFromView, type CommentRow, type FieldLabelViewRow } from '../thread/info';
 import type { CaseHeader, Msg, ThreadFiles } from './caseCache';
+import { serverStates } from '../recording/group';
+import type { RecordingServerState } from '../recording/types';
 
 export async function fetchCaseList(): Promise<CaseRow[] | null> {
   const { data, error } = await supabase.rpc('field_case_list');
@@ -105,7 +107,9 @@ export function toLocationRow(r: LocationDbRow): LocationRow {
   };
 }
 
-export async function fetchThreadFiles(caseId: string, previous: readonly ServerFile[] = []): Promise<ThreadFiles | null> {
+export async function fetchThreadFiles(
+  caseId: string, previous: readonly ServerFile[] = [], prevStates: readonly RecordingServerState[] = [],
+): Promise<ThreadFiles | null> {
   // D80: own deleted files come back too (RLS lets the sender read them, for "Deleted by me"); mergeThread leaves
   // them out of the thread. Before 20261208200000 the read is repeated without deleted_at (nothing deleted).
   const evidence = (columns: string) => supabase
@@ -116,7 +120,7 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     .is('withdrawn_at', null)
     .order('created_at', { ascending: true })
     .limit(1000);
-  const [ev0, proc, st, lab, com, vid, loc] = await Promise.all([
+  const [ev0, proc, st, lab, com, vid, loc, rec] = await Promise.all([
     evidence(EVIDENCE_COLUMNS),
     supabase.from('v_evidence_processing').select('evidence_id, state').eq('case_id', caseId).limit(2000),
     supabase.rpc('case_thread_state', { p_case_id: caseId }),
@@ -143,6 +147,14 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     // D79: the location line's columns in a read of their own (capture_place / capture_time_source arrive with
     // 20261208100000; before that the read is retried without them below)
     readLocations(caseId, LOCATION_COLUMNS),
+    // D86: recording columns in a read of their own (20261210110000), so the thread still loads before the migration;
+    // a failed read keeps the recording fields of `previous`
+    supabase
+      .from('evidence')
+      .select(RECORDING_COLUMNS)
+      .eq('case_id', caseId)
+      .not('recording_id', 'is', null)
+      .limit(2000),
   ]);
   const ev = await readEvidenceWithFallback(ev0 as EvidenceRead, (cols) => evidence(cols) as unknown as PromiseLike<EvidenceRead>);
   if (ev.error) return null;
@@ -169,6 +181,12 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
       if (typeof d === 'number' && Number.isFinite(d) && d > 0) durations.set(String(r.id), d);
     }
   }
+  const recFields = new Map<string, RecordingFields>();
+  if (rec.error) {
+    for (const p of previous) if (p.recording_id) recFields.set(p.id, pickRecording(p));
+  } else {
+    for (const r of (rec.data ?? []) as unknown as (RecordingFields & { id: string })[]) recFields.set(String(r.id), pickRecording(r));
+  }
   type Row = {
     id: string; message_id: string; evidence_type: string; mime_type: string | null; size_bytes: number | null;
     original_filename: string | null; sha256: string | null; evidence_derivatives: { width: number }[] | null;
@@ -193,7 +211,9 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     created_at: r.created_at ?? null,
     deleted_at: r.deleted_at ?? null,
     ...(locations.has(String(r.id)) ? { location: locations.get(String(r.id)) } : {}),
+    ...(recFields.get(String(r.id)) ?? {}),
   }));
+  const recordings = recFields.size === 0 ? [] : await fetchRecordingStates([...new Set([...recFields.values()].map((r) => r.recording_id!))], prevStates);
   const withInfo = attachInfo(
     files,
     labels.error ? null : labelRowsFromView((labels.data ?? []) as unknown as FieldLabelViewRow[]),
@@ -201,7 +221,34 @@ export async function fetchThreadFiles(caseId: string, previous: readonly Server
     previous,
   );
   const row = Array.isArray(st.data) ? (st.data[0] as { staff_last_read_at?: string | null } | undefined) : undefined;
-  return { files: withInfo, staff_last_read_at: row?.staff_last_read_at ?? null };
+  return { files: withInfo, staff_last_read_at: row?.staff_last_read_at ?? null, recordings };
+}
+
+type RecordingFields = Pick<ServerFile, 'recording_id' | 'recording_part' | 'recording_duration_ms' | 'cropped_out_at' | 'content_erased_at'>;
+const RECORDING_COLUMNS = 'id, recording_id, recording_part, recording_duration_ms, cropped_out_at, content_erased_at';
+
+const pickRecording = (r: RecordingFields): RecordingFields => ({
+  recording_id: r.recording_id ?? null,
+  recording_part: typeof r.recording_part === 'number' ? r.recording_part : null,
+  recording_duration_ms: typeof r.recording_duration_ms === 'number' ? r.recording_duration_ms : null,
+  cropped_out_at: r.cropped_out_at ?? null,
+  content_erased_at: r.content_erased_at ?? null,
+});
+
+/**
+ * D86: the latest crop save and the cut job of each recording (recording_crops / recording_cut_jobs, own rows under
+ * RLS). A failed read keeps what was known before (`prev`).
+ */
+async function fetchRecordingStates(ids: string[], prev: readonly RecordingServerState[]): Promise<RecordingServerState[]> {
+  const [c, j] = await Promise.all([
+    supabase.from('recording_crops').select('recording_id, crops, client_crop_id, created_at, seq').in('recording_id', ids)
+      .order('seq', { ascending: false }).limit(500),
+    supabase.from('recording_cut_jobs').select('recording_id, status, due_at').in('recording_id', ids).limit(500),
+  ]);
+  if (c.error || j.error) return prev.filter((s) => ids.includes(s.recording_id));
+  type CropRow = { recording_id: string; crops: unknown; client_crop_id: string | null; created_at: string | null; seq: number | null };
+  type JobRow = { recording_id: string; status: string | null; due_at: string | null };
+  return serverStates((c.data ?? []) as unknown as CropRow[], (j.data ?? []) as unknown as JobRow[]);
 }
 
 /**

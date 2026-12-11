@@ -473,3 +473,44 @@ describe('evidence-view variants', () => {
     assert.equal(r.status, 503);
   });
 });
+
+describe('evidence-view: erased recording parts (D86)', () => {
+  const erased = (over: Partial<EvidenceRow> = {}) => r2Row({
+    evidence_type: 'video', mime_type: 'video/mp4', storage_path: evidenceKey(CASE, TASK, SHA, 'mp4'),
+    content_erased_at: '2026-12-12T10:00:00Z', ...over,
+  });
+  it('a request for erased files only: 410 gone, nothing signed, no copy looked up', async () => {
+    for (const variant of ['original', 'w512', 'w1024']) {
+      const { gw, calls } = fakeGateway({ evidence: [erased()], derivatives: [copyRow({ width: 512, storage_path: copyKey(512, COPY512), sha256: COPY512 })] });
+      const r = await post(gw, { evidence_ids: [E1], variant });
+      assert.equal(r.status, 410, variant);
+      assert.deepEqual(r.body, { ok: false, error: { code: 'gone', message: 'This part of the recording was erased after the operator cropped the recording.' } });
+      assert.ok(!JSON.stringify(r.body).includes('X-Amz'), 'no link');
+      assert.ok(!calls.some((c) => c.fn === 'selectDerivatives'), 'the frame is not served either');
+    }
+  });
+  it('the same answer for every caller the row is visible to (staff and field: RLS only decides visibility)', async () => {
+    for (const uid of ['staff-user', 'field-user']) {
+      const r = await post(fakeGateway({ evidence: [erased()], uid }).gw, { evidence_ids: [E1] });
+      assert.equal(r.status, 410);
+    }
+  });
+  it('mixed with files in use: 200, the erased id is answered gone, the others get links', async () => {
+    const { gw } = fakeGateway({ evidence: [erased({ id: E1 }), r2Row({ id: E2 })] });
+    const r = await post(gw, { evidence_ids: [E1, E2] });
+    assert.equal(r.status, 200);
+    assert.deepEqual(files(r)[0], { kind: 'evidence', id: E1, error: 'gone' });
+    assert.ok(typeof files(r)[1].url === 'string');
+  });
+  it('gone is answered before the R2 configuration is needed; an invisible erased row stays not_found', async () => {
+    const r = await post(fakeGateway({ evidence: [erased()] }).gw, { evidence_ids: [E1] }, null);
+    assert.equal(r.status, 410);
+    const hidden = await post(fakeGateway({ evidence: [] }).gw, { evidence_ids: [E1] });
+    assert.deepEqual(files(hidden)[0], { kind: 'evidence', id: E1, error: 'not_found' });
+  });
+  it('a row without the column (older database) is served as before', async () => {
+    const r = await post(fakeGateway({ evidence: [r2Row({ content_erased_at: undefined })] }).gw, { evidence_ids: [E1] });
+    assert.equal(r.status, 200);
+    assert.ok(typeof files(r)[0].url === 'string');
+  });
+});

@@ -30,10 +30,11 @@ function gateway(authHeader: string): Gateway {
       return error || !data.user ? null : data.user.id;
     },
     async selectEvidence(ids) {
-      const { data, error } = await caller
-        .from('evidence')
-        .select('id, case_id, evidence_type, storage_backend, storage_path, mime_type, original_filename, cloud_purged_at, sha256, size_bytes')
-        .in('id', ids);
+      const cols = 'id, case_id, evidence_type, storage_backend, storage_path, mime_type, original_filename, cloud_purged_at, sha256, size_bytes';
+      // D86 column; a database without 20261210110000 answers 42703: read the rest as before
+      const first = await caller.from('evidence').select(`${cols}, content_erased_at`).in('id', ids);
+      if (first.error?.code !== '42703') return { data: first.data, error: first.error };
+      const { data, error } = await caller.from('evidence').select(cols).in('id', ids);
       return { data, error };
     },
     async selectAttachments(ids) {

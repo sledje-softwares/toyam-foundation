@@ -75,3 +75,28 @@ describe("EvidenceThumb for videos (D74)", () => {
     expect(unknown).toContain('aria-label="View CCTV gate.mp4, video"');
   });
 });
+
+// D86: a recording tile (audio, no picture) shows a microphone and its length; the tile names parts or the crop.
+describe("recording tiles", () => {
+  const rec = (over: Partial<EvidenceItem> = {}) =>
+    item({
+      type: "audio",
+      mime: "audio/mp4",
+      name: "Audio recording",
+      file: null,
+      media: { durationMs: 165_000 },
+      recording: { recordingId: "r1", kind: "whole", cropNo: null, partCount: 3, lengthMs: 165_000, segments: [], anchorId: "e1", line: null, cutting: null, jobId: null, canRetry: false, parts: [] },
+      ...over,
+    });
+  it("shows the length and the parts line, with no per-file open / download buttons", () => {
+    const html = renderToStaticMarkup(<EvidenceTile item={rec()} onOpen={() => {}} />);
+    expect(html).toContain("2:45");
+    expect(html).toContain("3 parts · 2:45");
+    expect(html).not.toContain("Open original");
+  });
+  it("flags a failed cut", () => {
+    const f = rec();
+    const html = renderToStaticMarkup(<EvidenceTile item={{ ...f, recording: { ...f.recording!, cutting: "failed" } }} onOpen={() => {}} />);
+    expect(html).toContain("Cutting failed");
+  });
+});

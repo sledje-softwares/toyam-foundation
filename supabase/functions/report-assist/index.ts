@@ -84,10 +84,14 @@ function gateway(authHeader: string): Gateway {
       return { data, error };
     },
     async suggestions(caseId) {
-      const { data, error } = await caller
+      const base = () => caller
         .from('field_suggestions').select('evidence_id, field_id, value, status, evidence!inner(case_id, withdrawn_at, deleted_at, relevance)')
         .eq('evidence.case_id', caseId).is('evidence.withdrawn_at', null).is('evidence.deleted_at', null).neq('evidence.relevance', 'not_relevant').neq('status', 'rejected')
         .limit(MAX_ROWS);
+      // D86: not from recording parts cut away (cropped out / erased); a database without the column (42703): as before
+      let res = await base().is('evidence.cropped_out_at', null);
+      if (res.error?.code === '42703') res = await base();
+      const { data, error } = res;
       return { data: data?.map((r) => ({ evidence_id: r.evidence_id, field_id: r.field_id, value: r.value, status: r.status })) ?? null, error };
     },
     async verdicts(caseId) {
@@ -103,13 +107,17 @@ function gateway(authHeader: string): Gateway {
       return { data, error };
     },
     async evidence(caseId) {
-      const { data, error } = await caller
+      const cols = 'id, case_id, evidence_type, relevance, withdrawn_at, deleted_at, server_received_at, device_captured_at, original_filename, task_id';
+      const base = (c: string) => caller
         .from('evidence')
-        .select('id, case_id, evidence_type, relevance, withdrawn_at, deleted_at, server_received_at, device_captured_at, original_filename, task_id')
-        .eq('case_id', caseId).is('withdrawn_at', null).is('deleted_at', null).neq('relevance', 'not_relevant').neq('evidence_type', 'note')
-        .order('server_received_at', { ascending: true }).order('id', { ascending: true })
-        .limit(MAX_ROWS);
-      return { data, error };
+        .select(c)
+        .eq('case_id', caseId).is('withdrawn_at', null).is('deleted_at', null).neq('relevance', 'not_relevant').neq('evidence_type', 'note');
+      const order = (q: ReturnType<typeof base>) => q.order('server_received_at', { ascending: true }).order('id', { ascending: true }).limit(MAX_ROWS);
+      // D86: recording parts cut away (cropped out / erased) are not in use; a database without the column (42703): as before
+      const first = await order(base(`${cols}, cropped_out_at`).is('cropped_out_at', null));
+      if (first.error?.code !== '42703') return { data: first.data as any, error: first.error };
+      const { data, error } = await order(base(cols));
+      return { data: data as any, error };
     },
     async labels(ids) {
       const base = 'evidence_id, category_id, is_active, description, transcript, transcript_en, source, created_at';

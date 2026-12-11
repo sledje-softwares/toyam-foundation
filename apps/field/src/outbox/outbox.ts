@@ -70,6 +70,12 @@ export interface OutboxDeps {
    * place yet, at most MAX_PLACE_TRIES times. Left out = no lookups (coordinates only).
    */
   lookupPlace?: (latitude: number, longitude: number) => Promise<string | null>;
+  /**
+   * D86: a stored recorded part (`file.recording` set) is offered here before its sandbox file is deleted. True = the
+   * retained-recordings store moved the file into its own folder (the outbox no longer owns it); false / a throw = the
+   * file is deleted as usual. Left out = parts are deleted like every other file.
+   */
+  retainFile?: (item: OutboxItem, file: OutboxFile) => Promise<boolean>;
   /** Wake-up timer for backoff; returns a cancel function. */
   schedule?: (ms: number, fn: () => void) => () => void;
   log?: (msg: string) => void;
@@ -80,8 +86,9 @@ const META_SUCCESS = 'last_success_at';
 const META_PROMPT = 'last_prompt_at';
 
 export class Outbox {
-  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr' | 'prepareVideo' | 'lookupPlace'>> & {
+  private d: Required<Omit<OutboxDeps, 'deviceId' | 'makeCopies' | 'readOcr' | 'prepareVideo' | 'lookupPlace' | 'retainFile'>> & {
     deviceId: string | null;
+    retainFile?: OutboxDeps['retainFile'];
     makeCopies?: OutboxDeps['makeCopies'];
     readOcr?: OutboxDeps['readOcr'];
     prepareVideo?: OutboxDeps['prepareVideo'];
@@ -642,6 +649,9 @@ export class Outbox {
       await this.save(it);
       for (const f of it.files) {
         if (this.ocrWaitsForOriginal(f)) continue; // device OCR reads the original; deleted after the read
+        // D86: a recorded part stays on the phone while its task is open (cropping works offline); the retained store
+        // takes the file over (moves it out of the sandbox) or says no, and then it is deleted as usual
+        if (f.recording && this.d.retainFile && (await this.d.retainFile(it, f).catch(() => false))) continue;
         await this.d.removeFile(f.local_path).catch(() => {});
       }
       this.failures = 0;
@@ -1050,10 +1060,28 @@ export function toPostMessage(it: OutboxItem): PostMessage {
       ...(f.exif ? { exif: f.exif } : {}),
       // D74: duration, upright size, creation time and the picked file's hash / size / type (videos only)
       ...(f.evidence_type === 'video' && f.video?.media ? { media: f.video.media } : {}),
+      // D86: a recorded part names its recording, its place in it and its length (checked by post_thread_message)
+      ...recordingKeys(f),
       // device OCR goes separately through record_device_ocr (checked), never in p_items
     })),
   };
 }
+
+/**
+ * D86: `recording_id` / `recording_part` / `duration_ms` of a recorded part, or nothing. Only a well-formed recording
+ * (UUID, whole part >= 1, duration 1..3 600 000 ms, audio / video captured in the app) is sent: anything else would make
+ * post_thread_message refuse the whole message (22023), so a broken one goes as a plain file instead.
+ */
+export function recordingKeys(f: Pick<OutboxFile, 'recording' | 'evidence_type' | 'capture_source'>): { recording_id?: string; recording_part?: number; duration_ms?: number } {
+  const r = f.recording;
+  if (!r || (f.evidence_type !== 'audio' && f.evidence_type !== 'video') || f.capture_source !== 'camera') return {};
+  if (!UUID_RE.test(r.id) || !Number.isInteger(r.part) || r.part < 1 || r.part > 10_000) return {};
+  const d = Math.round(r.duration_ms);
+  if (!Number.isFinite(d) || d < 1 || d > 3_600_000) return {};
+  return { recording_id: r.id.toLowerCase(), recording_part: r.part, duration_ms: d };
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** device_info goes into jsonb: primitives only, well-formed text, bounded (SEC-IN-10). */
 function cleanDeviceInfo(info: Record<string, unknown>): Record<string, string | number | boolean> {

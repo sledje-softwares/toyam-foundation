@@ -13,7 +13,7 @@ function text(status: number, message: string) {
   return new NextResponse(message, { status, headers: { ...NO_STORE, "Content-Type": "text/plain; charset=utf-8" } });
 }
 
-const STATUS: Record<string, number> = { not_found: 404, no_file: 404, archived: 410, unauthorized: 401, rate_limited: 429, storage_not_configured: 503 };
+const STATUS: Record<string, number> = { not_found: 404, no_file: 404, archived: 410, gone: 410, unauthorized: 401, rate_limited: 429, storage_not_configured: 503 };
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ kind: string; id: string }> }) {
   const { kind, id } = await params;

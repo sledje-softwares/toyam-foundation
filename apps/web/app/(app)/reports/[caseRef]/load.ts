@@ -14,6 +14,8 @@ import {
 } from "@/lib/reports";
 import type { Enums } from "@/lib/database.types";
 import { toCachedFile } from "@/lib/file-cache/view-core";
+import { loadRecordingMeta, RECORDING_COLS, recordingColsMissing, withCroppedOutFilter } from "@/lib/recordings-load";
+import { collapseRecordings, recordingItemFields } from "@/lib/recordings";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, compiledPages, intentionFromLabels, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
@@ -108,16 +110,18 @@ const PLACEHOLDER = /\[to be confirmed/i;
 async function loadIntentionGaps(supabase: Supabase, caseId: string): Promise<IntentionGap[]> {
   const [tasksRes, filesRes] = await Promise.all([
     supabase.from("tasks").select("id, title, status, intention").eq("case_id", caseId).neq("status", "cancelled").not("intention", "is", null).limit(200),
-    supabase
-      .from("evidence")
-      .select("id, task_id, evidence_labels(source, is_active, created_at, intention_answered, intention_note)")
-      .eq("case_id", caseId)
-      .is("withdrawn_at", null)
-      .is("deleted_at", null) // D80: a file its operator deleted answers nothing
-      .neq("relevance", "not_relevant")
-      .neq("evidence_type", "note")
-      .not("task_id", "is", null)
-      .limit(1000),
+    withCroppedOutFilter((ex) => {
+      const q = supabase
+        .from("evidence")
+        .select("id, task_id, evidence_labels(source, is_active, created_at, intention_answered, intention_note)")
+        .eq("case_id", caseId)
+        .is("withdrawn_at", null)
+        .is("deleted_at", null) // D80: a file its operator deleted answers nothing
+        .neq("relevance", "not_relevant")
+        .neq("evidence_type", "note")
+        .not("task_id", "is", null);
+      return (ex ? q.is("cropped_out_at", null) : q).limit(1000); // D86: cropped-out recording parts answer nothing
+    }),
   ]);
   if (tasksRes.error || filesRes.error || !tasksRes.data?.length) return [];
   const files: IntentionGapFile[] = (filesRes.data ?? []).map((e) => {
@@ -173,10 +177,17 @@ const PANEL_EVIDENCE_NO_TRANSCRIPT = PANEL_EVIDENCE_NO_TRANSLATION.replace(" tra
  * (inactive ones too): the labels shown are the active ones, the AI description / transcript come from the newest LLM row.
  */
 async function loadPanelEvidence(supabase: Supabase, caseId: string) {
-  const query = (cols: typeof PANEL_EVIDENCE) =>
+  // D86: recording parts carry their recording columns (cropped-out parts are read too: they only count for the timeline
+  // and collapseRecordings drops them); before the migration the whole read repeats without them.
+  const r = await loadPanelEvidenceCols(supabase, caseId, true);
+  return recordingColsMissing(r.error) ? loadPanelEvidenceCols(supabase, caseId, false) : r;
+}
+
+async function loadPanelEvidenceCols(supabase: Supabase, caseId: string, recording: boolean) {
+  const query = (plain: typeof PANEL_EVIDENCE) =>
     supabase
       .from("evidence")
-      .select(cols)
+      .select((recording ? plain.replace(" relevance,", ` relevance,${RECORDING_COLS}`) : plain) as typeof PANEL_EVIDENCE)
       .eq("case_id", caseId)
       .is("withdrawn_at", null)
       .is("deleted_at", null) // D80
@@ -270,27 +281,33 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
   const allFieldIds = sections.flatMap((s) => s.fields.map((f) => f.id));
   const [matchesRes, suggestionsRes] = allFieldIds.length
     ? await Promise.all([
-        supabase
-          .from("evidence_field_matches")
-          .select("evidence_id, field_id, score, model, evidence!inner(case_id, deleted_at)")
-          .eq("evidence.case_id", c.id)
-          .is("evidence.deleted_at", null) // D80
-          .in("field_id", allFieldIds)
-          .gte("score", MATCH_MIN_SCORE)
-          .limit(5000),
-        supabase
-          .from("field_suggestions")
-          .select("field_id, evidence!inner(case_id, deleted_at)")
-          .eq("evidence.case_id", c.id)
-          .is("evidence.deleted_at", null) // D80
-          .in("field_id", allFieldIds)
-          .eq("status", "pending")
-          .limit(5000),
+        withCroppedOutFilter((ex) => {
+          const q = supabase
+            .from("evidence_field_matches")
+            .select("evidence_id, field_id, score, model, evidence!inner(case_id, deleted_at)")
+            .eq("evidence.case_id", c.id)
+            .is("evidence.deleted_at", null) // D80
+            .in("field_id", allFieldIds)
+            .gte("score", MATCH_MIN_SCORE);
+          return (ex ? q.is("evidence.cropped_out_at", null) : q).limit(5000); // D86
+        }),
+        withCroppedOutFilter((ex) => {
+          const q = supabase
+            .from("field_suggestions")
+            .select("field_id, evidence!inner(case_id, deleted_at)")
+            .eq("evidence.case_id", c.id)
+            .is("evidence.deleted_at", null) // D80
+            .in("field_id", allFieldIds)
+            .eq("status", "pending");
+          return (ex ? q.is("evidence.cropped_out_at", null) : q).limit(5000); // D86
+        }),
       ])
     : [null, null];
   const processing = new Map((processingRes.data ?? []).map((p) => [p.evidence_id, p.state]));
 
-  const files: PanelFile[] = (evidenceRes.data ?? []).map((e) => {
+  // D86: one entry per recording / crop instead of one per part (cropped-out parts drop out here).
+  const recordingMeta = await loadRecordingMeta(supabase, c.id);
+  const mappedFiles: PanelFile[] = (evidenceRes.data ?? []).map((e) => {
     const labels = (e.evidence_labels ?? []).filter((l) => l.is_active);
     return {
       id: e.id,
@@ -332,8 +349,10 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       // D74: a video's length for its tile (null for other types and older APKs).
       media: e.evidence_type === "video" ? parseVideoMedia(e.media_info) : null,
       compiledPages: compiledPages(e.capture_source, e.device_info),
+      ...recordingItemFields(e),
     };
   });
+  const files: PanelFile[] = collapseRecordings(mappedFiles, recordingMeta);
 
   const matches = matchesRes?.data ?? [];
   const suggestions = suggestionsRes?.data ?? [];

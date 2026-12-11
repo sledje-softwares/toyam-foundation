@@ -343,3 +343,16 @@ describe('draft bundle: task intentions (D84)', () => {
     assert.ok(draftSystem(tpl).includes('# Field tasks'));
   });
 });
+
+describe('assist context: recording parts cut away (D86)', () => {
+  it('usableEvidence leaves out cropped-out / erased parts, keeps the crop files and rows without the column', async () => {
+    const { usableEvidence } = await import('../../../supabase/functions/_shared/assist/context.ts');
+    const base = { case_id: CASE, relevance: 'relevant', withdrawn_at: null, deleted_at: null, server_received_at: '2026-12-10T10:00:00Z' };
+    const rows = [
+      { ...base, id: 'part-1', evidence_type: 'video', cropped_out_at: '2026-12-10T11:00:00Z' },
+      { ...base, id: 'part-2', evidence_type: 'video', cropped_out_at: null },
+      { ...base, id: 'crop-1', evidence_type: 'video' },
+    ];
+    assert.deepEqual(usableEvidence(rows, CASE).map((e) => e.id), ['crop-1', 'part-2']);
+  });
+});

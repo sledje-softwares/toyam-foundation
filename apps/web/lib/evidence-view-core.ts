@@ -83,6 +83,7 @@ const MESSAGES: Record<string, string> = {
   storage_not_configured: "File storage is not available yet. Try again later.",
   not_found: "This file does not exist or you cannot open it.",
   no_file: "This entry is a note; there is no file to open.",
+  gone: "Erased after the operator's crop",
   archived: "This file has been moved to the long-term archive. Ask an admin for a copy.",
   unavailable: "A link to this file could not be made. Try again.",
 };

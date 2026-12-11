@@ -182,6 +182,10 @@ describe('label stage: input', () => {
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'withdrawn' });
     s.db.evidence.set('e1', evidence({ deleted_at: '2026-12-08T10:00:00Z' }));   // D80
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'deleted' });
+    s.db.evidence.set('e1', evidence({ evidence_type: 'video', cropped_out_at: '2026-12-10T10:00:00Z' }));   // D86
+    assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'cropped_out' });
+    s.db.evidence.set('e1', evidence({ evidence_type: 'video', cropped_out_at: '2026-12-10T10:00:00Z', content_erased_at: '2026-12-12T10:00:00Z' }));
+    assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'erased' });
     s.db.evidence.set('e1', evidence({ evidence_type: 'audio', mime_type: 'audio/m4a' }));
     assert.deepEqual(await s.run(job()), { status: 'skipped', reason: 'unsupported_type_audio' });
     assert.deepEqual(await s.run(job({ evidence_id: 'nope' })), { status: 'skipped', reason: 'evidence_not_found' });

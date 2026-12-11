@@ -30,6 +30,8 @@ export interface EvidenceRow {
   cloud_purged_at: string | null;
   sha256: string | null;
   size_bytes: number | null;
+  /** D86: set when the content was erased after its recording was cut (optional: older databases have no column). */
+  content_erased_at?: string | null;
 }
 export interface AttachmentRow {
   id: string;
@@ -113,6 +115,7 @@ interface Target {
 }
 
 function evidenceTarget(r: EvidenceRow): Target | FileErrorCode {
+  if (r.content_erased_at) return 'gone'; // D86: erased after a crop; nothing is signed (neither the file nor its frame)
   if (!r.storage_path) return 'no_file'; // a note
   if (r.cloud_purged_at) return 'archived'; // D13: only the archive copy is left
   const ext = keyExt(r.storage_path);
@@ -259,6 +262,11 @@ export async function handleEvidenceView(
     const r = atById.get(id);
     const t = r ? attachmentTarget(r) : 'not_found';
     plan.push(typeof t === 'string' ? { kind: 'attachment', id, error: t } : t);
+  }
+  // D86: every asked-for file was erased after a crop: 410 for the whole request (a single-file open gets a clear
+  // status); in a mixed request the erased ids are answered `gone` one by one.
+  if (plan.length > 0 && plan.every((p) => 'error' in p && p.error === 'gone')) {
+    return err(fail(410, 'gone', 'This part of the recording was erased after the operator cropped the recording.'));
   }
   if (!r2 && plan.some((p) => 'store' in p && p.store === 'r2')) {
     gw.logError('R2 is not configured');

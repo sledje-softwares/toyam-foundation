@@ -20,12 +20,13 @@ import { canCompleteOnCase, canManageTask, canReassignOnCase, editDefaults } fro
 import { cancelTaskAction, reassignTaskAction, updateTaskAction } from "./actions";
 import { setTaskIntentionAction } from "./intention-actions";
 import { IntentionCard } from "@/components/tasks/intention-card";
-import { loadOperators } from "../new/load";
+import { loadCasePlace, loadOperators } from "../new/load";
 import { atItemLimit, availableSourceItems } from "@/lib/task-checklist";
 import { decidedSummary, openRows } from "@/lib/mail-suggestions";
 import { loadMailSuggestions } from "@/lib/mail-suggestions-load";
 import { MailSuggestionsPanel } from "@/components/mail-suggestions/mail-suggestions-panel";
 import { ChecklistList, type ChecklistRow } from "./checklist-list";
+import { withCroppedOutFilter } from "@/lib/recordings-load";
 import { loadInsurerFiles, loadTaskShares } from "@/lib/insurer-files-load";
 import { SharedFilesPanel } from "@/components/tasks/shared-files-panel";
 import { shareTaskFilesAction, unshareTaskFileAction } from "./share-actions";
@@ -94,7 +95,10 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
       ? supabase.from("tasks").select("id, title, kind, status").eq("id", t.parent_task_id).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from("tasks").select("id, title, kind, status, created_at").eq("parent_task_id", id).order("created_at"),
-    supabase.from("evidence").select("id", { count: "exact", head: true }).eq("task_id", id).is("withdrawn_at", null).is("deleted_at", null),
+    withCroppedOutFilter((ex) => {
+      const q = supabase.from("evidence").select("id", { count: "exact", head: true }).eq("task_id", id).is("withdrawn_at", null).is("deleted_at", null);
+      return ex ? q.is("cropped_out_at", null) : q;
+    }),
   ]);
 
   const items = checklistRes.data ?? [];
@@ -119,7 +123,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const canReassign = manage && canReassignOnCase(c.status);
   // Completing is refused on submitted / closed / cancelled cases too (left-over work there is cancelled).
   const canComplete = manage && canCompleteOnCase(c.status);
-  const operators = canReassign ? await loadOperators(supabase, now) : null;
+  const [operators, casePlace] = canReassign ? await Promise.all([loadOperators(supabase, now), loadCasePlace(supabase, c.id)]) : [null, ""];
   const otherOperators = (operators ?? []).filter((o) => o.id !== t.assignee?.id);
 
   // D57: checklist editing on open tasks the user manages (the database re-checks all of it).
@@ -232,7 +236,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                 )}
                 {canReassign &&
                   (operators ? (
-                    <ReassignTaskForm taskId={t.id} operators={otherOperators} action={reassignTaskAction} />
+                    <ReassignTaskForm taskId={t.id} operators={otherOperators} place={`${casePlace}\n${t.location_text ?? ""}`} action={reassignTaskAction} />
                   ) : (
                     <p className="text-sm text-danger">The operators could not be loaded.</p>
                   ))}

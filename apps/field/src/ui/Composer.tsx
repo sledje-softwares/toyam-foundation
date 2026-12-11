@@ -12,6 +12,7 @@ import { buildNewItems, fileCountLine, MAX_FILES_PER_MESSAGE, MAX_TEXT, NO_TASK_
 import { videoEngine } from '../media/native';
 import { CaptureError, discardPrepared, preparePicked, prepareScanPage, type Picked } from '../capture/prepare';
 import { ensureMediaLocationPermission } from '../capture/placeNative';
+import { recorderAvailable } from '../recorder/runtime';
 import { useCaptureContext } from '../capture/useCaptureContext';
 import { scanner, type ScannedPage } from '../scan/native';
 import { colors, radius, s, space, typo } from '../theme';
@@ -103,6 +104,12 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
     setMenu(false);
     if (attach.kind !== 'ready' || !guardCapture()) return;
     router.push({ pathname: '/camera', params: { caseId, taskId: attach.taskId } });
+  }
+
+  function openRecord() {
+    setMenu(false);
+    if (attach.kind !== 'ready') return;
+    router.push({ pathname: '/record', params: { caseId, taskId: attach.taskId } });
   }
 
   async function removeFile(f: PreparedFile) {
@@ -217,6 +224,7 @@ export function Composer({ caseId, taskId, refreshKey }: { caseId: string; taskI
       </View>
       <BottomSheet visible={menu} onClose={() => setMenu(false)} title="Add to the message">
         <MenuRow icon="camera" label="Camera" hint="Take photos now" onPress={openCamera} />
+        {recorderAvailable() ? <MenuRow icon="camera" label="Record audio or video" hint="Keeps recording in the background" onPress={openRecord} /> : null}
         {scanner ? <MenuRow icon="document" label="Scan document" hint="Flat, readable pages" onPress={() => void scanDocument()} /> : null}
         <MenuRow icon="upload" label="Photos from gallery" hint={`Up to ${MAX_FILES_PER_MESSAGE} at a time`} onPress={() => void pickGallery()} />
         <MenuRow icon="document" label="File (PDF or image)" hint="From the phone's files" onPress={() => void pickDocument()} />

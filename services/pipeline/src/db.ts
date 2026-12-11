@@ -71,9 +71,11 @@ export function createSupabaseDb(sb: SupabaseLike): PipelineDb {
     },
 
     async getEvidence(id) {
-      const row = must('evidence', await sb.from('evidence')
-        .select('id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, deleted_at, original_filename, media_info, cases(template_id), task:tasks!evidence_task_id_fkey(intention)')
-        .eq('id', id).maybeSingle()) as (Omit<Evidence, 'template_id' | 'task_intention'> & {
+      const cols = 'id, case_id, evidence_type, mime_type, storage_backend, storage_path, sha256, size_bytes, withdrawn_at, deleted_at, original_filename, media_info, cases(template_id), task:tasks!evidence_task_id_fkey(intention)';
+      // D86 columns; a database without 20261210110000 answers 42703: read the rest as before
+      let res = await sb.from('evidence').select(`${cols}, cropped_out_at, content_erased_at`).eq('id', id).maybeSingle();
+      if (res.error?.code === '42703') res = await sb.from('evidence').select(cols).eq('id', id).maybeSingle();
+      const row = must('evidence', res) as (Omit<Evidence, 'template_id' | 'task_intention'> & {
           cases: { template_id: string | null } | null; task: { intention: string | null } | null }) | null;
       if (!row) return null;
       const { cases, task, ...rest } = row;

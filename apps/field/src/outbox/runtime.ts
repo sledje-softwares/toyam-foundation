@@ -19,6 +19,7 @@ import { readPhoto } from '../ocr/read';
 import { ocrEngine } from '../ocr/native';
 import { seedFile } from '../thread/fileStore';
 import { cacheKey, copyVariant } from '../thread/sources';
+import { getRetained } from '../recording/retainedRuntime';
 
 export const randomBytes = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
 export const newUuid = (): string => uuidV4(randomBytes(16));
@@ -68,6 +69,8 @@ export function getOutbox(): Promise<Outbox> {
           : undefined,
         // D79: place name of a file's GPS when the lookup at capture missed (offline); Android Geocoder
         lookupPlace,
+        // D86: recorded parts stay on the phone while their task is open (src/recording/retained)
+        retainFile: async (it, f) => (await getRetained()).retain(it, f),
         log: (m) => console.log(m),
       });
       await outbox.init();

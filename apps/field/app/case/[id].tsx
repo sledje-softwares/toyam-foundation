@@ -61,6 +61,10 @@ import { PdfRows, PdfSelectionBar, PdfSheet } from '../../src/ui/thread/PdfUi';
 import { usePdfRequests, useCasePdfJobs } from '../../src/pdfs/usePdfRequests';
 import { finishedRequestIds, pdfRows } from '../../src/pdfs/rows';
 import { commonChecklistItem, isSelectable, toggle as togglePage } from '../../src/pdfs/selection';
+import { buildRecordings, finalRecordingIds, groupRecordingRows, type RecordingView } from '../../src/recording/group';
+import { useCrops, useRetained } from '../../src/recording/hooks';
+import { canCrop, deleteRecordingConfirm, deleteRecordingIds } from '../../src/ui-logic/recording';
+import type { RecordingActions } from '../../src/ui/thread/ThreadList';
 
 type Header = Pick<CaseHeader, 'case_ref' | 'title' | 'insurer_name' | 'claim_no'> & Partial<CaseHeader>;
 
@@ -131,6 +135,11 @@ export default function CaseScreen() {
   const { queue: deletes, snapshot: deleteSnap } = useDeletes();
   const filesRef = useRef(files.files);
   useEffect(() => { filesRef.current = files.files; }, [files.files]);
+  // D86: crop saves and cut jobs known so far (kept when their read fails)
+  const recStatesRef = useRef(files.recordings ?? []);
+  useEffect(() => { recStatesRef.current = files.recordings ?? []; }, [files.recordings]);
+  const { queue: cropQueue, snapshot: cropSnap } = useCrops();
+  const { store: retained, paths: retainedPaths } = useRetained();
   // photos go to the shown task when the operator switched between several open ones (else the context's latest open task)
   const captureTaskId = sw.count > 1 && taskOpen && task ? task.id : undefined;
   const { ctx } = useCaptureContext(id ?? '', captureTaskId, contextKey);
@@ -201,7 +210,7 @@ export default function CaseScreen() {
     loading.current = true;
     try {
       if (tabRef.current === 'messages') await markThreadRead(id);
-      const [fresh, f] = await Promise.all([fetchMessages(id), fetchThreadFiles(id, filesRef.current)]);
+      const [fresh, f] = await Promise.all([fetchMessages(id), fetchThreadFiles(id, filesRef.current, recStatesRef.current)]);
       if (!fresh) {
         setError('Could not load the messages.');
         return;
@@ -323,6 +332,12 @@ export default function CaseScreen() {
     if (ids.size > 0) void deletes?.confirm(ids);
   }, [files.files, deletes]);
   const deletedHere = useMemo(() => phoneDeletedIds(deleteSnap.deletes, id ?? ''), [deleteSnap.deletes, id]);
+  // D86: crop saves read back from the server leave the phone's queue; kept parts of finished recordings are released
+  useEffect(() => {
+    const states = files.recordings ?? [];
+    const ids = new Set(states.map((r) => r.client_crop_id).filter((x): x is string => !!x));
+    if (ids.size > 0) void cropQueue?.confirm(ids);
+  }, [files.recordings, cropQueue]);
   const deletedCount = useMemo(() => deletedList(files.files, me, deleteSnap.deletes, id ?? '').length, [files.files, me, deleteSnap.deletes, id]);
 
   const send = { online, paused: snapshot.paused, next_retry_at: snapshot.next_retry_at };
@@ -335,7 +350,12 @@ export default function CaseScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `send` is rebuilt from these snapshot fields
     [msgs, files, tracked, me, online, snapshot.paused, snapshot.next_retry_at, snapshot.compressing, now, deletedHere],
   );
-  const thread = merged.rows;
+  // D86: the parts of a recording show as one row (src/recording/group)
+  const recordings = useMemo(() => buildRecordings({
+    files: files.files, outbox: deliveryItems(tracked, id), states: files.recordings ?? [],
+    saves: cropSnap.saves.filter((c) => c.case_id === id), retained: retainedPaths, deleted: deletedHere,
+  }), [files, tracked, id, cropSnap.saves, retainedPaths, deletedHere]);
+  const thread = useMemo(() => groupRecordingRows(merged.rows, recordings), [merged.rows, recordings]);
   // rows already on screen keep their order through the outbox → server hand-over (no jumps)
   const [order, setOrder] = useState<string[]>([]);
   const ordered = useMemo(() => {
@@ -383,6 +403,31 @@ export default function CaseScreen() {
   const dots = switchDots(sw, leftByTask);
   const leftNotice = itemsLeftNotice(sw, leftByTask);
   const openTasks = useMemo(() => (tasks ? tasks.filter((t) => t.status === 'pending' || t.status === 'in_progress') : null), [tasks]);
+  const openTaskSet = useMemo(() => new Set((openTasks ?? []).map((t) => t.id)), [openTasks]);
+  useEffect(() => {
+    if (!retained) return;
+    const finals = finalRecordingIds(recordings, files.recordings ?? []);
+    if (finals.size > 0) void retained.sweep(null, finals);
+  }, [retained, recordings, files.recordings]);
+  const recordingActions = useMemo<RecordingActions>(() => ({
+    canCrop: (v: RecordingView) => canCrop(v, openTaskSet),
+    onCrop: (v: RecordingView) => { router.push({ pathname: '/crop', params: { caseId: id ?? '', recordingId: v.id } }); },
+    deletable: (v: RecordingView) => deleteRecordingIds(v) !== null,
+    onDelete: (v: RecordingView) => {
+      const ids = deleteRecordingIds(v);
+      if (!ids || !id) return;
+      const c = deleteRecordingConfirm(v);
+      void confirm({ title: c.title, body: c.body, confirmLabel: c.confirm, cancelLabel: c.cancel, tone: 'danger' }).then(async (ok) => {
+        if (!ok) return;
+        if (!deletes) { snackbar.show({ message: 'Not ready yet. Try again in a moment.', kind: 'warning' }); return; }
+        for (const evidenceId of ids) {
+          const r = await deletes.add({ case_id: id, evidence_id: evidenceId });
+          if (!r.ok) { snackbar.show({ message: r.error, kind: 'warning' }); return; }
+        }
+        snackbar.show({ message: online ? 'Recording deleted' : 'Recording deleted on this phone · the office is told when online', kind: 'success' });
+      });
+    },
+  }), [openTaskSet, router, id, confirm, deletes, snackbar, online]);
 
   // ---------------------------------------------------------------- D83 PDF from sent photos
   const pdfTaskId = taskOpen && task ? task.id : null;
@@ -770,7 +815,7 @@ export default function CaseScreen() {
             <ThreadList
               caseId={id ?? ''} rows={ordered} now={now} width={gridWidth} online={online} lastOwnKey={lastOwnKey}
               loading={!loaded} refreshing={refresh.refreshing} onRefresh={refresh.onRefresh}
-              onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry}
+              onOpenImage={openImage} onOpenFile={openFile} onPending={openPending} onRetry={retry} recording={recordingActions}
               footer={deletedCount > 0 && id ? (
                 // D80: quiet row, only when something was deleted; opens the list
                 <PressableScale

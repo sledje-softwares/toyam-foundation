@@ -1,0 +1,18 @@
+// Local Expo module (autolinked from apps/field/modules): background audio / video recording with a foreground
+// service (MediaRecorder + Camera2). No extra dependencies — only the Android framework. The manifest entries
+// (the <service> and the recording permissions) are added by the config plugin plugins/with-recorder.js.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'in.toyaminvestigation.field'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.toyamrecorder"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}

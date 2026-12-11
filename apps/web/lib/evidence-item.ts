@@ -11,6 +11,7 @@ import type { FileComment } from "@/lib/evidence-comments";
 import type { Tone } from "@/components/ui/badge";
 import { isIntentionVerdict, type IntentionVerdict } from "./task-intention";
 import type { EvidenceLocation } from "./location";
+import type { RecordingTile } from "./recordings";
 
 export type LabelSource = Enums<"label_source">;
 
@@ -74,6 +75,15 @@ export type EvidenceItem = {
   compiledPages?: number | null;
   /** D79: where / when the file was captured (lib/location.ts); null = no line (insurer file without GPS, note). */
   location?: EvidenceLocation | null;
+  /** D86: a recording part (read from the row); the page collapses parts into one tile (lib/recordings.ts). */
+  recordingId?: string | null;
+  recordingPart?: number | null;
+  recordingDurationMs?: number | null;
+  croppedOut?: boolean;
+  /** D86: set on a tile that stands for a whole recording or one crop of it. */
+  recording?: RecordingTile | null;
+  /** D86: a file the server cut from a cropped recording (capture_source recording_cut). */
+  cutFrom?: boolean;
 };
 
 // ---------------------------------------------------------------------
@@ -250,6 +260,7 @@ export const CAPTURE_LABELS: Record<Enums<"capture_source">, string> = {
   web_upload: "Office upload",
   email_attachment: "Insurer email",
   compiled_pdf: "PDF from photos",
+  recording_cut: "Cut from a recording",
 };
 
 // ---------------------------------------------------------------------

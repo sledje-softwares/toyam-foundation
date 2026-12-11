@@ -47,6 +47,7 @@ function Gate() {
       <Stack.Screen name="deleted/[id]" options={{ title: 'Deleted by me' }} />
       <Stack.Screen name="share" options={{ title: 'Send to a case', animation: anim.modal }} />
       <Stack.Screen name="camera" options={{ headerShown: false, animation: anim.modal }} />
+      <Stack.Screen name="crop" options={{ title: 'Crop recording' }} />
     </Stack>
   );
 }

@@ -9,6 +9,7 @@ import { formatDateTime, ROLE_LABELS } from "@/lib/format";
 import { TASK_KIND_LABELS } from "@/lib/cases";
 import { taskChipIds } from "@/lib/case-page";
 import { videoLabel, type EvidenceItem } from "@/lib/evidence-item";
+import { cutStatusLine, recordingLine } from "@/lib/recordings";
 import type { Enums } from "@/lib/database.types";
 
 /** A file posted with a message: the same shape the evidence viewer opens. */
@@ -81,6 +82,26 @@ function Files({ files, onOpen }: { files: ThreadFile[]; onOpen: (id: string) =>
   );
 }
 
+/** D86: under a recording's tile(s): "3 parts" or the crop line, and the cut job's state. */
+function RecordingLines({ files }: { files: ThreadFile[] }) {
+  const tiles = files.filter((f) => f.recording);
+  if (tiles.length === 0) return null;
+  const crop = tiles.find((f) => f.recording?.line)?.recording;
+  const status = cutStatusLine(tiles.find((f) => f.recording?.cutting)?.recording);
+  const whole = tiles.filter((f) => f.recording?.kind === "whole");
+  return (
+    <div className="mt-1.5 space-y-0.5 text-xs text-text-muted">
+      {crop?.line && <p>{crop.line}</p>}
+      {whole.map((f) => (
+        <p key={f.id}>
+          {f.type === "audio" ? "Audio" : "Video"} recording · {recordingLine(f)}
+        </p>
+      ))}
+      {status && <p className={tiles.some((f) => f.recording?.cutting === "failed") ? "text-danger" : ""}>{status}</p>}
+    </div>
+  );
+}
+
 const ENTER = "transition duration-300 ease-out starting:translate-y-2 starting:opacity-0 motion-reduce:transition-none";
 
 /**
@@ -88,7 +109,7 @@ const ENTER = "transition duration-300 ease-out starting:translate-y-2 starting:
  * once per run of messages on the same task. On wide screens the list scrolls inside its own box and opens at the latest
  * message; messages that arrive after the page loaded (e.g. the one just sent) slide in and are scrolled into view.
  */
-export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
+export function ThreadView({ messages, caseRef }: { messages: ThreadMessage[]; caseRef?: string }) {
   const [initialIds] = useState(() => new Set(messages.map((m) => m.id)));
   const box = useRef<HTMLOListElement>(null);
   const count = useRef(messages.length);
@@ -179,13 +200,14 @@ export function ThreadView({ messages }: { messages: ThreadMessage[] }) {
                 <>
                   {m.body && <p className="mt-1 whitespace-pre-wrap break-words">{m.body}</p>}
                   <Files files={m.files} onOpen={(id) => viewer.open(m.files, id)} />
+                  <RecordingLines files={m.files} />
                 </>
               )}
             </li>
           );
         })}
       </ol>
-      <EvidenceViewer items={viewer.items} openId={viewer.openId} onOpenIdChange={viewer.setOpenId} />
+      <EvidenceViewer items={viewer.items} openId={viewer.openId} onOpenIdChange={viewer.setOpenId} caseRef={caseRef} />
     </>
   );
 }

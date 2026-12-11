@@ -12,10 +12,15 @@ export type ErrorCode =
   | 'rate_limited'
   | 'storage_not_configured'
   | 'upstream_error'
+  | 'gone'
   | 'internal';
 
-/** Per-file outcome when no link is returned. `not_found` covers "missing" and "not visible to you". */
-export type FileErrorCode = 'not_found' | 'no_file' | 'archived' | 'unavailable';
+/**
+ * Per-file outcome when no link is returned. `not_found` covers "missing" and "not visible to you". `gone`: a
+ * recording part whose content was erased after the operator cropped the recording (D86); the row stays as the audit
+ * trail, the bytes do not exist any more.
+ */
+export type FileErrorCode = 'not_found' | 'no_file' | 'archived' | 'gone' | 'unavailable';
 
 export interface Failure {
   status: number;

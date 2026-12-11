@@ -118,6 +118,19 @@ export interface OutboxVideo {
   problem: string | null;
 }
 
+/**
+ * D86: the recording a recorded part belongs to (src/recorder). Sent in post_thread_message as `recording_id`,
+ * `recording_part` and `duration_ms`; absent on every other file and on parts saved by an app before D86.
+ */
+export interface OutboxRecording {
+  /** The recorder session id (a UUID): every part of one start -> stop carries it. */
+  id: string;
+  /** 1, 2, ... with no gaps: the parts laid end to end make the recording's timeline. */
+  part: number;
+  /** Length of the part in ms (1..3 600 000). */
+  duration_ms: number;
+}
+
 /** D79: place lookups tried by the outbox before a file goes without a place name. */
 export const MAX_PLACE_TRIES = 3;
 
@@ -163,6 +176,8 @@ export interface OutboxFile {
   ocr?: OutboxOcr | null;
   /** D74: videos only (see OutboxVideo). */
   video?: OutboxVideo;
+  /** D86: a part of a recording (audio / video from the recorder); kept on the phone after upload (src/recording/retained). */
+  recording?: OutboxRecording;
   /** Shrunk copies still to send (photos; a video's poster frame); absent on items saved before copies existed. */
   copies?: OutboxCopy[];
   /** Set once the PUT to R2 succeeded; a stored file is never uploaded again. */

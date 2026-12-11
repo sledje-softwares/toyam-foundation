@@ -32,6 +32,7 @@ import { confirmDelivery, emptyDelivery, restoreDelivery, trackDelivery, type De
 import { getCommentQueue } from '../comments/runtime';
 import { getDeleteQueue } from '../deletes/runtime';
 import { getPdfQueue } from '../pdfs/runtime';
+import { getCropQueue, getRetained } from '../recording/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
 
 interface DrainState {
@@ -123,7 +124,11 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const tick = () => {
       setNow(new Date());
-      freeDiskBytes().then(setFreeBytes, () => {});
+      freeDiskBytes().then((free) => {
+        setFreeBytes(free);
+        // D86: kept recording parts give way when space runs low, and leave 72 h after their task closed
+        void getRetained().then((r) => r.sweep(free)).catch(() => {});
+      }, () => {});
     };
     tick();
     const t = setInterval(tick, 60_000);
@@ -227,6 +232,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     await getCommentQueue().then((q) => q.wipe()).catch(() => {}); // file comments are not drained (D54)
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // nor file deletes (D80): the files stay in the case
     await getPdfQueue().then((q) => q.wipe()).catch(() => {}); // D83 PDF requests are not drained
+    await getCropQueue().then((q) => q.wipe()).catch(() => {}); // D86 crop saves are not drained
+    await getRetained().then((r) => r.wipe()).catch(() => {}); // D86 recording parts kept for cropping
     await cacheRef.current?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent
@@ -277,6 +284,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     await getCommentQueue().then((q) => q.wipe()).catch(() => {});
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // D80: unsent deletes are dropped (files stay in the case)
     await getPdfQueue().then((q) => q.wipe()).catch(() => {});
+    await getCropQueue().then((q) => q.wipe()).catch(() => {}); // D86 crop saves are not drained
+    await getRetained().then((r) => r.wipe()).catch(() => {}); // D86 recording parts kept for cropping
     await cache?.clear().catch(() => {});
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent to a case
@@ -319,6 +328,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     if (!outbox || !cache) return;
     const held = new Set(snapRef.current.items.filter((i) => i.state === 'held').map((i) => i.case_id));
     const known = await cache.getKnownTasks();
+    // D86: kept recording parts start their 72 h clock when their task is no longer open
+    await getRetained().then((r) => r.noteOpenTasks(new Set(open.map((t) => t.task_id)))).catch(() => {});
     for (const r of newTasksForHeld(open, known, held)) await outbox.retryHeld(r.caseId, r.taskId);
     // comments refused for lack of an open task get another go on a case with a new task (D54)
     if (known) {

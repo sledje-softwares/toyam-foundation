@@ -73,6 +73,15 @@ describe('field_suggest stage', () => {
     return { db, run: createFieldSuggestStage({ db, templates: new TemplateCache(db), log: memoryLogger(), minMatchScore: 0.3 }) };
   }
 
+  test('D86: no suggestions from a cropped-out or erased recording part', async () => {
+    const s = setup();
+    s.db.evidence.set('e1', evidence({ evidence_type: 'video', cropped_out_at: '2026-12-10T00:00:00Z' }));
+    assert.deepEqual(await s.run(job({ stage: 'field_suggest' })), { status: 'skipped', reason: 'cropped_out' });
+    s.db.evidence.set('e1', evidence({ evidence_type: 'video', cropped_out_at: '2026-12-10T00:00:00Z', content_erased_at: '2026-12-12T00:00:00Z' }));
+    assert.deepEqual(await s.run(job({ stage: 'field_suggest' })), { status: 'skipped', reason: 'erased' });
+    assert.equal(s.db.suggestions.length, 0);
+  });
+
   test('suggests values for matched fields and for fields of sections listing the file category', async () => {
     const s = setup();
     s.db.matches.push({ evidence_id: 'e1', field_id: 'f-reg', score: 0.8 }, { evidence_id: 'e1', field_id: 'f-chassis', score: 0.1 });

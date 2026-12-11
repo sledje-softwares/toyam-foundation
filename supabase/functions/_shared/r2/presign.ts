@@ -24,6 +24,14 @@ const hex = (buf: ArrayBuffer): string => [...new Uint8Array(buf)].map((b) => b.
 async function sha256Hex(s: string): Promise<string> {
   return hex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 }
+/** Lower-case hex SHA-256 of a string (UTF-8) or bytes (WebCrypto). Shared with ./s3.ts. */
+export async function sha256HexOf(data: string | Uint8Array): Promise<string> {
+  return hex(await crypto.subtle.digest('SHA-256', (typeof data === 'string' ? enc.encode(data) : data) as Uint8Array<ArrayBuffer>));
+}
+/** Lower-case hex HMAC-SHA-256 of `msg` with an imported signing key. Shared with ./s3.ts. */
+export async function hmacHex(key: CryptoKey, msg: string): Promise<string> {
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
+}
 async function hmac(key: ArrayBuffer | Uint8Array<ArrayBuffer>, msg: string): Promise<ArrayBuffer> {
   const k = await crypto.subtle.importKey('raw', key, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   return crypto.subtle.sign('HMAC', k, enc.encode(msg));
@@ -32,7 +40,7 @@ async function hmac(key: ArrayBuffer | Uint8Array<ArrayBuffer>, msg: string): Pr
 // imported CryptoKey, so presigning many files in one request (or many requests on a warm isolate)
 // costs one HMAC instead of five derivations + imports.
 let signingKeyCache: { id: string; key: Promise<CryptoKey> } | null = null;
-function signingKey(secret: string, day: string, region: string, service: string): Promise<CryptoKey> {
+export function signingKey(secret: string, day: string, region: string, service: string): Promise<CryptoKey> {
   const id = `${day}/${region}/${service}/${secret}`;
   if (signingKeyCache?.id === id) return signingKeyCache.key;
   const key = (async () => {

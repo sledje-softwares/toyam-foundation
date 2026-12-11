@@ -1,4 +1,5 @@
 import { cache } from "react";
+import { withCroppedOutFilter } from "@/lib/recordings-load";
 import { createClient } from "@/lib/supabase/server";
 import { checklistProgress, dueState } from "@/lib/cases";
 import { latestApproval } from "@/lib/reports";
@@ -64,7 +65,10 @@ export const loadCaseFlow = cache(async (caseId: string): Promise<CaseFlowData> 
       .eq("case_id", caseId)
       .order("created_at", { ascending: false }),
     supabase.from("v_case_checklist").select("task_id, status, is_mandatory, evidence_count").eq("case_id", caseId),
-    supabase.from("evidence").select("task_id").eq("case_id", caseId).not("task_id", "is", null).is("withdrawn_at", null).is("deleted_at", null).limit(5000),
+    withCroppedOutFilter((ex) => {
+      const q = supabase.from("evidence").select("task_id").eq("case_id", caseId).not("task_id", "is", null).is("withdrawn_at", null).is("deleted_at", null); // D80
+      return (ex ? q.is("cropped_out_at", null) : q).limit(5000); // D86: cropped-out recording parts are not in use
+    }),
     supabase.from("report_approvals").select("decision, requested_at, comments").eq("case_id", caseId),
     supabase.rpc("case_outbox_status", { p_case_id: caseId }),
   ]);

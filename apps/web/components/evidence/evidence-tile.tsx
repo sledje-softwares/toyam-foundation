@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { fileHref } from "@/lib/evidence-view-core";
 import { formatRelativeDay } from "@/lib/format";
+import { cutStatusLine, recordingLine } from "@/lib/recordings";
 import { CAPTURE_LABELS, compiledLine, fileTypeTag, formatClipDuration, isDimmed, primaryLabel, videoLabel, type EvidenceItem } from "@/lib/evidence-item";
 import { chooseSource } from "@/lib/file-cache/view-core";
 import { flowSpan, isSetAside, lowMatchPercent, needsLabelCheck, stackNearDuplicates, visibleFiles, type CategoryRef, type EvidenceGroupModel, type ViewMode } from "@/lib/evidence-groups";
@@ -14,7 +15,7 @@ import { Icon, SOURCE_ICONS, TILE_BUTTON } from "./icons";
 // Thumbnail
 // ---------------------------------------------------------------------
 /** What a thumbnail needs: the cached file (null for notes / no stored file) and enough to draw a type tag. */
-export type ThumbFile = Pick<EvidenceItem, "file" | "name" | "mime" | "type" | "media"> & { noteText?: string | null };
+export type ThumbFile = Pick<EvidenceItem, "file" | "name" | "mime" | "type" | "media" | "recording"> & { noteText?: string | null };
 
 /** A video whose phone sent a poster frame (D74: its 512 px copy). Without one the thumbnail stays a type tag. */
 export function hasVideoFrame(f: Pick<ThumbFile, "type" | "file">): boolean {
@@ -78,9 +79,22 @@ export function EvidenceThumb({
     </span>
   );
   const frame = hasVideoFrame(f);
+  // D86: a recording without a picture (audio, or video before its poster frame): a glyph and its length.
+  const pictureless = Boolean(f.recording) && !frame;
   return (
     <span className={`relative flex items-center justify-center overflow-hidden ${frame ? "bg-slate-800" : "bg-slate-100"} ${className}`}>
-      {f.type === "note" && f.noteText ? (
+      {pictureless ? (
+        <span aria-hidden="true" className="flex flex-col items-center gap-1 text-text-muted">
+          {f.type === "audio" ? (
+            <Icon name="mic" className={compact ? "size-5" : "size-8"} />
+          ) : (
+            <svg viewBox="0 0 24 24" className={compact ? "size-5" : "size-8"} fill="currentColor" focusable="false">
+              <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" />
+            </svg>
+          )}
+          {formatClipDuration(f.media?.durationMs) && <span className={`font-medium tabular-nums text-slate-700 ${compact ? "text-[10px]" : "text-xs"}`}>{formatClipDuration(f.media?.durationMs)}</span>}
+        </span>
+      ) : f.type === "note" && f.noteText ? (
         <span aria-hidden="true" className="line-clamp-4 p-2 text-left text-xs italic leading-snug text-text-muted">
           “{f.noteText}”
         </span>
@@ -125,6 +139,8 @@ export function tileChips(f: EvidenceItem, opts: { inSetAsideGroup?: boolean; sh
   if (low !== null) out.push({ key: "match", text: `${low}% match`, tone: "warning", title: "Low match to this section's fields" });
   if (f.labels.length === 0 && (f.processing === "pending" || f.processing === "processing")) out.push({ key: "labelling", text: "Labelling…", tone: "info" });
   if (f.labels.length === 0 && f.processing === "failed") out.push({ key: "failed", text: "Labelling failed", tone: "danger" });
+  const cut = cutStatusLine(f.recording);
+  if (cut) out.push({ key: "cut", text: f.recording?.cutting === "failed" ? "Cutting failed" : "Cutting…", tone: f.recording?.cutting === "failed" ? "danger" : "info", title: cut });
   if (f.staffOnly) out.push({ key: "staff", text: "Staff only", tone: "neutral" });
   if (f.needsDetail) out.push({ key: "detail", text: "Needs detail", tone: "warning" });
   return out;
@@ -166,7 +182,7 @@ function CommentCount({ n }: { n: number }) {
 
 /** Open the original in a new tab, and (optionally) download it. Notes have no file. */
 function FileButtons({ f, download }: { f: EvidenceItem; download: boolean }) {
-  if (f.type === "note") return null;
+  if (f.type === "note" || f.recording) return null;
   return (
     <>
       <a href={fileHref("evidence", f.id)} target="_blank" rel="noopener noreferrer" className={TILE_BUTTON} title="Open original in a new tab" aria-label={`Open original of ${f.name} in a new tab`}>
@@ -228,7 +244,7 @@ export function EvidenceTile({
       onClick={onOpen}
       aria-haspopup="dialog"
       className="absolute inset-0 z-0 rounded-md focus-visible:outline-offset-[-2px]"
-      aria-label={`View ${f.name}${video ? `, ${video.toLowerCase()}` : ""}${label ? `, ${label.name}` : ""}${stack ? `, ${stack} similar ${stack === 1 ? "file" : "files"}` : ""}`}
+      aria-label={`View ${f.name}${video ? `, ${video.toLowerCase()}` : ""}${recordingLine(f) ? `, ${recordingLine(f)}` : ""}${f.recording && formatClipDuration(f.media?.durationMs) ? `, ${formatClipDuration(f.media?.durationMs)}` : ""}${label ? `, ${label.name}` : ""}${stack ? `, ${stack} similar ${stack === 1 ? "file" : "files"}` : ""}`}
     />
   );
   const stackBtn =
@@ -264,6 +280,7 @@ export function EvidenceTile({
             {showLabel && label && <span className="truncate text-xs font-medium text-slate-700">{label.name}</span>}
             <SourceDate f={f} />
             {compiledLine(f) && <span className="truncate text-xs text-text-muted">{compiledLine(f)}</span>}
+            {recordingLine(f) && <span className="truncate text-xs text-text-muted">{recordingLine(f)}</span>}
             <CommentCount n={f.comments.length} />
           </span>
         </span>
@@ -306,6 +323,11 @@ export function EvidenceTile({
           <CommentCount n={f.comments.length} />
         </span>
         {compiledLine(f) && <span className="truncate text-xs text-text-muted">{compiledLine(f)}</span>}
+        {recordingLine(f) && (
+          <span className="truncate text-xs text-text-muted" title={f.recording?.line ?? undefined}>
+            {recordingLine(f)}
+          </span>
+        )}
       </span>
     </article>
   );

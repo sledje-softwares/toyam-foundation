@@ -4,6 +4,8 @@ import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { chronological, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
 import { toCachedFile } from "@/lib/file-cache/view-core";
+import { collapseRecordings, recordingItemFields } from "@/lib/recordings";
+import { loadRecordingMeta, RECORDING_COLS, recordingColsMissing } from "@/lib/recordings-load";
 import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, compiledPages, isMissingColumn, parseVideoMedia } from "@/lib/evidence-item";
@@ -23,7 +25,7 @@ const FILE_COLS =
   "id, case_id, sha256, original_filename, evidence_type, mime_type, media_info, size_bytes, storage_path, note_text, capture_source, device_info, server_received_at, device_captured_at, latitude, longitude, capture_place, capture_time_source, is_flagged, flag_reason, relevance, withdrawn_at, deleted_at, captured:profiles!evidence_captured_by_fkey(full_name), labels:evidence_labels!evidence_labels_evidence_id_fkey(id, category_id, is_active, source, confidence, description, needs_detail, model, created_at, transcript, transcript_en, creator:profiles!evidence_labels_created_by_fkey(full_name), category:evidence_categories!evidence_labels_category_id_fkey(name)), evidence_derivatives(width, sha256, size_bytes, pixel_width), ocr:evidence_ocr!evidence_ocr_evidence_id_fkey(engine, text, summary, is_current, created_at, page_no, mean_confidence), comments:evidence_comments(id, body, created_at, author:profiles(full_name))";
 
 export default async function CaseThreadPage({ params }: { params: Promise<{ ref: string }> }) {
-  await requireRole(STAFF_ROLES);
+  const me = await requireRole(STAFF_ROLES);
   const ref = refParam((await params).ref);
   const c = ref ? await loadCase(ref) : null;
   if (!c || c === "error") notFound();
@@ -55,16 +57,26 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
     withDetails(noDeleted),
     noDeleted,
   ];
-  let read = await loadMessages(attempts[0]);
-  for (const cols of attempts.slice(1)) {
-    if (!["intention_answered", "intention_note", "details", "deleted_at"].some((col) => isMissingColumn(read.error, col))) break;
-    read = await loadMessages(cols);
-  }
+  const readChain = async (list: (typeof FILE_COLS)[]) => {
+    let r = await loadMessages(list[0]);
+    for (const cols of list.slice(1)) {
+      if (!["intention_answered", "intention_note", "details", "deleted_at"].some((col) => isMissingColumn(r.error, col))) break;
+      r = await loadMessages(cols);
+    }
+    return r;
+  };
+  // D86: recording parts carry recording_id / part / length / cropped_out_at (cropped-out parts are read for the timeline
+  // only); before 20261210110000 the whole chain repeats without them.
+  let read = await readChain(attempts.map((a) => a.replace(" deleted_at,", ` deleted_at,${RECORDING_COLS}`) as typeof FILE_COLS));
+  if (recordingColsMissing(read.error)) read = await readChain(attempts);
   const { data, error } = read;
 
   // Read pointer for ticks / unread counts; failure is not worth an error on screen.
   await supabase.rpc("mark_thread_read", { p_case_id: c.id });
 
+  const hadFiles = new Set((data ?? []).filter((m) => (m.files ?? []).length > 0).map((m) => m.id));
+  const recordingMeta = await loadRecordingMeta(supabase, c.id);
+  const canRetry = me.role === "orchestrator" || me.role === "admin";
   const messages: ThreadMessage[] = chronological(
     (data ?? []).map((m) => {
       const task = one(m.task);
@@ -109,28 +121,38 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
           noteText: r.note_text,
           media: r.evidence_type === "video" ? parseVideoMedia(r.media_info) : null,
           compiledPages: compiledPages(r.capture_source, r.device_info),
+          ...recordingItemFields(r),
         };
       });
       return { ...m, sender: one(m.sender), task, files, hadFiles: (m.files ?? []).length > 0 };
     }),
-  ).filter((m) => !(m.hadFiles && m.files.length === 0 && !m.body?.trim()));
+  );
+  // D86: parts of one recording become one tile (or one per crop), shown in the message of the part it replaces.
+  const collapsed = collapseRecordings(
+    messages.flatMap((m) => m.files),
+    recordingMeta,
+    { canRetry },
+  );
+  const owner = new Map(messages.flatMap((m) => m.files.map((f) => [f.id, m.id] as const)));
+  const placed = messages.map((m) => ({ ...m, files: collapsed.filter((f) => owner.get(f.recording?.anchorId ?? f.id) === m.id) }));
+  const visibleMessages = placed.filter((m) => !(hadFiles.has(m.id) && m.files.length === 0 && !m.body?.trim()));
 
   return (
     <div className="max-w-4xl space-y-4">
       {error ? (
         <ErrorState what="The thread" />
-      ) : messages.length === 0 ? (
+      ) : visibleMessages.length === 0 ? (
         <EmptyState title="No messages yet" />
       ) : (
         <>
           {/* The tab shows the count; only say more when the list is cut. Phones get a jump to the composer. */}
-          <div className={`flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted ${messages.length >= THREAD_LIMIT ? "" : "lg:hidden"}`}>
-            {messages.length >= THREAD_LIMIT && <span>Latest {THREAD_LIMIT} messages</span>}
+          <div className={`flex flex-wrap items-center justify-between gap-2 text-sm text-text-muted ${visibleMessages.length >= THREAD_LIMIT ? "" : "lg:hidden"}`}>
+            {visibleMessages.length >= THREAD_LIMIT && <span>Latest {THREAD_LIMIT} messages</span>}
             <a href="#composer" className="ml-auto inline-flex min-h-11 items-center rounded-full px-3 font-medium text-primary hover:bg-primary-soft lg:hidden">
               Latest ↓
             </a>
           </div>
-          <ThreadView messages={messages} />
+          <ThreadView messages={visibleMessages} caseRef={c.case_ref} />
         </>
       )}
       <Composer caseId={c.id} caseRef={c.case_ref} action={postCaseMessageAction} maxLength={MESSAGE_MAX} />

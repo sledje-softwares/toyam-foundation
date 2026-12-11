@@ -1,6 +1,7 @@
 import type { CaseRow } from '../lib/cases';
 import type { OutboxItem } from '../outbox/types';
 import type { ServerFile } from '../thread/model';
+import type { RecordingServerState } from '../recording/types';
 import type { CardExtras } from '../ui-logic/caseList';
 import type { ChecklistRow } from '../ui-logic/offline';
 import type { TaskDetails } from '../ui-logic/caseScreen';
@@ -19,7 +20,12 @@ export interface Msg {
 }
 
 /** Files of the cached thread messages plus the office's last read time (for blue ✓✓). */
-export interface ThreadFiles { files: ServerFile[]; staff_last_read_at: string | null }
+export interface ThreadFiles {
+  files: ServerFile[];
+  staff_last_read_at: string | null;
+  /** D86: crop saves and cut jobs of this operator's recordings on the case; absent in old caches / before the migration. */
+  recordings?: RecordingServerState[];
+}
 
 /** What a field user may read under RLS: cases, parties and intake-sourced case_field_values (labels are staff-only). */
 export interface CaseHeader {
