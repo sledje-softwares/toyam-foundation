@@ -9,13 +9,15 @@ import { useRouter } from 'expo-router';
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode,
 } from 'react';
-import { AppState, Linking as RNLinking, Text, TextInput, View } from 'react-native';
+import { AppState, Linking as RNLinking, PermissionsAndroid, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../auth';
 import { secretStore } from '../lib/secretStore';
 import { supabase } from '../lib/supabase';
 import { ensureRegisteredDevice, loadDevice } from '../outbox/device';
 import { randomBytes } from '../outbox/runtime';
 import { trailNative } from '../trail/native';
+import { sosNative } from '../sos/native';
+import { SMS_OFF_WARNING } from '../sos/status';
 import { needsExplanation, runStartDuty, EXPLANATION_VERSION } from '../trail/startFlow';
 import {
   ALERT_HIDDEN, END_DUTY_CONFIRM, END_NOTE_MAX, END_REASON_SHEET, NOTIFICATIONS_OFF_WARNING, dutyAlertView, dutyProblem,
@@ -32,6 +34,8 @@ import { useSnackbar } from './Snackbar';
 const SEEN_KEY = 'toyam.field.duty_explained';
 const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
+/** D90: the firm's SOS SMS number; empty = SMS path off (no SMS permission asked) */
+const SOS_SMS_NUMBER = (process.env.EXPO_PUBLIC_SOS_SMS_NUMBER ?? '').trim();
 
 interface DutyCtx {
   /** false without the native module (Expo Go, an APK built before D89): no duty card */
@@ -161,11 +165,19 @@ export function DutyProvider({ children }: { children: ReactNode }) {
         start: async () => {
           setStatus(await native.startDuty({ url: baseUrl, anonKey, deviceId: d.device_id, secret: d.secret, alertUrl: alertUrl() }));
         },
+        // D90: SOS by SMS needs SEND_SMS; asked here only when an SOS number is built in
+        ...(sosNative && SOS_SMS_NUMBER ? {
+          smsPermission: async () =>
+            (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.SEND_SMS)) === PermissionsAndroid.RESULTS.GRANTED,
+        } : {}),
       });
       setBlocked(r.blocked);
       if (r.error) snackbar.show({ message: 'Could not start duty. Try again.', kind: 'error' });
       else if (r.started && r.warnNotifications) {
         snackbar.show({ message: NOTIFICATIONS_OFF_WARNING, kind: 'warning', action: { label: 'Settings', onPress: () => void Linking.openSettings() } });
+      }
+      if (r.started && r.smsBackupOff) {
+        snackbar.show({ message: SMS_OFF_WARNING, kind: 'warning', action: { label: 'Settings', onPress: () => void Linking.openSettings() } });
       }
       return r.started;
     } finally {

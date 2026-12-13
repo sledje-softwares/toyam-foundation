@@ -16,6 +16,18 @@
 // flush() -> status       Send the queue now from a worker thread (app open with points left, no service running).
 // Event onStatus(status) on every change the service makes.
 //
+// D90 SOS (docs/26-sos.md; SosSender.kt, SosSms.kt, SosStore.kt, SosNotifications.kt; JS src/sos/native.ts):
+// configureSos({ smsNumber, openUrl? }) -> sos status   SOS number (EXPO_PUBLIC_SOS_SMS_NUMBER, empty = SMS path off)
+//                          and the deep link of the "SOS" notification (toyamfield://sos). Stored natively.
+// sendSos({ source }) -> sos status   On duty only (else rejects ERR_SOS_OFF_DUTY: JS sends with the user's JWT).
+//                          Same path as the notification's Send SOS; a second call while one is open adds a fresh fix.
+// getSosStatus() -> sos status   { exists, clientSosId, sosId, source, raisedAt, confirmedAt, acknowledgedAt (server
+//                          text), acknowledgedByName, ackNote, smsCount, smsSentAt, smsInFlight, smsBackup, lastFixAt,
+//                          pending, blocked }; also resumes sending an SOS left open when the process died.
+// sendSosSms({ number, body }) -> { result }   One SMS (off-duty JS path): "sent" | "failed" | "no_permission" |
+//                          "unavailable".
+// Event onSos(sos status) on every SOS change.
+//
 // NOT COMPILED OR RUN HERE (no Android build in this session), like modules/toyam-recorder. See README.
 package expo.modules.toyamtrail
 
@@ -36,7 +48,7 @@ class ToyamTrailModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ToyamTrail")
 
-    Events("onStatus")
+    Events("onStatus", "onSos")
 
     OnCreate { instance = this@ToyamTrailModule }
     OnDestroy { if (instance === this@ToyamTrailModule) instance = null }
@@ -124,6 +136,40 @@ class ToyamTrailModule : Module() {
       svc.fixNow { kind -> promise.resolve(mapOf("kind" to kind)) }
     }
 
+    // ---------------------------------------------------------------- D90 SOS
+
+    AsyncFunction("configureSos") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
+      worker(promise) {
+        SosSender.configure(ctx, config["smsNumber"] as? String, config["openUrl"] as? String)
+        promise.resolve(SosSender.status(ctx))
+      }
+    }
+
+    AsyncFunction("sendSos") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
+      if (!TrailStore.get(ctx).onDuty) {
+        promise.reject("ERR_SOS_OFF_DUTY", "Not on duty: send the SOS with the signed-in session", null)
+        return@AsyncFunction
+      }
+      val source = if (config["source"] == "notification") "notification" else "app"
+      SosSender.raise(ctx, source) { status -> promise.resolve(status) }
+    }
+
+    AsyncFunction("getSosStatus") { promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
+      worker(promise) {
+        SosSender.resume(ctx)
+        promise.resolve(SosSender.status(ctx))
+      }
+    }
+
+    AsyncFunction("sendSosSms") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
+      val body = config["body"] as? String ?: ""
+      SosSender.sendSmsFromJs(ctx, config["number"] as? String, body) { result -> promise.resolve(mapOf("result" to result)) }
+    }
+
     AsyncFunction("flush") { promise: Promise ->
       val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
       worker(promise) {
@@ -143,6 +189,15 @@ class ToyamTrailModule : Module() {
         runCatching { promise?.reject("ERR_TRAIL", e.message ?: e.javaClass.simpleName, e) }
       }
     }, "toyam-trail-js").start()
+  }
+
+  /** D90: called by SosSender (any thread): pushes the SOS status to JS on the main thread. */
+  fun emitSos() {
+    val ctx = context() ?: return
+    worker {
+      val status = SosSender.status(ctx)
+      main.post { runCatching { sendEvent("onSos", status) } }
+    }
   }
 
   /** Called by the service / sender (any thread): pushes the current status to JS on the main thread. */

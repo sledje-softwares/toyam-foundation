@@ -132,3 +132,117 @@ On a phone (Samsung and Xiaomi, Android 13 and 14+):
     the service still runs (Android 13+ then lists it only in the notification drawer's Task Manager / "active apps");
     the problem notifications are dropped.
 14. **Android 14+ users can swipe away** the ongoing notification; the service keeps running (no way to prevent it).
+
+## SOS (D90)
+
+Spec: `docs/26-sos.md` (decisions 1, 2, 6, 8, 9; "FE phone (field app)", "SMS body"). Server contract:
+`supabase/functions/sos/README.md`. No phone calls of any kind (user decision).
+
+### What runs where
+
+| Part | Where |
+|---|---|
+| Words of every state, phase rule, native status parsing | `src/sos/status.ts` (pure, tested); the Kotlin copy of the words is in `SosSender.texts()` |
+| SMS body (mirror of the server parser) | `src/sos/sms.ts` (tested against the server's `parseSosSms` / `formatSosSms` and its examples); Kotlin `SosSms.body()` |
+| Request bodies, answer rules | `src/sos/api.ts` (tested through the server's own `handleSos`); Kotlin `SosSender.send()` / `onAnswer()` |
+| Retry / SMS / fix timing (reference for both paths) | `src/sos/job.ts` (pure, tested); Kotlin `SosSender.step()` |
+| JS adapter (null on an APK without the SOS functions) | `src/sos/native.ts` |
+| React wiring, off-duty JS path, Send | `src/ui/SosProvider.tsx` (inside `DutyProvider` in `app/_layout.tsx`) |
+| Header SOS button, red banner | `src/ui/SosBanner.tsx` (case list) |
+| SOS screen | `app/sos.tsx` (also `toyamfield://sos` from the "SOS" notification) |
+| SMS permission at Start duty | `src/trail/startFlow.ts` `smsPermission` (asked only when `EXPO_PUBLIC_SOS_SMS_NUMBER` is set) |
+| Notification actions, armed / status notifications | `SosNotifications.kt` (+ one line in `TrailNotifications.ongoing`) |
+| Store (`toyam_sos.db`: `sos_outbox`, `sos_points`, `recent_fixes`; prefs `toyam_sos`) | `SosStore.kt` |
+| Raise / update / poll / SMS fallback / own fixes / wake lock | `SosSender.kt` |
+| SmsManager, sent / delivered results, one GSM-7 part | `SosSms.kt` |
+| Hooks in the duty service | `TrailService.kt`: SOS actions in `onStartCommand`, `SosSender.onDutyFix` on every fix, 1-minute tick while open (`tickMs`, `scheduleSosTick`, `onSosChanged`), `SosSender.resume` at duty start |
+
+### API additions (`ToyamTrail`)
+
+| Call | Does |
+|---|---|
+| `configureSos({ smsNumber, openUrl? })` → sos status | Stores the SOS number (empty = SMS off) and the deep link of the "SOS" notification. JS calls it at every app start. |
+| `sendSos({ source })` → sos status | On duty only (else rejects `ERR_SOS_OFF_DUTY`; JS then uses the JWT path). Same path as the notification's Send SOS; while one is open it adds a fresh fix instead. |
+| `getSosStatus()` → sos status | `{ exists, clientSosId, sosId, source, raisedAt, confirmedAt, acknowledgedAt (server ISO text), acknowledgedByName, ackNote, smsCount, smsSentAt, smsInFlight, smsBackup ("on" / "no_number" / "no_permission" / "unavailable"), lastFixAt, pending, blocked }` (latest SOS: open, or acknowledged in the last 12 h). Also resumes an SOS left open when the process died. |
+| `sendSosSms({ number, body })` → `{ result }` | One SMS for the off-duty JS path: `sent` / `failed` / `no_permission` / `unavailable`. Works without duty. |
+
+Event `onSos(sos status)` on every SOS change.
+
+### Server calls (exactly)
+
+`POST {EXPO_PUBLIC_SUPABASE_URL}/functions/v1/sos`, headers `content-type: application/json`, `apikey: <anon key>`;
+native adds no Authorization (device credential in the body), JS off duty adds `Authorization: Bearer <access token>`.
+
+```jsonc
+{ "action": "raise", "device_id": "…", "secret": "…",            // native only
+  "client_sos_id": "<uuid v4>", "raised_at": "2026-12-13T10:41:02.120+05:30", "battery_pct": 64,   // battery: native only
+  "source": "notification" | "app", "locations": [ /* ≤ 20, newest first: trail (≤ 5, ≤ 2 h) + whatever fix is ready */ ] }
+{ "action": "update", "device_id": "…", "secret": "…", "sos_id": "<from the raise answer>", "locations": [ /* ≤ 20, or [] = poll */ ] }
+```
+
+Location `{ client_point_id, source: "sos_fix" | "trail" | "update", recorded_at (with offset), lat, lon, accuracy_m?, mocked?, battery_pct? }`.
+Trail fixes get a fresh id per SOS (`UUID.nameUUIDFromBytes(client_sos_id|trail point id)`), so a fix attached to two SOS
+is stored twice instead of rejected.
+
+Answers: 200 → confirmed (state `confirmed`), locations marked sent, `acknowledged: true` → state `acknowledged`, the
+tick goes back to 10 minutes and the loop stops; 401 / 403 → internet path blocked (SMS still tried); 404 → raise again
+(same `client_sos_id`, idempotent); 400 / 413 → those locations dropped; else retry in 15 s (429: `Retry-After`, 15–60 s).
+
+### Timing (same in Kotlin and `src/sos/job.ts`)
+
+- Internet: raise at once; not confirmed → retry every 15 s and at once on the network callback; confirmed → new fixes
+  at once, poll every 60 s until acknowledged.
+- SMS: only while not confirmed and the SMS backup is on; at once with no network (or a refused credential), else 20 s
+  after the raise; again every 60 s until one is **sent** (sent result OK), at most 3 per SOS. Body:
+  `TOYAM SOS <first 8 hex of client_sos_id> <lat,lon 5 dp | nofix> a<acc m> b<battery %> t<HHMM UTC>Z`, one GSM-7 part
+  (≤ 160 plain characters), never divided. The server joins the SMS and the internet raise on the short id.
+- Fixes: a 20 s high-accuracy fix at the SOS (`sos_fix`); the duty tick every minute while open (each trail fix is also
+  an SOS `update`; handler backup 65 s if Doze delays the alarm); without a running duty service the sender takes its
+  own fix every minute. Off duty (JS): a fix at once and every minute while the app is open.
+- Wake lock: held by SosSender for the first 30 minutes of an open SOS (renewed every 5 s step); later the duty alarm
+  and the network callback drive the retries.
+- An SOS the phone never heard acknowledged stops being "open" on the phone after 24 h (both paths); the server keeps it.
+
+### Notification words (spec)
+
+Armed: "Send SOS to the office?" · "Tap Send SOS. The office phones will ring." [Send SOS] [Cancel]. Status (channel
+"SOS", alerts once per phase, ongoing while open): "Sending SOS…" · "Trying to reach the office" (quiet) → "SOS sent ·
+office phones are ringing" · "Waiting for an orchestrator" / "SOS sent by SMS" · "Trying the internet too" / "SOS not sent
+yet · no signal" · "Trying again" (" · SMS backup off") → "SOS acknowledged by Rahul" · "<note>" (or "The office has your
+SOS."; until tapped, 12 h at most).
+
+### Screen brief (per `~/.claude/skills/ui-design-method`)
+
+Person: FE in trouble, outdoors, one hand, maybe at night, maybe weak signal. Entry: header **SOS** (red outline, 44 dp,
+next to the menu) or the red banner. Confirm state: light red screen, red ring icon, "Send SOS to the office?" (28 sp
+bold), one sentence, SMS-backup hint only when the permission is missing, big red **Send SOS** (72 dp) at the bottom in
+the thumb zone, quiet **Cancel** under it. After sending: the same place shows the status title, body and "Sent 10:41 ·
+Acknowledged 10:45"; green with a check once acknowledged; one **Close**. Removed: no map, no list of locations, no
+cancel of a sent SOS (decision 8), no call button (user decision).
+
+### Needs a phone (NOT COMPILED OR RUN HERE)
+
+The Kotlin was never compiled; nothing ran on a device. Before the first APK, `./gradlew assembleRelease` must compile
+the module (watch `SmsManager` via `getSystemService` on API 31+ with the `getDefault()` fallback, the 5-argument
+`registerReceiver` with `RECEIVER_NOT_EXPORTED` on 33+, `Notification.Action.Builder(Icon, …)`, `lateinit` locals).
+On a phone (Samsung and Xiaomi, Android 13 and 14+):
+
+1. **Two clicks** on duty: is the **SOS** action visible on the "On duty" notification without expanding it (the duty
+   channel is low importance, Android may show it collapsed in "Silent")? Does the armed notification pop up with
+   Send SOS / Cancel visible (channel "SOS confirm", high, silent)? Is the action text red? Back to "On duty" after 10 s;
+   Cancel works.
+2. **Lock screen**: SOS / Send SOS from the lock screen (Android may ask to unlock: acceptable).
+3. **Internet path**: Send SOS → office phones ring within seconds; status notification "SOS sent · office phones are
+   ringing"; acknowledgement on Toyam Alert → "SOS acknowledged by …" within a minute; tick back to 10 minutes.
+4. **SMS with mobile data off**: SMS at once, "SOS sent by SMS · Trying the internet too"; data back on → the internet
+   raise joins the same SOS on the server (short id). **Data on but the server blocked** (wrong URL build / firewall):
+   SMS after 20 s.
+5. **No signal at all** (airplane mode): "SOS not sent yet · no signal · Trying again"; at most 3 SMS tries, 60 s apart;
+   airplane off → raise goes through.
+6. **Dual SIM** (no default SMS SIM / "ask every time"): does `sendTextMessage` fail? If so, pick a subscription.
+7. **SEND_SMS refused** at Start duty: snackbar "SMS backup off…"; SOS still works over the internet; SOS screen hint.
+8. **Screen off 30 min** with an open SOS: a location every ~minute on the office alert screen (wake lock + handler
+   backup in Doze).
+9. **Kill from recents / reboot** with an unconfirmed SOS: sent at the next app open (or duty resume).
+10. **Off duty** in the app: JWT raise, expo-location fix, a fix a minute while open; SMS via the module when granted.
+11. Second Send SOS while one is open: no new SOS, a fresh fix appears on the alert screen.

@@ -77,7 +77,7 @@ export function AppShell({
       </a>
 
       {/* Top bar, below lg only. */}
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur lg:hidden">
+      <header className="sticky top-[var(--sos-bar-height,0px)] z-30 flex h-14 items-center gap-2 border-b border-border bg-surface/95 px-2 backdrop-blur lg:hidden">
         <button
           ref={menuButton}
           type="button"
@@ -121,7 +121,7 @@ export function AppShell({
         }`}
       >
         {/* Inner box: viewport-tall and sticky at lg; the outer column stretches so its background and border span long pages. */}
-        <div className="flex h-full flex-col lg:sticky lg:top-0 lg:h-screen">
+        <div className="flex h-full flex-col lg:sticky lg:top-[var(--sos-bar-height,0px)] lg:h-[calc(100vh-var(--sos-bar-height,0px))]">
           <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-border px-4 lg:h-auto lg:border-b-0 lg:pt-5">
             <div className="min-w-0">{brand}</div>
             <button

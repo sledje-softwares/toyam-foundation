@@ -84,6 +84,7 @@ internal object TrailNotifications {
       .setShowWhen(false)
       .setCategory(Notification.CATEGORY_SERVICE)
     openApp(ctx, 1)?.let { b.setContentIntent(it) }
+    if (!ending) SosNotifications.addSosAction(ctx, b) // D90: red "SOS" first action (click 1 of 2)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
     return b.build()
   }

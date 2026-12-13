@@ -1,0 +1,36 @@
+{
+  "name": "alert",
+  "version": "0.1.0",
+  "private": true,
+  "main": "expo-router/entry",
+  "scripts": {
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "lint": "expo lint",
+    "test": "vitest run",
+    "sound": "node scripts/make-alarm-sound.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.119.0",
+    "expo": "^58.0.25",
+    "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.20",
+    "expo-linking": "~58.0.17",
+    "expo-router": "~58.0.31",
+    "expo-secure-store": "~58.0.3",
+    "expo-status-bar": "~58.0.5",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "~4.30.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "eslint": "10.15.0",
+    "eslint-config-expo": "^58.0.4",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.0"
+  }
+}

@@ -1,0 +1,26 @@
+// Local Expo module (autolinked from apps/alert/modules): the SOS alarm of Toyam Alert (docs/26 "Native"). An FCM
+// service that starts a foreground service of type mediaPlayback, which loops the alarm sound on the alarm stream,
+// vibrates, shows a full-screen notification and polls alert-device until the SOS is acknowledged. The manifest entries
+// and the google-services Gradle plugin come from the config plugin plugins/with-alarm.js.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'in.toyam.alert'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.toyamalarm"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Firebase Cloud Messaging through the BoM (one place for the version). BoM 34.x carries firebase-messaging 25.x,
+  // the line expo-notifications 58 uses (25.0.1). CHECK on the first Gradle build that this BoM resolves.
+  implementation platform('com.google.firebase:firebase-bom:34.4.0')
+  implementation 'com.google.firebase:firebase-messaging'
+}

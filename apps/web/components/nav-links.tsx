@@ -32,6 +32,12 @@ const ICONS: Record<NavIcon, React.ReactNode> = {
       <path d="M8.5 17.5h6a3 3 0 000-6h-5a3 3 0 010-6H12" />
     </>
   ),
+  sos: (
+    <>
+      <path d="M12 3.5l9 16h-18z" />
+      <path d="M12 10v4.5M12 17.2v.1" />
+    </>
+  ),
   reports: (
     <>
       <path d="M6.5 3.5h7l4 4v12a1 1 0 01-1 1h-10a1 1 0 01-1-1v-15a1 1 0 011-1z" />

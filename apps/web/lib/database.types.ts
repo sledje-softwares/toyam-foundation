@@ -23,7 +23,27 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "app_settings": {
+            "alert_devices": {
+                  Row: {
+                    "app_version": string | null,"fcm_token": string,"finish_reason": string | null,"finished_at": string | null,"id": string,"last_seen_at": string | null,"profile_id": string,"registered_at": string,"secret_sha256": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"fcm_token": string,"finish_reason"?: string | null,"finished_at"?: string | null,"id"?: string,"last_seen_at"?: string | null,"profile_id": string,"registered_at"?: string,"secret_sha256": string
+                  }
+                  Update: {
+                    "app_version"?: string | null,"fcm_token"?: string,"finish_reason"?: string | null,"finished_at"?: string | null,"id"?: string,"last_seen_at"?: string | null,"profile_id"?: string,"registered_at"?: string,"secret_sha256"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "alert_devices_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"app_settings": {
                   Row: {
                     "description": string | null,"key": string,"updated_at": string,"value": NonNullable<Json>
                   }
@@ -2293,6 +2313,78 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"sos_alerts": {
+                  Row: {
+                    "ack_note": string | null,"acknowledged_at": string | null,"acknowledged_by": string | null,"battery_pct": number | null,"client_sos_id": string,"device_id": string | null,"dispatch_count": number,"id": string,"last_dispatch_at": string | null,"profile_id": string,"raised_at": string,"received_at": string,"sms_short_id": string | null,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "ack_note"?: string | null,"acknowledged_at"?: string | null,"acknowledged_by"?: string | null,"battery_pct"?: number | null,"client_sos_id": string,"device_id"?: string | null,"dispatch_count"?: number,"id"?: string,"last_dispatch_at"?: string | null,"profile_id": string,"raised_at": string,"received_at"?: string,"sms_short_id"?: string | null,"source": string
+                  }
+                  Update: {
+                    "ack_note"?: string | null,"acknowledged_at"?: string | null,"acknowledged_by"?: string | null,"battery_pct"?: number | null,"client_sos_id"?: string,"device_id"?: string | null,"dispatch_count"?: number,"id"?: string,"last_dispatch_at"?: string | null,"profile_id"?: string,"raised_at"?: string,"received_at"?: string,"sms_short_id"?: string | null,"source"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sos_alerts_acknowledged_by_fkey"
+      columns: ["acknowledged_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sos_alerts_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"sos_locations": {
+                  Row: {
+                    "accuracy_m": number | null,"battery_pct": number | null,"client_point_id": string,"id": number,"lat": number,"lon": number,"mocked": boolean | null,"received_at": string,"recorded_at": string,"sos_id": string,"source": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accuracy_m"?: number | null,"battery_pct"?: number | null,"client_point_id": string,"id"?: never,"lat": number,"lon": number,"mocked"?: boolean | null,"received_at"?: string,"recorded_at": string,"sos_id": string,"source": string
+                  }
+                  Update: {
+                    "accuracy_m"?: number | null,"battery_pct"?: number | null,"client_point_id"?: string,"id"?: never,"lat"?: number,"lon"?: number,"mocked"?: boolean | null,"received_at"?: string,"recorded_at"?: string,"sos_id"?: string,"source"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sos_locations_sos_id_fkey"
+      columns: ["sos_id"]
+isOneToOne: false
+      referencedRelation: "sos_alerts"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"sos_sms_messages": {
+                  Row: {
+                    "body": string,"from_e164": string | null,"from_raw": string,"id": number,"outcome": string,"profile_id": string | null,"provider": string,"provider_message_id": string,"provider_received_at": string | null,"received_at": string,"sos_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "body": string,"from_e164"?: string | null,"from_raw": string,"id"?: never,"outcome": string,"profile_id"?: string | null,"provider": string,"provider_message_id": string,"provider_received_at"?: string | null,"received_at"?: string,"sos_id"?: string | null
+                  }
+                  Update: {
+                    "body"?: string,"from_e164"?: string | null,"from_raw"?: string,"id"?: never,"outcome"?: string,"profile_id"?: string | null,"provider"?: string,"provider_message_id"?: string,"provider_received_at"?: string | null,"received_at"?: string,"sos_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sos_sms_messages_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sos_sms_messages_sos_id_fkey"
+      columns: ["sos_id"]
+isOneToOne: false
+      referencedRelation: "sos_alerts"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"submissions": {
                   Row: {
                     "ack_note": string | null,"acknowledged_at": string | null,"acknowledged_by": string | null,"case_id": string,"cc_addresses": (string)[],"channel": Database["public"]['Enums']["submission_channel"],"formats": (string)[],"gmail_thread_id": string | null,"id": string,"insurer_reference": string | null,"notes": string | null,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"report_id": string,"sent_message_id": string | null,"submitted_at": string,"submitted_by": string,"to_addresses": (string)[]
@@ -2652,8 +2744,16 @@ isOneToOne: false
             "acknowledge_crosscheck":
 { Args: { "p_case_id": string,"p_fingerprint": string,"p_note": string }; Returns: string
                            },
+"acknowledge_sos":
+{ Args: { "p_note"?: string,"p_sos_id": string }; Returns: Json
+                           },
 "activate_checklist_template":
 { Args: { "p_id": string }; Returns: undefined
+                           },
+"active_sos":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "ack_note": string,"acknowledged_at": string,"acknowledged_by": string,"acknowledged_by_name": string,"battery_pct": number,"dispatch_count": number,"fe_name": string,"fe_phone": string,"locations": Json,"profile_id": string,"raised_at": string,"received_at": string,"sos_id": string,"source": string
+            }[]
                            },
 "add_evidence_comment":
 { Args: { "p_body": string,"p_client_comment_id": string,"p_evidence_id": string }; Returns: string
@@ -2664,6 +2764,12 @@ isOneToOne: false
 "add_mail_suggestion_to_task":
 { Args: { "p_category_id"?: string,"p_description"?: string,"p_is_mandatory"?: boolean,"p_suggestion_id": string,"p_task_id": string }; Returns: string
                            },
+"add_sos_locations":
+{ Args: { "p_locations"?: Json,"p_sos_id": string }; Returns: Json
+                           },
+"add_sos_locations_for_device":
+{ Args: { "p_device_id": string,"p_locations"?: Json,"p_profile_id": string,"p_sos_id": string }; Returns: Json
+                           },
 "add_task_checklist_item":
 { Args: { "p_category_id"?: string,"p_description": string,"p_is_mandatory"?: boolean,"p_source_item_id"?: string,"p_task_id": string }; Returns: string
                            },
@@ -2671,6 +2777,12 @@ isOneToOne: false
 { Args: { "p_user_id"?: string }; Returns: {
               "banned_until": string,"created_at": string,"email": string,"full_name": string,"id": string,"is_active": boolean,"last_sign_in_at": string,"phone": string,"profile_phone": string,"region": string,"role": Database["public"]['Enums']["user_role"],"updated_at": string
             }[]
+                           },
+"alert_device_state":
+{ Args: { "p_device_id": string,"p_secret": string }; Returns: Json
+                           },
+"alert_device_token":
+{ Args: { "p_device_id": string,"p_fcm_token": string,"p_secret": string }; Returns: Json
                            },
 "apply_checklist_template":
 { Args: { "p_task_id": string,"p_template_id": string }; Returns: number
@@ -3032,6 +3144,15 @@ isOneToOne: false
 "prepare_report_version":
 { Args: { "p_case_id": string }; Returns: Json
                            },
+"raise_sos":
+{ Args: { "p_battery": number,"p_client_sos_id": string,"p_locations"?: Json,"p_raised_at": string,"p_source": string }; Returns: Json
+                           },
+"raise_sos_by_sms":
+{ Args: { "p_battery": number,"p_body": string,"p_from": string,"p_is_sos": boolean,"p_location": Json,"p_provider": string,"p_provider_message_id": string,"p_received_at": string,"p_short_id": string }; Returns: Json
+                           },
+"raise_sos_for_device":
+{ Args: { "p_battery": number,"p_client_sos_id": string,"p_device_id": string,"p_locations"?: Json,"p_profile_id": string,"p_raised_at": string,"p_source": string }; Returns: Json
+                           },
 "reassign_case":
 { Args: { "p_assignee_id": string,"p_case_id": string,"p_reason": string }; Returns: undefined
                            },
@@ -3079,6 +3200,9 @@ isOneToOne: false
                            },
 "recording_cut_context":
 { Args: { "p_job_id": string }; Returns: Json
+                           },
+"register_alert_device":
+{ Args: { "p_app_version"?: string,"p_fcm_token": string }; Returns: Json
                            },
 "register_field_device":
 { Args: { "p_device_id": string,"p_platform"?: string,"p_secret_sha256": string }; Returns: undefined
@@ -3185,10 +3309,24 @@ isOneToOne: false
 "skip_pending_email_analysis":
 { Args: { "p_reason"?: string }; Returns: number
                            },
+"sos_dispatch_done":
+{ Args: { "p_ring_ids": (string)[],"p_stop_ids": (string)[],"p_unregistered_device_ids": (string)[] }; Returns: undefined
+                           },
+"sos_dispatch_plan":
+{ Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"sos_history":
+{ Args: { "p_before"?: string,"p_limit"?: number }; Returns: {
+              "ack_note": string,"acknowledged_at": string,"acknowledged_by": string,"acknowledged_by_name": string,"battery_pct": number,"dispatch_count": number,"fe_name": string,"fe_phone": string,"locations": Json,"profile_id": string,"raised_at": string,"received_at": string,"sos_id": string,"source": string
+            }[]
+                           },
 "staff_workload":
 { Args: Record<PropertyKey, never>; Returns: {
               "open_cases": number,"open_tasks": number,"profile_id": string
             }[]
+                           },
+"unregister_alert_device":
+{ Args: { "p_device_id": string }; Returns: boolean
                            },
 "unshare_task_files":
 { Args: { "p_evidence_ids": (string)[],"p_task_id": string }; Returns: number

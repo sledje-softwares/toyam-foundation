@@ -1,0 +1,251 @@
+// Everything the screens need about "will this phone ring" and the open SOS, for a signed-in staff member:
+//   - native setup (permissions, battery, internet, Firebase) re-read on every foreground;
+//   - registration of this phone (register_alert_device → native credential; again when the FCM token or user changes);
+//   - open SOS (active_sos) + recent SOS, refreshed by realtime on sos_alerts / sos_locations and every 30 s while open;
+//   - the native ringing state: rings the open SOS it saw (late / missing push), stops the ones the server no longer
+//     lists as open, and opens the alert screen when a new SOS starts ringing while the app is in front;
+//   - Sign out (refused while ringing; unregisters the phone first).
+// Decisions are pure functions (src/setup/status.ts, src/alarm/registration.ts, src/sos/reconcile.ts).
+import Constants from 'expo-constants';
+import { router } from 'expo-router';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AppState, PermissionsAndroid, Platform } from 'react-native';
+import { useAuth } from '../auth';
+import { alarmNative } from '../alarm/native';
+import { registrationDecision, signOutBlock } from '../alarm/registration';
+import { NOT_RINGING, type RingingState } from '../alarm/ringing';
+import { env } from '../lib/env';
+import * as server from '../server';
+import type { FixAction, NativeSetup, Registration } from '../setup/status';
+import { payloadForRing } from '../sos/payload';
+import { newlyRinging, reconcile } from '../sos/reconcile';
+import type { Sos } from '../sos/types';
+
+const REFRESH_MS = 30_000;
+
+type AlarmState = {
+  native: boolean;
+  setup: NativeSetup | null;
+  registration: Registration;
+  ringing: RingingState;
+  /** open SOS, newest first (null until the first successful read) */
+  active: Sos[] | null;
+  recent: Sos[] | null;
+  /** last read failed (offline) */
+  loadError: boolean;
+  /** bumps on every realtime event: screens with their own data reload on it */
+  version: number;
+  refresh: () => Promise<void>;
+  refreshSetup: () => Promise<void>;
+  fix: (action: FixAction) => Promise<void>;
+  testRing: () => Promise<void>;
+  acknowledge: (id: string, note: string | null) => Promise<string | null>;
+  /** null on success, otherwise why not */
+  signOut: () => Promise<string | null>;
+};
+
+const Ctx = createContext<AlarmState | null>(null);
+
+export function AlarmProvider({ children }: { children: ReactNode }) {
+  const { session, profile, signOutSession } = useAuth();
+  const [setup, setSetup] = useState<NativeSetup | null>(null);
+  const [registration, setRegistration] = useState<Registration>('unknown');
+  const [ringing, setRinging] = useState<RingingState>(NOT_RINGING);
+  const [active, setActive] = useState<Sos[] | null>(null);
+  const [recent, setRecent] = useState<Sos[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [version, setVersion] = useState(0);
+  const ringingRef = useRef<RingingState>(NOT_RINGING);
+  const registeringRef = useRef(false);
+  const signedIn = !!session && !!profile;
+  const profileId = profile?.userId ?? null;
+
+  // ------------------------------------------------------------------ native setup
+
+  const refreshSetup = useCallback(async () => {
+    if (!alarmNative) return;
+    // on failure keep the last known state
+    await alarmNative.getSetup().then(setSetup, () => undefined);
+  }, []);
+
+  // ------------------------------------------------------------------ registration
+
+  const register = useCallback(async () => {
+    if (!alarmNative || !profileId || registeringRef.current) return;
+    registeringRef.current = true;
+    try {
+      const token = await alarmNative.getToken();
+      if (!token) {
+        setRegistration('no_push');
+        return;
+      }
+      const decision = registrationDecision({ credential: await alarmNative.getCredential(), token, profileId });
+      if (decision.kind === 'keep') {
+        setRegistration('registered');
+        return;
+      }
+      setRegistration('registering');
+      if (decision.kind === 'replace') {
+        // best effort: the old row may belong to another user (then the server refuses) or be finished already
+        await server.unregisterAlertDevice(decision.oldDeviceId).catch(() => undefined);
+      }
+      const res = await server.registerAlertDevice(token, Constants.expoConfig?.version ?? '0.0.0');
+      if (!res.ok) {
+        setRegistration('failed');
+        return;
+      }
+      await alarmNative.setCredential({
+        deviceId: res.value.deviceId, secret: res.value.secret, url: env.url, anonKey: env.anonKey, token, profileId,
+      });
+      setRegistration('registered');
+    } catch {
+      setRegistration('failed');
+    } finally {
+      registeringRef.current = false;
+    }
+  }, [profileId]);
+
+  // ------------------------------------------------------------------ SOS data
+
+  const refresh = useCallback(async () => {
+    if (!signedIn) return;
+    const [a, r] = await Promise.all([server.fetchActiveSos(), server.fetchRecentSos()]);
+    if (a.ok) setActive(a.value);
+    if (r.ok) setRecent(r.value);
+    setLoadError(!a.ok || !r.ok);
+    if (a.ok && alarmNative) {
+      // ring what is open and not ringing yet; stop what the server no longer lists as open
+      const { toRing, toStop } = reconcile(ringingRef.current.ringing, a.value);
+      for (const s of toRing) await alarmNative.ring(payloadForRing(s)).catch(() => undefined);
+      await alarmNative.acknowledged(toStop).catch(() => undefined);
+    }
+  }, [signedIn]);
+
+  // ------------------------------------------------------------------ wiring
+
+  useEffect(() => {
+    if (!alarmNative) return;
+    void alarmNative.getRinging().then((s) => {
+      ringingRef.current = s;
+      setRinging(s);
+    }).catch(() => undefined);
+    const offRinging = alarmNative.onRinging((s) => {
+      const fresh = newlyRinging(ringingRef.current.ringing, s.ringing);
+      ringingRef.current = s;
+      setRinging(s);
+      // a new SOS while the app is in front: show who and where at once (the full-screen intent only fires when locked)
+      if (fresh[0] && AppState.currentState === 'active') router.push(`/sos/${fresh[0]}`);
+      setVersion((v) => v + 1);
+    });
+    const offToken = alarmNative.onToken(() => void register());
+    return () => {
+      offRinging();
+      offToken();
+    };
+  }, [register]);
+
+  // (state starts empty for each user: the provider is keyed by user id, see KeyedAlarmProvider)
+  useEffect(() => {
+    if (!signedIn) return;
+    void refreshSetup();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- start-up read; state is set after the native / server answer
+    void register();
+    void refresh();
+    const off = server.subscribeSos(() => {
+      setVersion((v) => v + 1);
+      void refresh();
+    });
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'active') void refresh();
+    }, REFRESH_MS);
+    const app = AppState.addEventListener('change', (st) => {
+      if (st === 'active') {
+        void refreshSetup();
+        void register();
+        void refresh();
+      }
+    });
+    return () => {
+      off();
+      clearInterval(timer);
+      app.remove();
+    };
+  }, [signedIn, refreshSetup, register, refresh]);
+
+  // ------------------------------------------------------------------ actions
+
+  const fix = useCallback(async (action: FixAction) => {
+    if (!alarmNative) return;
+    switch (action) {
+      case 'notifications': {
+        const sdk = typeof Platform.Version === 'number' ? Platform.Version : 0;
+        if (sdk >= 33) {
+          const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => null);
+          if (res === PermissionsAndroid.RESULTS.GRANTED) break;
+        }
+        await alarmNative.openSettings('notifications');
+        break;
+      }
+      case 'channel':
+      case 'full_screen':
+      case 'battery':
+        await alarmNative.openSettings(action);
+        break;
+      case 'register':
+        await register();
+        break;
+      case 'recheck':
+        await refresh();
+        break;
+    }
+    await refreshSetup();
+  }, [refresh, refreshSetup, register]);
+
+  const testRing = useCallback(async () => {
+    await alarmNative?.testRing(5);
+  }, []);
+
+  const acknowledge = useCallback(async (id: string, note: string | null) => {
+    const res = await server.acknowledgeSos(id, note);
+    if (!res.ok) {
+      if (res.error.code === '42501' || /not allowed|permission|orchestrator/i.test(res.error.message)) {
+        return 'Only an orchestrator or admin can acknowledge.';
+      }
+      return 'Could not acknowledge. Check your internet and try again.';
+    }
+    // stop here at once; the other phones stop through the stop push / their poll
+    await alarmNative?.acknowledged([id]).catch(() => undefined);
+    setVersion((v) => v + 1);
+    void refresh();
+    return null;
+  }, [refresh]);
+
+  const signOut = useCallback(async () => {
+    const block = signOutBlock(ringingRef.current.ringing);
+    if (block) return block;
+    const cred = await alarmNative?.getCredential().catch(() => null);
+    if (cred) await server.unregisterAlertDevice(cred.deviceId).catch(() => undefined);
+    await alarmNative?.clearCredential().catch(() => undefined);
+    await signOutSession();
+    return null;
+  }, [signOutSession]);
+
+  const value = useMemo<AlarmState>(() => ({
+    native: !!alarmNative, setup, registration, ringing, active, recent, loadError, version,
+    refresh, refreshSetup, fix, testRing, acknowledge, signOut,
+  }), [setup, registration, ringing, active, recent, loadError, version, refresh, refreshSetup, fix, testRing, acknowledge, signOut]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+/** A fresh provider per signed-in user (no SOS list or registration state carried over to the next user). */
+export function KeyedAlarmProvider({ children }: { children: ReactNode }) {
+  const { profile } = useAuth();
+  return <AlarmProvider key={profile?.userId ?? 'signed-out'}>{children}</AlarmProvider>;
+}
+
+export function useAlarm(): AlarmState {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useAlarm outside AlarmProvider');
+  return v;
+}

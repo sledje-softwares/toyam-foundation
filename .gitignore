@@ -26,3 +26,7 @@ bakeoff-results/
 
 # Gradle cache of the local Expo module (build output)
 apps/field/modules/*/android/.gradle/
+
+# Firebase / Google service-account keys (D90): never commit
+*-firebase-adminsdk-*.json
+*service-account*.json

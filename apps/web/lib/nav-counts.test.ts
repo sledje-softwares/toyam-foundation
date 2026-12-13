@@ -58,7 +58,7 @@ describe("navCounts", () => {
 describe("nav menu per role", () => {
   const labels = (r: "admin" | "orchestrator" | "office") => navItemsFor(r).map((i) => i.label);
   it("office", () => {
-    expect(labels("office")).toEqual(["Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Submissions", "Intake review", "Failed mail"]);
+    expect(labels("office")).toEqual(["Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Submissions", "Intake review", "Failed mail", "SOS"]);
   });
   it("orchestrator adds Approvals", () => {
     expect(labels("orchestrator")).toContain("Approvals");
@@ -66,7 +66,7 @@ describe("nav menu per role", () => {
   });
   it("admin adds Approvals and the Admin group", () => {
     expect(labels("admin")).toEqual([
-      "Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "Users", "Insurers", "Checklists", "Audit log",
+      "Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "SOS", "Users", "Insurers", "Checklists", "Audit log",
     ]);
   });
   it("uses at most two groups", () => {

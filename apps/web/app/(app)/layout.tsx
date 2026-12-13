@@ -10,6 +10,7 @@ import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
 import { AppShell } from "@/components/app-shell";
 import { AppSidebar } from "@/components/app-sidebar";
+import { SosBanner } from "@/components/sos/sos-banner";
 import { CommandPalette, CommandTrigger } from "@/components/command/command-palette";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
@@ -40,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <UxProvider>
+      <SosBanner role={profile.role} />
       <AppShell
         brand={
           <Link href="/dashboard" className="block truncate text-base font-semibold text-text">

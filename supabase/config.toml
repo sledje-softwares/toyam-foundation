@@ -461,6 +461,34 @@ verify_jwt = false
 enabled = true
 verify_jwt = false
 
+# Emergency SOS from the field (D90): the FE's phone raises an SOS / adds fixes. verify_jwt = false: the duty service
+# sends the D89 device credential (location_device_check + service-role RPCs); the app off duty sends the field user's
+# access token, which the function verifies itself (auth.getUser) and uses for raise_sos / add_sos_locations.
+# Contract: functions/sos/README.md.
+[functions.sos]
+enabled = true
+verify_jwt = false
+
+# SOS pushes to the office phones (D90): woken by the database (private.wake_sos_dispatch(): triggers on sos_alerts +
+# pg_cron `sos-redispatch` every minute, pg_net POST with x-sos-dispatch-secret). Secrets SOS_DISPATCH_SECRET (same
+# value as Vault sos_dispatch_secret), FCM_SERVICE_ACCOUNT_JSON. Contract: functions/sos-dispatch/README.md.
+[functions.sos-dispatch]
+enabled = true
+verify_jwt = false
+
+# Toyam Alert phones (D90): SOS state poll and FCM token refresh with the alert device credential
+# (register_alert_device), no user JWT. Contract: functions/alert-device/README.md.
+[functions.alert-device]
+enabled = true
+verify_jwt = false
+
+# SOS by SMS (D90 decision 9): inbound SMS webhook of the provider (Q37), authenticated by the URL key
+# (?key=<SOS_SMS_WEBHOOK_KEY>, constant-time compare), no JWT. Secrets SOS_SMS_WEBHOOK_KEY, SOS_SMS_PROVIDER (adapter,
+# default generic). Contract: functions/sos-sms/README.md.
+[functions.sos-sms]
+enabled = true
+verify_jwt = false
+
 # Signed-in evidence presigner (build plan 1.4): called by the field app with the operator's access
 # token; every check runs with that JWT (no service-role key). Contract: functions/evidence-upload/README.md.
 # Secrets R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (same as field-drain).

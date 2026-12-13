@@ -14,6 +14,7 @@ import { caseListMenuItems, type CaseListMenuKey } from '../src/ui-logic/caseLis
 import { signOutWarning } from '../src/ui-logic/outboxRows';
 import { Banner, Sheet } from '../src/ui/components';
 import { DutyCard } from '../src/ui/DutyCard';
+import { SosBanner, SosHeaderButton } from '../src/ui/SosBanner';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
@@ -133,9 +134,15 @@ export default function Cases() {
             </View>
           )}
         </View>
-        <Avatar name={ownName} accessibilityLabel="Menu" onPress={() => setMenuOpen(true)} />
+        {/* D90: SOS (click 1), thumb-reachable top right next to the menu */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <SosHeaderButton />
+          <Avatar name={ownName} accessibilityLabel="Menu" onPress={() => setMenuOpen(true)} />
+        </View>
       </View>
       {/* D89: is my location being shared, is anything wrong (the only duty control) */}
+      {/* D90: red banner while an SOS is open */}
+      <SosBanner />
       <DutyCard now={now} />
       {sync ? <StatusLine status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')} /> : null}
       <Segmented

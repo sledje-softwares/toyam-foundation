@@ -19,6 +19,7 @@ Environment (`apps/field/.env`, gitignored):
 | `EXPO_PUBLIC_SUPABASE_URL` | Supabase API URL. Emulator: `http://10.0.2.2:54321`. Phone: `http://<computer LAN IP>:54321`. |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Anon / publishable key only. Never a service-role key (RLS is the security boundary). |
 | `EXPO_PUBLIC_WEB_URL` | D88: web app origin (`https://toyam-web…workers.dev`). The camera fetches `GET /api/geo` for a signed network token; empty or unreachable = photos go without a token. |
+| `EXPO_PUBLIC_SOS_SMS_NUMBER` | D90: the firm's SOS SMS number (an SMS provider's inbound number, Q39). An SOS not confirmed by the server within 20 s, or sent with no network, also goes by SMS to it (no tap; max 3 per SOS). Empty = SMS path off and no SMS permission asked. Baked in at build time. |
 
 ## Run against the local stack
 
@@ -65,3 +66,8 @@ Both need a native rebuild (`expo prebuild` + Gradle) before they can be tried o
   queue, sends to the edge function `location-trail` with the device credential; manifest entries from
   `plugins/with-trail.js`), JS in `src/trail/` (pure, tested) + `src/ui/DutyProvider.tsx`, `src/ui/DutyCard.tsx`,
   `app/duty-start.tsx`, `app/duty-alert.tsx`. Not compiled or run on a phone yet: checks in `modules/toyam-trail/README.md`.
+- D90 emergency SOS (`docs/26-sos.md`): native part in the same module (`SosSender.kt`, `SosStore.kt`, `SosSms.kt`,
+  `SosNotifications.kt`; the "On duty" notification gets SOS → Send SOS / Cancel; `SEND_SMS` from `plugins/with-trail.js`),
+  JS in `src/sos/` (pure, tested: words, SMS body checked against the server parser, off-duty state machine) +
+  `src/ui/SosProvider.tsx`, `src/ui/SosBanner.tsx` (header SOS button, red banner), `app/sos.tsx`. Not compiled or run
+  on a phone yet: checks in `modules/toyam-trail/README.md` "SOS (D90)".

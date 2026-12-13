@@ -13,6 +13,7 @@ export type NavIcon =
   | "cases"
   | "tasks"
   | "tracks"
+  | "sos"
   | "reports"
   | "approvals"
   | "submissions"
@@ -49,6 +50,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/submissions", label: "Submissions", milestone: "M8", roles: ALL, group: "Work", icon: "submissions", badge: "submissions" },
   { href: "/intake", label: "Intake review", milestone: "M3", roles: ALL, group: "Work", icon: "intake", badge: "intake" },
   { href: "/intake/failed", label: "Failed mail", milestone: "M3", roles: ALL, group: "Work", icon: "failed", badge: "failedMail", badgeTone: "danger" },
+  { href: "/sos", label: "SOS", milestone: "D90", roles: ALL, group: "Work", icon: "sos" },
   { href: "/admin/users", label: "Users", milestone: "M2", roles: ["admin"], group: "Admin", icon: "users" },
   { href: "/admin/insurers", label: "Insurers", milestone: "M2", roles: ["admin"], group: "Admin", icon: "insurers" },
   { href: "/admin/checklists", label: "Checklists", milestone: "M2", roles: ["admin"], group: "Admin", icon: "checklists" },

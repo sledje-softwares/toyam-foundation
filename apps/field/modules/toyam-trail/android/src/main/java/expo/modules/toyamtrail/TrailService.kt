@@ -96,6 +96,16 @@ class TrailService : Service() {
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val action = intent?.action
+    // D90 SOS actions of the "On duty" notification (SosNotifications): handled by SosSender on its own thread
+    if (action == ACTION_SOS_ARM || action == ACTION_SOS_SEND || action == ACTION_SOS_CANCEL) {
+      when (action) {
+        ACTION_SOS_ARM -> SosSender.arm(this)
+        ACTION_SOS_SEND -> SosSender.raise(this, "notification", null)
+        else -> SosSender.cancelArm(this)
+      }
+      if (!running) stopSelf(startId)
+      return if (store.onDuty) START_STICKY else START_NOT_STICKY
+    }
     if (action == ACTION_START || action == ACTION_RESUME) {
       // started with startForegroundService(): startForeground must come at once, whatever happens next
       val resumed = action == ACTION_RESUME
@@ -174,6 +184,7 @@ class TrailService : Service() {
     TrailNotifications.cancelAll(this)
     emit()
     tick() // fix at once, and the first alarm
+    SosSender.resume(this) // D90: an SOS left open when the process died carries on
   }
 
   /**
@@ -268,6 +279,7 @@ class TrailService : Service() {
   private fun tick() {
     if (ending || !store.onDuty) return
     scheduleAlarm() // first, so a failed tick does not end the chain
+    scheduleSosTick()
     acquireWake()
     val now = System.currentTimeMillis()
     when {
@@ -327,6 +339,7 @@ class TrailService : Service() {
           }
           point != null && loc != null -> {
             store.record("fix", TrailPoints.fixTime(loc), point)
+            SosSender.onDutyFix(this, point) // D90
             TrailNotifications.cancelProblem(this)
             "fix"
           }
@@ -450,7 +463,29 @@ class TrailService : Service() {
   private fun scheduleAlarm() {
     runCatching {
       val am = getSystemService(AlarmManager::class.java) ?: return@runCatching
-      am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + TICK_MS, alarmIntent())
+      am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + tickMs(), alarmIntent())
+    }
+  }
+
+  // ------------------------------------------------------------------ D90 SOS: tick every minute while one is open
+
+  /** 10 minutes; 1 minute while an SOS is open (docs/26 "Notification bar" step 4). */
+  private fun tickMs(): Long = if (SosSender.isOpen(this)) SOS_TICK_MS else TICK_MS
+
+  /** Backup for the 1-minute alarm (Doze may delay setAndAllowWhileIdle; SosSender holds a wake lock meanwhile). */
+  private val sosTick = Runnable { if (!ending && store.onDuty && SosSender.isOpen(this)) { acquireWake(); tick() } }
+
+  private fun scheduleSosTick() {
+    bg.removeCallbacks(sosTick)
+    if (SosSender.isOpen(this)) bg.postDelayed(sosTick, SOS_TICK_MS + 5_000)
+  }
+
+  /** SosSender: an SOS was raised (tick → 1 minute) or acknowledged (back to 10 minutes). */
+  fun onSosChanged() {
+    bg.post {
+      if (ending || !store.onDuty) return@post
+      scheduleAlarm()
+      scheduleSosTick()
     }
   }
 
@@ -478,8 +513,13 @@ class TrailService : Service() {
   companion object {
     const val ACTION_START = "expo.modules.toyamtrail.START"
     const val ACTION_RESUME = "expo.modules.toyamtrail.RESUME"
+    /** D90 notification actions: SOS (click 1), Send SOS (click 2), Cancel */
+    const val ACTION_SOS_ARM = "expo.modules.toyamtrail.SOS_ARM"
+    const val ACTION_SOS_SEND = "expo.modules.toyamtrail.SOS_SEND"
+    const val ACTION_SOS_CANCEL = "expo.modules.toyamtrail.SOS_CANCEL"
 
     private const val TICK_MS = 10L * 60 * 1000
+    private const val SOS_TICK_MS = 60L * 1000
     private const val FIX_TIMEOUT_MS = 60_000L
     private const val WAKE_MS = 90_000L
     private const val END_DRAIN_MS = 10L * 60 * 1000

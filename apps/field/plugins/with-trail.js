@@ -11,6 +11,11 @@
 // blockedPermissions: a location foreground service started while the app is visible needs only the while-in-use
 // permission (docs/25). No SCHEDULE_EXACT_ALARM (the tick is inexact on purpose) and no RECEIVE_BOOT_COMPLETED (no boot
 // auto-start, spec).
+//
+// D90 SOS (docs/26-sos.md decision 9): SEND_SMS, so the phone sends the SOS by SMS by itself when the internet path is
+// not confirmed in 20 s (asked at Start duty; refused = SMS backup off). Never READ_SMS / RECEIVE_SMS. The
+// telephony feature is declared not required, so the permission does not make the app phone-only. The SOS
+// notification actions go to TrailService (already declared) and the SMS result receivers are registered at runtime.
 const { withAndroidManifest } = require('expo/config-plugins');
 
 const PERMISSIONS = [
@@ -19,7 +24,9 @@ const PERMISSIONS = [
   'android.permission.POST_NOTIFICATIONS',
   'android.permission.WAKE_LOCK',
   'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.SEND_SMS',
 ];
+const FEATURES = ['android.hardware.telephony', 'android.hardware.telephony.messaging'];
 const SERVICE_NAME = 'expo.modules.toyamtrail.TrailService';
 const RECEIVER_NAME = 'expo.modules.toyamtrail.TrailAlarmReceiver';
 
@@ -30,6 +37,12 @@ module.exports = function withTrail(config) {
     for (const name of PERMISSIONS) {
       if (!manifest['uses-permission'].some((p) => p.$ && p.$['android:name'] === name)) {
         manifest['uses-permission'].push({ $: { 'android:name': name } });
+      }
+    }
+    manifest['uses-feature'] = manifest['uses-feature'] || [];
+    for (const name of FEATURES) {
+      if (!manifest['uses-feature'].some((f) => f.$ && f.$['android:name'] === name)) {
+        manifest['uses-feature'].push({ $: { 'android:name': name, 'android:required': 'false' } });
       }
     }
     const app = manifest.application && manifest.application[0];

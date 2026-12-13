@@ -9,6 +9,7 @@ import { ConfirmProvider } from '../src/ui/Confirm';
 import { DeleteRefusals } from '../src/ui/DeleteRefusals';
 import { DrainScreen } from '../src/ui/DrainScreen';
 import { DutyProvider } from '../src/ui/DutyProvider';
+import { SosProvider } from '../src/ui/SosProvider';
 import { OutboxProvider, useOffline } from '../src/ui/OutboxProvider';
 import { ShareIntake } from '../src/ui/ShareIntake';
 import { SnackbarProvider } from '../src/ui/Snackbar';
@@ -51,6 +52,7 @@ function Gate() {
       <Stack.Screen name="crop" options={{ title: 'Crop recording' }} />
       <Stack.Screen name="duty-start" options={{ title: 'Start duty', animation: anim.modal }} />
       <Stack.Screen name="duty-alert" options={{ headerShown: false }} />
+      <Stack.Screen name="sos" options={{ headerShown: false, animation: anim.modal }} />
     </Stack>
   );
 }
@@ -65,9 +67,12 @@ export default function RootLayout() {
           <OutboxProvider>
             {/* D89 duty: status, Start / End duty, the location alert (above every screen) */}
             <DutyProvider>
-              <Gate />
-              <ShareIntake />
-              <DeleteRefusals />
+              {/* D90 SOS: the phone's SOS, Send SOS, the off-duty JS path */}
+              <SosProvider>
+                <Gate />
+                <ShareIntake />
+                <DeleteRefusals />
+              </SosProvider>
             </DutyProvider>
           </OutboxProvider>
         </ConfirmProvider>

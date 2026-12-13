@@ -32,6 +32,11 @@ export interface StartDeps {
   enableLocationServices(): Promise<boolean>;
   /** start the native service (records duty_start and takes a fix at once) */
   start(): Promise<void>;
+  /**
+   * D90 SOS by SMS (docs/26-sos.md decision 9): SEND_SMS granted, asking once if not. Only given when an SOS number is
+   * set (EXPO_PUBLIC_SOS_SMS_NUMBER). Refused → duty still starts and the SOS works over the internet ("SMS backup off").
+   */
+  smsPermission?(): Promise<boolean>;
 }
 
 export interface StartResult {
@@ -44,6 +49,8 @@ export interface StartResult {
   locationOff: boolean;
   /** the native start failed */
   error: string | null;
+  /** D90: SMS permission refused (only set when `smsPermission` was given): warn "SMS backup off" */
+  smsBackupOff?: boolean;
 }
 
 export async function runStartDuty(d: StartDeps): Promise<StartResult> {
@@ -61,6 +68,8 @@ export async function runStartDuty(d: StartDeps): Promise<StartResult> {
   let on = await d.locationServicesOn().catch(() => true);
   if (!on) on = await d.enableLocationServices().catch(() => false);
   result.locationOff = !on;
+  // D90: SMS permission for the SOS backup (asked here, never at the SOS itself)
+  if (d.smsPermission) result.smsBackupOff = !(await d.smsPermission().catch(() => false));
   // 5. the service
   try {
     await d.start();
