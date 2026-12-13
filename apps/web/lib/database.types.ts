@@ -1253,6 +1253,56 @@ isOneToOne: false
       referencedColumns: ["evidence_id"]
     }
                   ]
+                },"evidence_location_checks": {
+                  Row: {
+                    "case_id": string,"created_at": string,"evidence_id": string,"location_mocked": boolean,"network_at": string | null,"network_city": string | null,"network_country": string | null,"network_distance_km": number | null,"network_far": boolean,"network_lat": number | null,"network_lon": number | null,"network_org": string | null,"network_region": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "case_id": string,"created_at"?: string,"evidence_id": string,"location_mocked"?: boolean,"network_at"?: string | null,"network_city"?: string | null,"network_country"?: string | null,"network_distance_km"?: number | null,"network_far"?: boolean,"network_lat"?: number | null,"network_lon"?: number | null,"network_org"?: string | null,"network_region"?: string | null
+                  }
+                  Update: {
+                    "case_id"?: string,"created_at"?: string,"evidence_id"?: string,"location_mocked"?: boolean,"network_at"?: string | null,"network_city"?: string | null,"network_country"?: string | null,"network_distance_km"?: number | null,"network_far"?: boolean,"network_lat"?: number | null,"network_lon"?: number | null,"network_org"?: string | null,"network_region"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "evidence_location_checks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_location_checks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_location_checks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "evidence_location_checks_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: true
+      referencedRelation: "evidence"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_location_checks_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: true
+      referencedRelation: "v_evidence_processing"
+      referencedColumns: ["evidence_id"]
+    },{
+      foreignKeyName: "evidence_location_checks_evidence_id_fkey"
+      columns: ["evidence_id"]
+isOneToOne: true
+      referencedRelation: "v_field_evidence_labels"
+      referencedColumns: ["evidence_id"]
+    }
+                  ]
                 },"evidence_ocr": {
                   Row: {
                     "blocks": NonNullable<Json>,"created_at": string,"created_by": string | null,"engine": string,"engine_version": string | null,"evidence_id": string,"id": string,"is_current": boolean,"lang": string | null,"mean_confidence": number | null,"page_no": number,"source_width": number | null,"summary": string | null,"text": string
@@ -2631,6 +2681,11 @@ isOneToOne: false
               "action": string,"actor_id": string,"actor_name": string,"changed_at": string,"field_key": string,"new_value": string,"old_value": string,"source": string
             }[]
                            },
+"case_location_flags":
+{ Args: { "p_case_id": string }; Returns: {
+              "far_count": number,"far_evidence_ids": (string)[],"mocked_count": number,"mocked_evidence_ids": (string)[]
+            }[]
+                           },
 "case_outbox_status":
 { Args: { "p_case_id": string }; Returns: {
               "device_id": string,"full_name": string,"is_active": boolean,"oldest_pending_at": string,"pending_bytes": number,"pending_count": number,"profile_id": string,"reported_at": string
@@ -2977,6 +3032,9 @@ isOneToOne: false
                            },
 "record_recording_cut_file":
 { Args: { "p_crop_no": number,"p_job_id": string,"p_result": Json,"p_worker": string }; Returns: Json
+                           },
+"record_recording_cut_frame":
+{ Args: { "p_crop_no": number,"p_job_id": string,"p_source_evidence_id": string,"p_storage_path"?: string,"p_worker": string }; Returns: Json
                            },
 "record_submission_ack":
 { Args: { "p_ack_at": string,"p_insurer_reference"?: string,"p_note": string,"p_submission_id": string }; Returns: undefined
