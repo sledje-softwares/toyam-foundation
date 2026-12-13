@@ -1,0 +1,25 @@
+// Local Expo module (autolinked from apps/field/modules): D89 FE location trail while on duty — a foreground service
+// of type "location" that records one point every 10 minutes, queues points in its own SQLite file and sends them to
+// the edge function location-trail with the device credential. The manifest entries (the <service>, the alarm
+// <receiver>, the foreground-service permissions) are added by the config plugin plugins/with-trail.js.
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'in.toyaminvestigation.field'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.toyamtrail"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}
+
+dependencies {
+  // Fused location provider (getCurrentLocation with CurrentLocationRequest + Priority). 21.0.1 is the version
+  // expo-location already pulls in (`api` dependency), so the app resolves one copy.
+  implementation 'com.google.android.gms:play-services-location:21.0.1'
+}

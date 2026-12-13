@@ -17,6 +17,7 @@
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.119.0",
+    "leaflet": "1.9.4",
     "next": "^16.4.6",
     "pdfmake": "0.3.13",
     "postal-mime": "^4.2.1",
@@ -27,6 +28,7 @@
   "devDependencies": {
     "@opennextjs/cloudflare": "^1.20.16",
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/leaflet": "1.9.23",
     "@types/node": "^22.20.5",
     "@types/pdfmake": "0.3.3",
     "@types/react": "^19",

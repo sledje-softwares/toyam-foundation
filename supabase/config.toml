@@ -454,6 +454,13 @@ verify_jwt = true
 enabled = true
 verify_jwt = false
 
+# FE location trail while on duty (D89): called by the field app's duty service with the per-device credential
+# (same secret as field-drain), no user JWT. location_device_check() + record_location_points() run in SQL with the
+# service-role key from the platform env. Contract: functions/location-trail/README.md.
+[functions.location-trail]
+enabled = true
+verify_jwt = false
+
 # Signed-in evidence presigner (build plan 1.4): called by the field app with the operator's access
 # token; every check runs with that JWT (no service-role key). Contract: functions/evidence-upload/README.md.
 # Secrets R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY (same as field-drain).

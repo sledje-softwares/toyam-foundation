@@ -50,6 +50,7 @@
       ],
       "expo-document-picker",
       "./plugins/with-recorder.js",
+      "./plugins/with-trail.js",
       [
         "expo-share-intent",
         {

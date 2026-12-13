@@ -887,3 +887,60 @@ alter table public.evidence_field_matches enable trigger user;
 select pg_temp.as_user(null);
 drop table seed_ev;
 drop table seed_span;
+
+-- =====================================================================
+-- D89 demo FE location trail (docs/25-fe-location-trail.md), today-relative so /tracks has a day to show.
+-- Farid (Pune, on duty for the last 7 h): a fix every 10 minutes, one "no fix", location off for 40 minutes,
+-- 40 minutes without any update (phone off), three points sent late, one fake-GPS fix. Fatima (Mumbai): a short
+-- duty earlier today, ended. Farid's two seeded tasks are held from two days ago so Uma (office, owner of both
+-- cases) sees the trail; Neel sees Fatima's points during her task on case 103.
+-- Device ids are demo values (location_points.device_id has no foreign key).
+-- =====================================================================
+update public.task_holds set held_from = now() - interval '2 days'
+ where task_id in ('e0000000-0000-4000-8000-000000000001', 'e0000000-0000-4000-8000-000000000002') and held_until is null;
+
+alter table public.location_points disable trigger trg_location_points_received_at;
+-- Farid: m = minutes before now
+with pts (m, kind) as (
+    select m, case when m = 420 then 'duty_start'
+                   when m = 300 then 'location_off'
+                   when m = 260 then 'location_on'
+                   when m = 200 then 'no_fix'
+                   else 'fix' end
+      from generate_series(420, 10, -10) m
+     where not (m < 300 and m > 260) and not (m < 180 and m > 140)
+    union all select 420, 'fix'
+    union all select 260, 'fix'
+)
+insert into public.location_points (profile_id, device_id, client_point_id, kind, recorded_at, received_at,
+                                    lat, lon, accuracy_m, mocked, battery_pct)
+select 'a0000000-0000-4000-8000-000000000011', 'f8900000-0000-4000-8000-000000000011', gen_random_uuid(),
+       p.kind::public.location_point_kind,
+       now() - make_interval(mins => p.m) + case when p.kind = 'fix' and p.m in (420, 260) then interval '5 seconds' else interval '0' end,
+       case when p.m in (140, 130, 120) then now() - interval '100 minutes'
+            else now() - make_interval(mins => p.m) + interval '8 seconds' end,
+       case when p.kind = 'fix' then 18.5074 + 0.0234 * ((420 - p.m) / 410.0) + 0.004 * sin((420 - p.m) / 410.0 * 9) end,
+       case when p.kind = 'fix' then 73.8077 + 0.0398 * ((420 - p.m) / 410.0) + 0.003 * cos((420 - p.m) / 410.0 * 7) end,
+       case when p.kind = 'fix' then 8 + (p.m % 7) * 3 end,
+       case when p.kind = 'fix' then p.m = 90 end,
+       (92 - (420 - p.m) / 12)::smallint
+  from pts p;
+-- Fatima: 9 h to 8 h before now, then ended duty
+with pts (m, kind) as (
+    select m, case when m = 540 then 'duty_start' when m = 470 then 'duty_end' else 'fix' end
+      from generate_series(540, 470, -10) m
+    union all select 540, 'fix'
+)
+insert into public.location_points (profile_id, device_id, client_point_id, kind, recorded_at, received_at,
+                                    lat, lon, accuracy_m, mocked, battery_pct)
+select 'a0000000-0000-4000-8000-000000000012', 'f8900000-0000-4000-8000-000000000012', gen_random_uuid(),
+       p.kind::public.location_point_kind,
+       now() - make_interval(mins => p.m) + case when p.kind = 'fix' and p.m = 540 then interval '5 seconds' else interval '0' end,
+       now() - make_interval(mins => p.m) + interval '6 seconds',
+       case when p.kind = 'fix' then 19.1136 + 0.006 * ((540 - p.m) / 70.0) end,
+       case when p.kind = 'fix' then 72.8697 + 0.008 * ((540 - p.m) / 70.0) end,
+       case when p.kind = 'fix' then 15 end,
+       case when p.kind = 'fix' then false end,
+       (80 - (540 - p.m) / 10)::smallint
+  from pts p;
+alter table public.location_points enable trigger trg_location_points_received_at;

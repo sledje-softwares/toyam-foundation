@@ -61,3 +61,7 @@ Both need a native rebuild (`expo prebuild` + Gradle) before they can be tried o
   exists yet; RLS limits it to the operator's cases and non-staff messages).
 - React: the web app hoists React 19.3.1; this app needs 19.3.0 for React Native 0.88, so it has its own copy
   in `apps/field/node_modules` and `metro.config.js` forces `react` to resolve there.
+- D89 duty location trail: `modules/toyam-trail` (foreground service of type location, 10-minute tick, own SQLite
+  queue, sends to the edge function `location-trail` with the device credential; manifest entries from
+  `plugins/with-trail.js`), JS in `src/trail/` (pure, tested) + `src/ui/DutyProvider.tsx`, `src/ui/DutyCard.tsx`,
+  `app/duty-start.tsx`, `app/duty-alert.tsx`. Not compiled or run on a phone yet: checks in `modules/toyam-trail/README.md`.

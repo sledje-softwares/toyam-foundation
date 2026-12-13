@@ -8,6 +8,7 @@ import { AppHeader } from '../src/ui/AppHeader';
 import { ConfirmProvider } from '../src/ui/Confirm';
 import { DeleteRefusals } from '../src/ui/DeleteRefusals';
 import { DrainScreen } from '../src/ui/DrainScreen';
+import { DutyProvider } from '../src/ui/DutyProvider';
 import { OutboxProvider, useOffline } from '../src/ui/OutboxProvider';
 import { ShareIntake } from '../src/ui/ShareIntake';
 import { SnackbarProvider } from '../src/ui/Snackbar';
@@ -48,6 +49,8 @@ function Gate() {
       <Stack.Screen name="share" options={{ title: 'Send to a case', animation: anim.modal }} />
       <Stack.Screen name="camera" options={{ headerShown: false, animation: anim.modal }} />
       <Stack.Screen name="crop" options={{ title: 'Crop recording' }} />
+      <Stack.Screen name="duty-start" options={{ title: 'Start duty', animation: anim.modal }} />
+      <Stack.Screen name="duty-alert" options={{ headerShown: false }} />
     </Stack>
   );
 }
@@ -60,9 +63,12 @@ export default function RootLayout() {
       <SnackbarProvider>
         <ConfirmProvider>
           <OutboxProvider>
-            <Gate />
-            <ShareIntake />
-            <DeleteRefusals />
+            {/* D89 duty: status, Start / End duty, the location alert (above every screen) */}
+            <DutyProvider>
+              <Gate />
+              <ShareIntake />
+              <DeleteRefusals />
+            </DutyProvider>
           </OutboxProvider>
         </ConfirmProvider>
       </SnackbarProvider>

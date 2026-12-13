@@ -26,7 +26,8 @@ const cspReportOnly = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'" + (isProd ? "" : " 'unsafe-eval'"),
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:",
+  // D89: OpenStreetMap tiles on /tracks (Leaflet loads them as <img>).
+  "img-src 'self' blob: data: https://tile.openstreetmap.org",
   "font-src 'self' data:",
   `connect-src ${["'self'", ...supabaseOrigins(), "https://*.r2.cloudflarestorage.com"].join(" ")}`,
   "worker-src 'self' blob:",

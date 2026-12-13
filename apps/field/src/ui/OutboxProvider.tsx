@@ -34,6 +34,7 @@ import { getDeleteQueue } from '../deletes/runtime';
 import { getPdfQueue } from '../pdfs/runtime';
 import { getCropQueue, getRetained } from '../recording/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
+import { endDutyForSignOut } from '../trail/native';
 
 interface DrainState {
   phase: DrainPhase;
@@ -226,6 +227,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     if (closing.current) return;
     closing.current = true;
     const left = outboxTotals(snapRef.current.items).files; // everything still on the phone is discarded
+    await endDutyForSignOut(); // D89: duty ends first; the service still sends recorded points with its own credential copy
     const sent = Math.max(0, drainStartRef.current - left);
     try { await (await drainClient())?.finish(left); } catch { /* wipe anyway */ }
     await o.wipe();
@@ -280,6 +282,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   }, [storage, router]);
 
   const signOutNow = useCallback(async () => {
+    await endDutyForSignOut(); // D89: sign-out ends duty first (records duty_end; queued points are still sent)
     if (outbox) await outbox.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {});
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // D80: unsent deletes are dropped (files stay in the case)

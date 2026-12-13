@@ -31,12 +31,13 @@ import { loadInsurerFiles, loadTaskShares } from "@/lib/insurer-files-load";
 import { SharedFilesPanel } from "@/components/tasks/shared-files-panel";
 import { shareTaskFilesAction, unshareTaskFileAction } from "./share-actions";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
+import { taskRouteHref } from "@/lib/location-trail";
 
 export const metadata = { title: "Task" };
 
 // One literal (not concatenated) so the client can infer the row type.
 const TASK_SELECT =
-  "id, title, kind, status, instructions, intention, due_at, location_text, created_at, started_at, completed_at, parent_task_id, case_id, cases!inner(id, case_ref, status, insurer_claim_no, office_owner_id, insurers(name, code), owner:profiles!cases_office_owner_id_fkey(full_name)), assignee:profiles!tasks_assignee_id_fkey(id, full_name, phone, region, is_active), creator:profiles!tasks_created_by_fkey(full_name)";
+  "id, title, kind, status, instructions, intention, due_at, location_text, created_at, started_at, completed_at, parent_task_id, case_id, cases!inner(id, case_ref, status, insurer_claim_no, office_owner_id, insurers(name, code), owner:profiles!cases_office_owner_id_fkey(full_name)), assignee:profiles!tasks_assignee_id_fkey(id, full_name, phone, region, is_active, role), creator:profiles!tasks_created_by_fkey(full_name)";
 
 function Section({ title, aside, children }: { title: string; aside?: React.ReactNode; children: React.ReactNode }) {
   return (
@@ -86,7 +87,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
     supabase.from("task_checklist_items").select("id, note, source_template_item_id, checklist_template_items(template_id)").eq("task_id", id),
     supabase
       .from("task_holds")
-      .select("id, profile_id, held_from, held_until, profiles(full_name, is_active, deactivated_at)")
+      .select("id, profile_id, held_from, held_until, profiles(full_name, is_active, deactivated_at, role)")
       .eq("task_id", id)
       .order("held_from"),
     supabase.from("app_settings").select("key, value").in("key", ["late_upload_grace_hours", "drain_window_days"]),
@@ -180,6 +181,11 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const mayUnshare = canManageTask({ role: me.role, userId: me.id, caseOwnerId: c.office_owner_id, taskStatus: "pending" });
 
   const reinvHref = `/tasks/new?case=${encodeURIComponent(c.case_ref)}&kind=reinvestigation&parent=${t.id}`;
+  // D89: the operator's route while they held this task (/tracks shows only what RLS lets this user see). The page
+  // can only be opened by staff who manage the case (D44), who may see points inside these hold windows.
+  const routeHref = (h: { profile_id: string; held_from: string; held_until: string | null }) =>
+    taskRouteHref(h.profile_id, h.held_from, h.held_until, now);
+  const assigneeHold = t.assignee?.role === "field" ? [...holds].reverse().find((h) => h.profile_id === t.assignee?.id) : undefined;
 
   return (
     <>
@@ -261,6 +267,11 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     <span className="block text-text-muted">
                       {[t.assignee.phone ? formatPhone(t.assignee.phone) : null, t.assignee.region].filter(Boolean).join(" · ") || "—"}
                     </span>
+                    {assigneeHold && (
+                      <Link href={routeHref(assigneeHold)} className="text-primary underline hover:no-underline">
+                        Route during this task
+                      </Link>
+                    )}
                   </>
                 ) : (
                   "Unassigned"
@@ -384,6 +395,14 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
                     <li key={h.id}>
                       <span className="font-medium">{h.profiles.full_name}</span> {formatDateTime(h.held_from)} →{" "}
                       {h.held_until ? formatDateTime(h.held_until) : "now"}
+                      {h.profiles.role === "field" && h.id !== assigneeHold?.id && (
+                        <>
+                          {" · "}
+                          <Link href={routeHref(h)} className="text-primary underline hover:no-underline">
+                            Route
+                          </Link>
+                        </>
+                      )}
                       {!h.profiles.is_active && (
                         <>
                           {" "}

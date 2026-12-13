@@ -13,6 +13,7 @@ import { caseCard, greeting, overdueCount, pendingFileCount, sortCases, summaryL
 import { caseListMenuItems, type CaseListMenuKey } from '../src/ui-logic/caseListMenu';
 import { signOutWarning } from '../src/ui-logic/outboxRows';
 import { Banner, Sheet } from '../src/ui/components';
+import { DutyCard } from '../src/ui/DutyCard';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
@@ -134,6 +135,8 @@ export default function Cases() {
         </View>
         <Avatar name={ownName} accessibilityLabel="Menu" onPress={() => setMenuOpen(true)} />
       </View>
+      {/* D89: is my location being shared, is anything wrong (the only duty control) */}
+      <DutyCard now={now} />
       {sync ? <StatusLine status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')} /> : null}
       <Segmented
         value={tab} onChange={switchTab}

@@ -1599,6 +1599,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"location_points": {
+                  Row: {
+                    "accuracy_m": number | null,"battery_pct": number | null,"client_point_id": string,"device_id": string,"end_note": string | null,"end_reason": string | null,"id": number,"kind": Database["public"]['Enums']["location_point_kind"],"lat": number | null,"lon": number | null,"mocked": boolean | null,"profile_id": string,"received_at": string,"recorded_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accuracy_m"?: number | null,"battery_pct"?: number | null,"client_point_id": string,"device_id": string,"end_note"?: string | null,"end_reason"?: string | null,"id"?: never,"kind": Database["public"]['Enums']["location_point_kind"],"lat"?: number | null,"lon"?: number | null,"mocked"?: boolean | null,"profile_id": string,"received_at"?: string,"recorded_at": string
+                  }
+                  Update: {
+                    "accuracy_m"?: number | null,"battery_pct"?: number | null,"client_point_id"?: string,"device_id"?: string,"end_note"?: string | null,"end_reason"?: string | null,"id"?: never,"kind"?: Database["public"]['Enums']["location_point_kind"],"lat"?: number | null,"lon"?: number | null,"mocked"?: boolean | null,"profile_id"?: string,"received_at"?: string,"recorded_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "location_points_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"mail_field_suggestions": {
                   Row: {
                     "action": string,"case_id": string,"category_id": string | null,"checklist_item_id": string | null,"created_at": string,"decided_at": string | null,"decided_by": string | null,"decision": string | null,"dedupe_key": string,"duplicate_of_item_id": string | null,"email_id": string,"id": string,"job_id": number,"model": string,"position": number,"prompt_version": string,"reason": string,"task_id": string | null
@@ -2970,6 +2990,21 @@ isOneToOne: false
 "load_evidence_categories":
 { Args: { "p_categories": Json }; Returns: number
                            },
+"location_device_check":
+{ Args: { "p_device_id": string,"p_secret": string }; Returns: {
+              "profile_id": string,"result": string,"retry_after_seconds": number
+            }[]
+                           },
+"location_trail":
+{ Args: { "p_from": string,"p_profile_id": string,"p_to": string }; Returns: {
+              "accuracy_m": number,"battery_pct": number,"end_note": string,"end_reason": string,"id": number,"kind": Database["public"]['Enums']["location_point_kind"],"lat": number,"lon": number,"mocked": boolean,"received_at": string,"received_late": boolean,"recorded_at": string
+            }[]
+                           },
+"location_trail_people":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "full_name": string,"last_kind": Database["public"]['Enums']["location_point_kind"],"last_point_at": string,"on_duty": boolean,"profile_id": string,"region": string
+            }[]
+                           },
 "mail_analysis_pending":
 { Args: { "p_evidence_id": string }; Returns: boolean
                            },
@@ -3026,6 +3061,9 @@ isOneToOne: false
                            },
 "record_llm_labels":
 { Args: { "p_evidence_id": string,"p_result": Json,"p_superseded"?: Json }; Returns: Json
+                           },
+"record_location_points":
+{ Args: { "p_device_id": string,"p_points": Json,"p_profile_id": string }; Returns: Json
                            },
 "record_manual_submission":
 { Args: { "p_case_id": string,"p_channel": Database["public"]['Enums']["submission_channel"],"p_formats": (string)[],"p_insurer_reference": string,"p_note": string,"p_report_id"?: string,"p_submitted_at"?: string }; Returns: string
@@ -3166,7 +3204,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf"|"recording_cut","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
+            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf"|"recording_cut","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","location_point_kind": "duty_start"|"duty_end"|"duty_resumed"|"fix"|"no_fix"|"location_off"|"location_on"|"permission_off","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3286,7 +3324,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf", "recording_cut"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
+            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf", "recording_cut"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"location_point_kind": ["duty_start", "duty_end", "duty_resumed", "fix", "no_fix", "location_off", "location_on", "permission_off"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
           }
         }
 } as const
