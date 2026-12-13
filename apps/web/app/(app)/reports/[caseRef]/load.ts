@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { loadLocationChecks, type LocationFlags } from "@/lib/location-checks";
 import { evidenceLocation, missingCaptureColumns, withoutCaptureColumns } from "@/lib/location";
 import type { Json } from "@/lib/database.types";
 import {
@@ -84,6 +85,8 @@ export type Workspace = {
   gaps: GapData;
   /** D71: boxes still holding "AI draft · not reviewed" text, in template order. */
   aiUnreviewed: UnreviewedItem[];
+  /** D88: counts of fake-location / network-far files in use (staff only). */
+  locationFlags: LocationFlags;
 };
 
 /**
@@ -307,6 +310,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
 
   // D86: one entry per recording / crop instead of one per part (cropped-out parts drop out here).
   const recordingMeta = await loadRecordingMeta(supabase, c.id);
+  const locChecks = await loadLocationChecks(supabase, c.id); // D88: staff only; empty when not deployed
   const mappedFiles: PanelFile[] = (evidenceRes.data ?? []).map((e) => {
     const labels = (e.evidence_labels ?? []).filter((l) => l.is_active);
     return {
@@ -336,6 +340,7 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
       processing: processing.get(e.id) ?? null,
       capturedAt: e.device_captured_at,
       location: evidenceLocation(e), // D79
+      locationCheck: locChecks.checks.get(e.id) ?? null, // D88
       uploader: one(e.captured)?.full_name ?? (e.capture_source === "email_attachment" ? "Insurer" : null),
       size: e.size_bytes,
       sha256: e.sha256,
@@ -454,5 +459,6 @@ export async function loadWorkspace(supabase: Supabase, caseRef: string, request
     labelOfField,
     gaps,
     aiUnreviewed,
+    locationFlags: locChecks.flags,
   };
 }

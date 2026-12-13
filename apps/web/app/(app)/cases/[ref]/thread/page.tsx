@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { evidenceLocation, missingCaptureColumns, withoutCaptureColumns } from "@/lib/location";
 import { requireRole, STAFF_ROLES } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { loadLocationChecks } from "@/lib/location-checks";
 import { chronological, MESSAGE_MAX, THREAD_LIMIT } from "@/lib/cases";
 import { toCachedFile } from "@/lib/file-cache/view-core";
 import { collapseRecordings, recordingItemFields } from "@/lib/recordings";
@@ -76,6 +77,7 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
 
   const hadFiles = new Set((data ?? []).filter((m) => (m.files ?? []).length > 0).map((m) => m.id));
   const recordingMeta = await loadRecordingMeta(supabase, c.id);
+  const locChecks = (await loadLocationChecks(supabase, c.id)).checks; // D88 (staff only; empty when not deployed)
   const canRetry = me.role === "orchestrator" || me.role === "admin";
   const messages: ThreadMessage[] = chronological(
     (data ?? []).map((m) => {
@@ -109,6 +111,7 @@ export default async function CaseThreadPage({ params }: { params: Promise<{ ref
           matchFrom: null,
           capturedAt: r.device_captured_at,
       location: evidenceLocation(r), // D79
+          locationCheck: locChecks.get(r.id) ?? null, // D88
           uploader: one(r.captured)?.full_name ?? (r.capture_source === "email_attachment" ? "Insurer" : null),
           size: r.size_bytes,
           sha256: r.sha256,

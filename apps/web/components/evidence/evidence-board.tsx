@@ -21,6 +21,8 @@ import { LabelEditButton, RelevanceButton } from "@/components/reports/evidence-
 import { EvidenceGroup, MissingSlots } from "./evidence-tile";
 import { EvidenceViewer, useViewerList } from "./evidence-viewer";
 import { Icon, TILE_BUTTON } from "./icons";
+import { LocationFlagsSummary } from "./location-check-block";
+import { hasLocationFlag, type LocationFlags } from "@/lib/location-checks";
 
 type FormAction = (fd: FormData) => Promise<ActionResult>;
 
@@ -67,6 +69,7 @@ export function EvidenceBoard({
   canEdit,
   labelOptions,
   actions,
+  locationFlags = null,
 }: {
   items: EvidenceItem[];
   /** Template order of categories (checklist, then report sections). */
@@ -78,11 +81,14 @@ export function EvidenceBoard({
   canEdit: boolean;
   labelOptions: CategoryRef[];
   actions: { setRelevance: FormAction; correctLabels: FormAction };
+  /** D88: counts of fake-location / network-far files (staff); null = none known. */
+  locationFlags?: LocationFlags | null;
 }) {
   const router = useRouter();
   const [from, setFrom] = useState(initial.from);
   const [show, setShow] = useState(initial.show);
   const [view, setView] = useState(initial.view);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
 
   const update = (patch: Partial<{ from: FromFilter; show: ShowFilter; view: ViewMode }>) => {
     const next = { from, show, view, ...patch };
@@ -103,10 +109,13 @@ export function EvidenceBoard({
   };
 
   const sources = useMemo(() => fromOptions(items), [items]);
-  const shown = useMemo(() => filterEvidence(items, from, show), [items, from, show]);
+  const shown = useMemo(() => {
+    const f = filterEvidence(items, from, show);
+    return onlyFlagged ? f.filter(hasLocationFlag) : f;
+  }, [items, from, show, onlyFlagged]);
   const groups = useMemo(() => caseEvidenceGroups(shown, order, { foldSetAside: show === "all" }), [shown, order, show]);
   // Missing evidence is about the case, not the filter: counted on every file, hidden only in the "Not relevant" view.
-  const missing = useMemo(() => (show === "not_relevant" ? [] : missingCategories(items, required)), [items, required, show]);
+  const missing = useMemo(() => (show === "not_relevant" || onlyFlagged ? [] : missingCategories(items, required)), [items, required, show, onlyFlagged]);
   const viewer = useViewerList(items);
 
   // The server actions revalidate the report pages; this tab refreshes itself after a change.
@@ -132,6 +141,7 @@ export function EvidenceBoard({
 
   return (
     <>
+      <LocationFlagsSummary flags={locationFlags} active={onlyFlagged} onToggle={() => setOnlyFlagged((v) => !v)} />
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2">
         {sources.length > 2 && (
           <Segmented<FromFilter> label="From" value={from} options={sources.map((s) => ({ value: s, label: FROM_LABELS[s] }))} onChange={(v) => update({ from: v })} />

@@ -11,6 +11,7 @@ import type { FileComment } from "@/lib/evidence-comments";
 import type { Tone } from "@/components/ui/badge";
 import { isIntentionVerdict, type IntentionVerdict } from "./task-intention";
 import type { EvidenceLocation } from "./location";
+import type { LocationCheck } from "./location-checks";
 import type { RecordingTile } from "./recordings";
 
 export type LabelSource = Enums<"label_source">;
@@ -75,6 +76,8 @@ export type EvidenceItem = {
   compiledPages?: number | null;
   /** D79: where / when the file was captured (lib/location.ts); null = no line (insurer file without GPS, note). */
   location?: EvidenceLocation | null;
+  /** D88: fake-GPS / network-far check of a camera file (staff only); null / missing = nothing to warn about. */
+  locationCheck?: LocationCheck | null;
   /** D86: a recording part (read from the row); the page collapses parts into one tile (lib/recordings.ts). */
   recordingId?: string | null;
   recordingPart?: number | null;

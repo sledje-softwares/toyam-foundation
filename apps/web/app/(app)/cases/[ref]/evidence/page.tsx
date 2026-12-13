@@ -16,6 +16,7 @@ import { EvidenceBoard } from "@/components/evidence/evidence-board";
 import { correctLabels, setRelevance } from "@/app/(app)/reports/[caseRef]/actions";
 import { DeletedByOperator, type DeletedFile } from "@/components/evidence/deleted-by-operator";
 import { restoreEvidenceAction } from "../actions";
+import { loadLocationChecks } from "@/lib/location-checks";
 import { loadCase, refParam } from "../load";
 
 /** Files are grouped in the browser, so the whole case is read at once (as the report workspace does). */
@@ -140,6 +141,8 @@ export default async function CaseEvidencePage({
     deletedBy: one((r as { deleter?: { full_name: string } | { full_name: string }[] | null }).deleter)?.full_name ?? null,
     deletedAt: (r as { deleted_at?: string | null }).deleted_at as string,
   }));
+  // D88: fake-GPS / network checks (staff only); empty when the table or function is not deployed yet.
+  const locChecks = await loadLocationChecks(supabase, c.id);
   const mapped: EvidenceItem[] = rows.filter((r) => !isDeleted(r)).map((r) => {
     const active = (r.labels ?? []).filter((l) => l.is_active);
     return {
@@ -168,6 +171,7 @@ export default async function CaseEvidencePage({
       matchFrom: null,
       capturedAt: r.device_captured_at,
       location: evidenceLocation(r), // D79
+      locationCheck: locChecks.checks.get(r.id) ?? null, // D88
       uploader: one(r.captured)?.full_name ?? (r.capture_source === "email_attachment" ? "Insurer" : null),
       size: r.size_bytes,
       sha256: r.sha256,
@@ -215,6 +219,7 @@ export default async function CaseEvidencePage({
         canEdit={canEdit}
         labelOptions={labelOptions}
         actions={{ setRelevance, correctLabels }}
+        locationFlags={locChecks.flags}
       />
       {deletedSection}
       {items.length >= MAX_FILES && <p className="mt-4 text-xs text-text-muted">Showing the newest {MAX_FILES} files.</p>}

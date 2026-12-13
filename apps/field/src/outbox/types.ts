@@ -23,6 +23,8 @@ export interface Gps {
   latitude: number;
   longitude: number;
   accuracy_m: number | null;
+  /** D88: Android reported the fix as coming from a mock-location app. Never shown to the operator. */
+  mocked?: boolean;
 }
 
 /** One OCR line in the documented evidence_ocr shape (docs/10): pixel box of the image that was read. */
@@ -158,6 +160,10 @@ export interface OutboxFile {
   gps: Gps | null;
   /** D79: place name of `gps` from the phone's geocoder; absent / null = not known (yet). */
   capture_place?: string | null;
+  /** D88: camera shots only: the GPS used came from a mock-location app (sent as `location_mocked: true`; never shown on the phone). */
+  location_mocked?: boolean;
+  /** D88: camera shots only: signed network token (<= 5 min old when the shot was taken), opaque to the phone. */
+  geo_token?: string;
   /** D79: failed place lookups before upload (the outbox gives up after MAX_PLACE_TRIES and sends coordinates only). */
   place_tries?: number;
   /** D79: where device_captured_at came from; absent on items saved before D79 (the server then stores null). */

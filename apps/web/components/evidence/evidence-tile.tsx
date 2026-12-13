@@ -128,6 +128,8 @@ const CHIP_TONE: Record<Chip["tone"], string> = {
  */
 export function tileChips(f: EvidenceItem, opts: { inSetAsideGroup?: boolean; showMatch?: boolean } = {}): Chip[] {
   const out: Chip[] = [];
+  if (f.locationCheck?.mocked) out.push({ key: "mocked", text: "Fake location", tone: "danger", title: "The phone reported a fake-GPS (mock location) app" });
+  if (f.locationCheck?.networkFar) out.push({ key: "netfar", text: "Network far", tone: "warning", title: "The phone's network location was far from the photo's location" });
   if (f.flagged) out.push({ key: "flag", text: "Flagged", tone: "danger", title: f.flagReason ?? undefined });
   if (!opts.inSetAsideGroup && f.withdrawn) out.push({ key: "withdrawn", text: "Withdrawn", tone: "neutral" });
   if (!opts.inSetAsideGroup && f.relevance === "not_relevant") out.push({ key: "nr", text: "Not relevant", tone: "neutral" });

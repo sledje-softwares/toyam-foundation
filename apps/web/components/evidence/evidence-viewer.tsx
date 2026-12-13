@@ -31,6 +31,7 @@ import { LOW_CONFIDENCE } from "@/lib/evidence-groups";
 import { CachedImage } from "./cached-image";
 import { Icon, SOURCE_ICONS } from "./icons";
 import { LocationLine } from "./location-line";
+import { LocationCheckBlock } from "./location-check-block";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
 import { IntentionAnswer } from "./intention-answer";
@@ -279,10 +280,11 @@ function Details({ f, ready, actions, extra }: { f: EvidenceItem; ready: Ready |
         </div>
       )}
 
-      {(f.description || f.location) && (
+      {(f.description || f.location || f.locationCheck) && (
         <Section title={f.description ? "AI description" : "Location"}>
           {f.description && <p className="border-l-2 border-primary/40 pl-3 italic leading-relaxed text-text">“{f.description}”</p>}
           {f.location && <LocationLine location={f.location} />}
+          <LocationCheckBlock check={f.locationCheck} />
         </Section>
       )}
 

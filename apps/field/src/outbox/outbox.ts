@@ -1054,6 +1054,9 @@ export function toPostMessage(it: OutboxItem): PostMessage {
       gps_accuracy_m: f.gps?.accuracy_m ?? null,
       ...(f.gps && f.capture_place ? { capture_place: f.capture_place } : {}),
       ...(f.capture_time_source ? { capture_time_source: f.capture_time_source } : {}),
+      // D88: camera shots only (the keys never exist on gallery / shared / recorded files)
+      ...(f.capture_source === 'camera' && f.location_mocked === true ? { location_mocked: true as const } : {}),
+      ...(f.capture_source === 'camera' && typeof f.geo_token === 'string' && f.geo_token ? { geo_token: f.geo_token } : {}),
       checklist_item_id: f.checklist_item_id,
       category_code: it.category_code,
       ...(f.device_info ? { device_info: cleanDeviceInfo(f.device_info) } : {}),

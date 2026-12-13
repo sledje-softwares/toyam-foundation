@@ -274,6 +274,7 @@ export default async function ReportWorkspacePage({
               actions={{ saveSection, setRelevance, correctLabels, evidenceLink, formatText, recordJudgement, startDraft, setPhotoChoices }}
               assist={assist}
               prominentJudgement={c.status === "office_review"}
+              locationFlags={ws.locationFlags}
             />
           )}
           </AiReviewProvider>

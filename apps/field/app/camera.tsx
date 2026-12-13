@@ -12,9 +12,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Animated, AppState, BackHandler, Image, Linking, ScrollView, Text, View, type ScrollViewInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { drafts } from '../src/capture/draft';
-import { buildNewItems, gpsFrom, type PreparedFile } from '../src/capture/item';
+import { fixForShot, fixFrom, isUsableFix, WAITING_FOR_FIX_TEXT, type Fix } from '../src/capture/fix';
+import { createGeoTokenClient, GEO_REFRESH_MS } from '../src/capture/geoToken';
+import { buildNewItems, type PreparedFile } from '../src/capture/item';
 import { CaptureError, discardPrepared, prepareCameraShot } from '../src/capture/prepare';
-import type { Gps } from '../src/outbox/types';
 import { colors, s, size, space } from '../src/theme';
 import { cameraGate, cameraGateText, locationStep, shouldAutoAskCamera } from '../src/ui-logic/cameraAccess';
 import { Banner } from '../src/ui/components';
@@ -42,7 +43,15 @@ export default function Camera() {
   const [shots, setShots] = useState<Shot[]>([]);
   const [gpsNote, setGpsNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const gps = useRef<Gps | null>(null);
+  // D88: the newest fix with its own timestamp; used for a shot only while fresh and precise
+  const fix = useRef<Fix | null>(null);
+  const [fixOk, setFixOk] = useState(false);
+  const [locationOn, setLocationOn] = useState(false);
+  const [geo] = useState(() => createGeoTokenClient({
+    baseUrl: process.env.EXPO_PUBLIC_WEB_URL,
+    fetch: (url, init) => fetch(url, init),
+    now: Date.now,
+  }));
   const snackbar = useSnackbar();
   const confirm = useConfirm();
   const reduced = useReducedMotion();
@@ -89,10 +98,15 @@ export default function Camera() {
         return;
       }
       try {
+        setLocationOn(true);
         const last = await Location.getLastKnownPositionAsync();
-        if (last) gps.current = gpsFrom(last.coords);
-        sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, distanceInterval: 5 }, (pos) => {
-          gps.current = gpsFrom(pos.coords);
+        // a stale last-known fix is dropped by isUsableFix; it only primes the watch
+        if (last) fix.current = fixFrom(last);
+        setFixOk(isUsableFix(fix.current, Date.now()));
+        // time-based updates (not only on movement) so a fix does not age out while the operator stands still
+        sub = await Location.watchPositionAsync({ accuracy: Location.Accuracy.High, distanceInterval: 0, timeInterval: 5000 }, (pos) => {
+          fix.current = fixFrom(pos);
+          setFixOk(isUsableFix(fix.current, Date.now()));
         });
         if (!live) sub.remove();
       } catch {
@@ -104,6 +118,21 @@ export default function Camera() {
       sub?.remove();
     };
   }, [previewReady]);
+
+  // D88: re-check the fix's age every 5 s so the note comes back when it goes stale
+  useEffect(() => {
+    if (!locationOn) return;
+    const t = setInterval(() => setFixOk(isUsableFix(fix.current, Date.now())), 5000);
+    return () => clearInterval(t);
+  }, [locationOn]);
+
+  // D88: network token while the camera is open and online (on open, then every 2 min); failures are silent
+  useEffect(() => {
+    if (!online) return;
+    void geo.refresh();
+    const t = setInterval(() => { void geo.refresh(); }, GEO_REFRESH_MS);
+    return () => clearInterval(t);
+  }, [online, geo]);
 
   // Leaving without Send: remove the unsent shots from the sandbox.
   useEffect(() => {
@@ -124,7 +153,9 @@ export default function Camera() {
     }
     const key = `${Date.now()}-${Math.random()}`;
     const capturedAt = new Date().toISOString(); // device clock at the shutter
-    const at = gps.current;
+    // D88: only a fresh, precise fix goes on the shot; the mock flag and the network token ride along silently
+    const { gps: at, mocked } = fixForShot(fix.current, Date.now());
+    const geoToken = geo.current();
     let pic;
     try {
       pic = await cam.current.takePictureAsync({ quality: 0.92, exif: true, shutterSound: false });
@@ -135,7 +166,7 @@ export default function Camera() {
     setShots((x) => [...x, { key, state: 'preparing' }]);
     setTimeout(() => shotsRow.current?.scrollToEnd({ animated: !reduced }), 50);
     try {
-      const file = await prepareCameraShot({ uri: pic.uri, width: pic.width, height: pic.height, exif: pic.exif ?? null, capturedAt, gps: at });
+      const file = await prepareCameraShot({ uri: pic.uri, width: pic.width, height: pic.height, exif: pic.exif ?? null, capturedAt, gps: at, locationMocked: mocked, geoToken });
       if (closed.current) {
         void discardPrepared(file); // screen closed while this shot was being saved
         return;
@@ -246,6 +277,7 @@ export default function Camera() {
         <CameraView ref={cam} style={{ flex: 1 }} facing="back" enableTorch={torch} animateShutter={false} onCameraReady={() => setPreviewReady(true)} />
         <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: flash }} />
       </View>
+      {!gpsNote && locationOn && !fixOk ? <Text style={{ color: '#fff', fontSize: 15, padding: 8, backgroundColor: '#0008' }}>{WAITING_FOR_FIX_TEXT}</Text> : null}
       {gpsNote ? <Text style={{ color: '#fff', fontSize: 15, padding: 8, backgroundColor: '#0008' }}>{gpsNote}</Text> : null}
       {shots.length > 0 ? (
         <ScrollView ref={shotsRow} horizontal style={{ maxHeight: 84, backgroundColor: '#111' }} contentContainerStyle={{ padding: 8, gap: 8 }}>

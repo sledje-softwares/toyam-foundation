@@ -75,8 +75,8 @@ export function originalName(source: CaptureSource, pickedName: string | null | 
 }
 
 /** Accuracy rounded to a metre; null coordinates mean "no GPS". */
-export function gpsFrom(coords: { latitude: number; longitude: number; accuracy?: number | null } | null | undefined): Gps | null {
+export function gpsFrom(coords: { latitude: number; longitude: number; accuracy?: number | null } | null | undefined, mocked?: boolean): Gps | null {
   if (!coords || !Number.isFinite(coords.latitude) || !Number.isFinite(coords.longitude)) return null;
   const acc = coords.accuracy;
-  return { latitude: coords.latitude, longitude: coords.longitude, accuracy_m: typeof acc === 'number' && Number.isFinite(acc) ? Math.round(acc) : null };
+  return { latitude: coords.latitude, longitude: coords.longitude, accuracy_m: typeof acc === 'number' && Number.isFinite(acc) ? Math.round(acc) : null, ...(typeof mocked === 'boolean' ? { mocked } : {}) };
 }

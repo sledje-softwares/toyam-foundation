@@ -60,6 +60,10 @@ export interface PostItem {
   capture_place?: string;
   /** D79: where device_captured_at came from (left out by items saved before D79). */
   capture_time_source?: string;
+  /** D88: camera shots with a mock-location fix only (left out otherwise). */
+  location_mocked?: true;
+  /** D88: camera shots with a fresh network token only. */
+  geo_token?: string;
   checklist_item_id: string | null;
   category_code: string | null;
   device_info?: Record<string, unknown>;

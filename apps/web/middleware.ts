@@ -8,6 +8,8 @@ import { loginPathFor, REQUEST_PATH_HEADER } from "@/lib/safe-next";
 // visitors to /login?next=<requested page>. Role checks happen in the layouts/pages (and RLS).
 export async function middleware(request: NextRequest) {
   const path = request.nextUrl.pathname;
+  // D88: the field phone's network token needs no sign-in (see app/api/geo/route.ts).
+  if (path === "/api/geo") return NextResponse.next();
   const params = new URLSearchParams(request.nextUrl.search);
   params.delete("_rsc"); // client-navigation cache buster, not part of the page address
   const query = params.toString();

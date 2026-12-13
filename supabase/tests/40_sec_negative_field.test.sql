@@ -34,6 +34,9 @@ select e.id, '41a00000-0000-4000-8000-000000000001', 0.42, 'llm', 'SN41 desc ' |
   from public.evidence e where e.sha256 in (repeat('a1', 32), repeat('a2', 32));
 insert into public.evidence_ocr (evidence_id, engine, text)
 select e.id, 'paddleocr', 'SN41 SECRET OCR' from public.evidence e where e.sha256 = repeat('a1', 32);
+-- D88: location check of a visible file (staff only)
+insert into public.evidence_location_checks (evidence_id, case_id, location_mocked)
+select e.id, e.case_id, true from public.evidence e where e.sha256 = repeat('a1', 32);
 -- staff-side records on case A that the field must never see
 insert into public.reports (id, case_id, version, storage_path, uploaded_by)
 values ('41600000-0000-4000-8000-0000000000a0','41200000-0000-4000-8000-00000000000a',1,'cases/41200000-0000-4000-8000-00000000000a/u.pdf','41000000-0000-4000-8000-0000000000b1');
@@ -109,7 +112,7 @@ select is(pg_temp.visible_tables(array['public.emails','public.email_attachments
           'public.report_approvals','public.submissions','public.report_sends','public.audit_log',
           'public.case_status_history','public.case_assignments','public.app_settings','public.assignment_rules',
           'public.assignment_rule_members','public.task_holds','public.entities','public.case_entities',
-          'public.v_report_progress','public.v_case_checklist']),
+          'public.v_report_progress','public.v_case_checklist','public.evidence_location_checks']),
     '{}'::text[],
     'T sees no row of emails, extractions, OCR, matches, suggestions, templates, reports, approvals, submissions, sends, audit, history');
 

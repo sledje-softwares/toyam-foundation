@@ -18,6 +18,7 @@ Environment (`apps/field/.env`, gitignored):
 | --- | --- |
 | `EXPO_PUBLIC_SUPABASE_URL` | Supabase API URL. Emulator: `http://10.0.2.2:54321`. Phone: `http://<computer LAN IP>:54321`. |
 | `EXPO_PUBLIC_SUPABASE_ANON_KEY` | Anon / publishable key only. Never a service-role key (RLS is the security boundary). |
+| `EXPO_PUBLIC_WEB_URL` | D88: web app origin (`https://toyam-web…workers.dev`). The camera fetches `GET /api/geo` for a signed network token; empty or unreachable = photos go without a token. |
 
 ## Run against the local stack
 

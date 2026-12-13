@@ -122,15 +122,24 @@ export interface Shot {
   /** Device clock at the shutter. */
   capturedAt: string;
   gps: Gps | null;
+  /** D88: the fix came from a mock-location app. */
+  locationMocked?: boolean;
+  /** D88: newest network token (<= 5 min old). */
+  geoToken?: string | null;
 }
 
 export async function prepareCameraShot(shot: Shot): Promise<PreparedFile> {
   const size = new File(shot.uri).size;
   const c = await compress(shot.uri, 'camera', 'image/jpeg', size, shot.width, shot.height);
-  return finish({
+  const file = await finish({
     uri: c.uri, mime: c.mime, source: 'camera', capturedAt: shot.capturedAt, gps: shot.gps, pickedName: null,
     exif: shot.exif, tempUris: c.temp ? [c.uri, shot.uri] : [shot.uri], timeSource: 'shutter', place: await placeFor(shot.gps),
   });
+  return {
+    ...file,
+    ...(shot.gps && shot.locationMocked ? { location_mocked: true } : {}),
+    ...(shot.geoToken ? { geo_token: shot.geoToken } : {}),
+  };
 }
 
 /**

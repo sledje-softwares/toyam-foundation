@@ -10,6 +10,7 @@ import { revalidateWorkspace } from "@/app/(app)/reports/[caseRef]/actions";
 import { draftReadyCounts, draftReadyMessage } from "@/lib/report-review";
 import type { DraftRow } from "@/lib/report-draft";
 import { EvidencePanel } from "./evidence-panel";
+import type { LocationFlags } from "@/lib/location-checks";
 import { PlannedNote } from "./planned";
 import { focusField, SectionEditor, SourceMark, ValueText } from "./section-editor";
 import { ProgressBar, SectionNav, StatusMark } from "./section-nav";
@@ -60,6 +61,7 @@ export function ReportWorkspace({
   actions,
   assist,
   prominentJudgement = false,
+  locationFlags = null,
   renderFieldBadge,
   renderPreDraft,
 }: {
@@ -77,6 +79,8 @@ export function ReportWorkspace({
   assist?: AssistState;
   /** Field work is done (office review): the judgement form opens by itself while none is recorded. */
   prominentJudgement?: boolean;
+  /** D88: fake-location / network-far counts (staff only). */
+  locationFlags?: LocationFlags | null;
   /**
    * WP6 slots (pass them from a client component; functions cannot cross the server boundary):
    * - renderFieldBadge(fieldKey): a badge per field, in the field's footer line under the control (edit and read views).
@@ -273,6 +277,7 @@ export function ReportWorkspace({
       editable={filesEditable}
       labelOptions={labelOptions}
       actions={{ setRelevance: actions.setRelevance, correctLabels: actions.correctLabels }}
+      locationFlags={locationFlags}
     />
   );
 

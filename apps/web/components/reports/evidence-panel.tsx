@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import type { ActionResult, PanelFile } from "@/lib/reports";
 import type { EvidenceItem } from "@/lib/evidence-item";
 import { panelEvidenceGroups } from "@/lib/evidence-groups";
 import { EvidenceGroup, MissingSlots } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { TILE_BUTTON } from "@/components/evidence/icons";
+import { LocationFlagsSummary } from "@/components/evidence/location-check-block";
+import { hasLocationFlag, type LocationFlags } from "@/lib/location-checks";
 import { LabelEditButton, RelevanceButton } from "./evidence-actions";
 
 type Actions = {
@@ -29,6 +31,7 @@ export function EvidencePanel({
   editable,
   labelOptions,
   actions,
+  locationFlags = null,
 }: {
   sectionTitle: string | null;
   categories: { id: string; name: string }[];
@@ -37,11 +40,21 @@ export function EvidencePanel({
   editable: boolean;
   labelOptions: { id: string; name: string }[];
   actions: Actions;
+  /** D88: fake-location / network-far counts of the whole case (staff only). */
+  locationFlags?: LocationFlags | null;
 }) {
-  const all = useMemo(() => [...panel.matched, ...panel.unlabelled, ...panel.notRelevant], [panel]);
-  const { groups, empty } = useMemo(() => panelEvidenceGroups(panel, categories), [panel, categories]);
+  const [onlyFlagged, setOnlyFlagged] = useState(false);
+  const shownPanel = useMemo(
+    () =>
+      onlyFlagged
+        ? { matched: panel.matched.filter(hasLocationFlag), unlabelled: panel.unlabelled.filter(hasLocationFlag), notRelevant: panel.notRelevant.filter(hasLocationFlag) }
+        : panel,
+    [panel, onlyFlagged],
+  );
+  const all = useMemo(() => [...shownPanel.matched, ...shownPanel.unlabelled, ...shownPanel.notRelevant], [shownPanel]);
+  const { groups, empty } = useMemo(() => panelEvidenceGroups(shownPanel, onlyFlagged ? [] : categories), [shownPanel, categories, onlyFlagged]);
   const viewer = useViewerList<EvidenceItem>(all);
-  const count = panel.matched.length + panel.unlabelled.length;
+  const count = shownPanel.matched.length + shownPanel.unlabelled.length;
   const asPanel = (f: EvidenceItem) => f as PanelFile;
 
   const tileActions = editable
@@ -74,8 +87,11 @@ export function EvidencePanel({
           <span className="sr-only"> {count === 1 ? "file" : "files"}</span>
         </span>
       </h2>
+      <LocationFlagsSummary flags={locationFlags} active={onlyFlagged} onToggle={() => setOnlyFlagged((v) => !v)} />
       {groups.length === 0 && empty.length === 0 ? (
-        <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">No files yet</p>
+        <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">
+          {onlyFlagged ? "None of the flagged files are in this section" : "No files yet"}
+        </p>
       ) : (
         <>
           {groups
