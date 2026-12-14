@@ -13,7 +13,9 @@
 //   internet   until the server confirms: retry every 15 s and at once on the network callback; then new fixes at
 //              once and a status poll (update, no locations) every 60 s until acknowledged.
 //   SMS        while not confirmed: no network at all, or 20 s after the raise, or the credential refused → one SMS
-//              (SosSms) to the SOS number, again every 60 s until one is sent, at most 3 per SOS. No phone calls.
+//              round (SosSms): one SMS to each SOS number (≤ 2, decision 11); the round counts as sent when at least
+//              one number's SMS was taken by the network; again every 60 s until a round is sent, at most 3 rounds per
+//              SOS. No phone calls.
 //   second     a second Send SOS while one is open adds a fresh fix to the open one (decision 8: no new SOS, no cancel).
 //
 // Requests: POST {url}/functions/v1/sos, headers content-type + apikey (anon key), body
@@ -236,9 +238,9 @@ internal object SosSender {
   /** An SOS is open on this phone (TrailService asks at every tick). */
   fun isOpen(c: Context): Boolean = runCatching { SosStore.get(c).open() != null }.getOrDefault(false)
 
-  /** JS number + deep link (configureSos). */
-  fun configure(c: Context, smsNumber: String?, openUrl: String?) {
-    SosStore.get(ctx(c)).setConfig(smsNumber, openUrl)
+  /** JS numbers (≤ 2 from the server; `smsNumber` = build-time fallback) + deep link (configureSos). */
+  fun configure(c: Context, smsNumbers: List<String>?, smsNumber: String?, openUrl: String?) {
+    SosStore.get(ctx(c)).setConfig(smsNumbers, smsNumber, openUrl)
   }
 
   // ------------------------------------------------------------------ the loop
@@ -269,13 +271,13 @@ internal object SosSender {
     val now = System.currentTimeMillis()
     val online = isOnline(ctx)
     if (!sendInFlight && row.blocked == null && online && now >= nextSendAt) send(ctx, row)
-    val number = store.smsNumber
+    val numbers = store.smsNumbers
     val noInternet = !online || row.blocked != null
     if (row.confirmedMs == null && !smsInFlight && row.smsSentMs == null && row.smsCount < MAX_SMS &&
-      SosSms.backup(ctx, number) == "on" && (noInternet || now - row.raisedMs >= CONFIRM_WAIT_MS) &&
+      SosSms.backup(ctx, numbers) == "on" && (noInternet || now - row.raisedMs >= CONFIRM_WAIT_MS) &&
       (row.smsTryMs == null || now - row.smsTryMs >= SMS_RETRY_MS)
     ) {
-      sendSms(ctx, row, number!!)
+      sendSms(ctx, row, numbers)
     }
     // the duty service's 1-minute tick brings fixes; without it (duty ended, process restarted) take them here
     if (!TrailService.running && !fixInFlight && now - lastOwnFixTry >= FIX_EVERY_MS) requestFix(ctx, row.clientSosId, "update")
@@ -420,7 +422,8 @@ internal object SosSender {
 
   // ------------------------------------------------------------------ SMS
 
-  private fun sendSms(ctx: Context, row: SosStore.Row, number: String) {
+  /** One round: one SMS to each number; done when every number answered; sent when at least one was taken. */
+  private fun sendSms(ctx: Context, row: SosStore.Row, numbers: List<String>) {
     val store = SosStore.get(ctx)
     val now = System.currentTimeMillis()
     smsInFlight = true
@@ -437,14 +440,23 @@ internal object SosSender {
       }
     }
     val text = SosSms.body(row.clientSosId, lat, lon, acc, TrailPoints.battery(ctx), fixMs)
-    SosSms.send(ctx, number, text, h, done = { result ->
-      smsInFlight = false
-      if (result == "sent" && store.get(row.clientSosId)?.smsSentMs == null) {
-        store.update(row.clientSosId, ContentValues().apply { put("sms_sent_ms", System.currentTimeMillis()) })
-      }
-      ToyamTrailModule.instance?.emitSos()
-      step()
-    })
+    // SosSms.send calls back on `h` (this thread), so the counters need no lock
+    var waiting = numbers.size
+    var anySent = false
+    numbers.forEach { number ->
+      SosSms.send(ctx, number, text, h, done = { result ->
+        if (result == "sent") anySent = true
+        waiting -= 1
+        if (waiting == 0) {
+          smsInFlight = false
+          if (anySent && store.get(row.clientSosId)?.smsSentMs == null) {
+            store.update(row.clientSosId, ContentValues().apply { put("sms_sent_ms", System.currentTimeMillis()) })
+          }
+          ToyamTrailModule.instance?.emitSos()
+          step()
+        }
+      })
+    }
     notifyStatus(ctx, store.get(row.clientSosId) ?: row, now, isOnline(ctx))
   }
 
@@ -532,7 +544,7 @@ internal object SosSender {
   private fun notifyStatus(ctx: Context, row: SosStore.Row, now: Long, online: Boolean) {
     val store = SosStore.get(ctx)
     val ph = phase(row, now, online)
-    val (title, text) = texts(ph, row, SosSms.backup(ctx, store.smsNumber))
+    val (title, text) = texts(ph, row, SosSms.backup(ctx, store.smsNumbers))
     val key = "${row.clientSosId}|$ph|$title|$text"
     if (key == lastNotifiedKey) return
     lastNotifiedKey = key
@@ -549,8 +561,10 @@ internal object SosSender {
     val ctx = c.applicationContext
     val store = SosStore.get(ctx)
     val now = System.currentTimeMillis()
-    val backup = SosSms.backup(ctx, store.smsNumber)
-    val row = store.latest(now, KEEP_ACK_MS) ?: return mapOf("exists" to false, "smsBackup" to backup)
+    val backup = SosSms.backup(ctx, store.smsNumbers)
+    val count = store.smsNumbers.size
+    val row = store.latest(now, KEEP_ACK_MS)
+      ?: return mapOf("exists" to false, "smsBackup" to backup, "smsNumberCount" to count)
     return mapOf(
       "exists" to true,
       "clientSosId" to row.clientSosId,
@@ -565,6 +579,7 @@ internal object SosSender {
       "smsSentAt" to row.smsSentMs?.toDouble(),
       "smsInFlight" to smsInFlight,
       "smsBackup" to backup,
+      "smsNumberCount" to count,
       "lastFixAt" to store.newestPointMs(row.clientSosId)?.toDouble(),
       "pending" to store.unsentCount(row.clientSosId),
       "blocked" to row.blocked,

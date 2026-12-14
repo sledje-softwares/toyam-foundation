@@ -135,7 +135,7 @@ On a phone (Samsung and Xiaomi, Android 13 and 14+):
 
 ## SOS (D90)
 
-Spec: `docs/26-sos.md` (decisions 1, 2, 6, 8, 9; "FE phone (field app)", "SMS body"). Server contract:
+Spec: `docs/26-sos.md` (decisions 1, 2, 6, 8, 9, 11; "FE phone (field app)", "SMS body", "Contracts for decision 11"). Server contract:
 `supabase/functions/sos/README.md`. No phone calls of any kind (user decision).
 
 ### What runs where
@@ -150,7 +150,8 @@ Spec: `docs/26-sos.md` (decisions 1, 2, 6, 8, 9; "FE phone (field app)", "SMS bo
 | React wiring, off-duty JS path, Send | `src/ui/SosProvider.tsx` (inside `DutyProvider` in `app/_layout.tsx`) |
 | Header SOS button, red banner | `src/ui/SosBanner.tsx` (case list) |
 | SOS screen | `app/sos.tsx` (also `toyamfield://sos` from the "SOS" notification) |
-| SMS permission at Start duty | `src/trail/startFlow.ts` `smsPermission` (asked only when `EXPO_PUBLIC_SOS_SMS_NUMBER` is set) |
+| SMS numbers (decision 11): read, cache, fallback, round rule, "SMS backup on (2 numbers)" | `src/sos/numbers.ts` (pure, tested); adapter `src/sos/smsNumbers.ts` (RPC `sos_sms_numbers()` with the user's JWT at app start / foreground when online and at Start duty; secure-store key `toyam.field.sos_sms_numbers`, kept across restarts and sign-out) |
+| SMS permission at Start duty | `src/trail/startFlow.ts` `smsPermission` (asked only when there is an SOS SMS number: cached server numbers or `EXPO_PUBLIC_SOS_SMS_NUMBER`) |
 | Notification actions, armed / status notifications | `SosNotifications.kt` (+ one line in `TrailNotifications.ongoing`) |
 | Store (`toyam_sos.db`: `sos_outbox`, `sos_points`, `recent_fixes`; prefs `toyam_sos`) | `SosStore.kt` |
 | Raise / update / poll / SMS fallback / own fixes / wake lock | `SosSender.kt` |
@@ -161,10 +162,10 @@ Spec: `docs/26-sos.md` (decisions 1, 2, 6, 8, 9; "FE phone (field app)", "SMS bo
 
 | Call | Does |
 |---|---|
-| `configureSos({ smsNumber, openUrl? })` → sos status | Stores the SOS number (empty = SMS off) and the deep link of the "SOS" notification. JS calls it at every app start. |
+| `configureSos({ smsNumbers, smsNumber, openUrl? })` → sos status | Stores the SOS SMS numbers (`smsNumbers`: ≤ 2 from `sos_sms_numbers()`, prefs `sms_numbers`; `smsNumber`: the build-time fallback, used only when `smsNumbers` is empty; both empty = SMS off) and the deep link of the "SOS" notification. JS calls it at every app start and whenever the numbers change. An older JS without `smsNumbers` leaves the stored list as it is. |
 | `sendSos({ source })` → sos status | On duty only (else rejects `ERR_SOS_OFF_DUTY`; JS then uses the JWT path). Same path as the notification's Send SOS; while one is open it adds a fresh fix instead. |
-| `getSosStatus()` → sos status | `{ exists, clientSosId, sosId, source, raisedAt, confirmedAt, acknowledgedAt (server ISO text), acknowledgedByName, ackNote, smsCount, smsSentAt, smsInFlight, smsBackup ("on" / "no_number" / "no_permission" / "unavailable"), lastFixAt, pending, blocked }` (latest SOS: open, or acknowledged in the last 12 h). Also resumes an SOS left open when the process died. |
-| `sendSosSms({ number, body })` → `{ result }` | One SMS for the off-duty JS path: `sent` / `failed` / `no_permission` / `unavailable`. Works without duty. |
+| `getSosStatus()` → sos status | `{ exists, clientSosId, sosId, source, raisedAt, confirmedAt, acknowledgedAt (server ISO text), acknowledgedByName, ackNote, smsCount, smsSentAt, smsInFlight, smsBackup ("on" / "no_number" / "no_permission" / "unavailable"), smsNumberCount, lastFixAt, pending, blocked }` (latest SOS: open, or acknowledged in the last 12 h). Also resumes an SOS left open when the process died. |
+| `sendSosSms({ number, body })` → `{ result }` | One SMS to one number for the off-duty JS path (JS calls it once per number per round): `sent` / `failed` / `no_permission` / `unavailable`. Works without duty. |
 
 Event `onSos(sos status)` on every SOS change.
 
@@ -193,7 +194,10 @@ tick goes back to 10 minutes and the loop stops; 401 / 403 → internet path blo
 - Internet: raise at once; not confirmed → retry every 15 s and at once on the network callback; confirmed → new fixes
   at once, poll every 60 s until acknowledged.
 - SMS: only while not confirmed and the SMS backup is on; at once with no network (or a refused credential), else 20 s
-  after the raise; again every 60 s until one is **sent** (sent result OK), at most 3 per SOS. Body:
+  after the raise. Each **round** sends one SMS to each number (≤ 2, decision 11); the round counts as sent when at
+  least one number's SMS was taken by the network (sent result OK); otherwise again every 60 s, at most 3 rounds per SOS.
+  The screens name the numbers only as a count: "SMS backup on (2 numbers)" (duty card while on duty, SOS confirm
+  screen); "SMS backup off" wording unchanged. Body:
   `TOYAM SOS <first 8 hex of client_sos_id> <lat,lon 5 dp | nofix> a<acc m> b<battery %> t<HHMM UTC>Z`, one GSM-7 part
   (≤ 160 plain characters), never divided. The server joins the SMS and the internet raise on the short id.
 - Fixes: a 20 s high-accuracy fix at the SOS (`sos_fix`); the duty tick every minute while open (each trail fix is also
@@ -234,7 +238,8 @@ On a phone (Samsung and Xiaomi, Android 13 and 14+):
 2. **Lock screen**: SOS / Send SOS from the lock screen (Android may ask to unlock: acceptable).
 3. **Internet path**: Send SOS → office phones ring within seconds; status notification "SOS sent · office phones are
    ringing"; acknowledgement on Toyam Alert → "SOS acknowledged by …" within a minute; tick back to 10 minutes.
-4. **SMS with mobile data off**: SMS at once, "SOS sent by SMS · Trying the internet too"; data back on → the internet
+4. **SMS with mobile data off**: one SMS to each of the two numbers at once (both orchestrator phones with Toyam Alert
+   ring without internet, see `apps/alert/README.md`), "SOS sent by SMS · Trying the internet too"; data back on → the internet
    raise joins the same SOS on the server (short id). **Data on but the server blocked** (wrong URL build / firewall):
    SMS after 20 s.
 5. **No signal at all** (airplane mode): "SOS not sent yet · no signal · Trying again"; at most 3 SMS tries, 60 s apart;

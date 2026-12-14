@@ -12,8 +12,13 @@
 //                                         acknowledged_by_name, ack_note, already_acknowledged }   orchestrator / admin
 //   tables sos_alerts / sos_locations: staff select all (decision 7); both in the supabase_realtime publication;
 //   profiles: staff select all.
+// Checked against supabase/migrations/20261214200000_sos_sms_numbers.sql (decision 11, 2026-12-14):
+//   sos_sms_senders() → table rows { profile_id, fe_name, e164 }   staff only: active field operators with a usable
+//                                         phone (the native SMS receiver names the sender from it while offline)
+// The native module forwards received SOS SMS itself: alert-device action "sms" (modules/toyam-alarm AlarmClient.kt).
 // Answers are read by src/sos/parse.ts.
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { parseSenders, type SmsSender } from './sms/alerts';
 import { parseRegistration, parseSos, parseSosList } from './sos/parse';
 import type { Sos } from './sos/types';
 import { supabase } from './lib/supabase';
@@ -24,6 +29,7 @@ export const RPC = {
   active: 'active_sos',
   history: 'sos_history',
   acknowledge: 'acknowledge_sos',
+  smsSenders: 'sos_sms_senders',
 } as const;
 
 export const TABLE = { alerts: 'sos_alerts', locations: 'sos_locations', profiles: 'profiles' } as const;
@@ -133,4 +139,12 @@ export function subscribeSos(onChange: () => void): () => void {
   return () => {
     void supabase.removeChannel(channel);
   };
+}
+
+/** The FE list for naming an SOS SMS sender while offline (decision 11). */
+export async function fetchSmsSenders(): Promise<Answer<SmsSender[]>> {
+  const { data, error } = await supabase.rpc(RPC.smsSenders);
+  if (error) return fail(error);
+  const list = parseSenders(data);
+  return list ? { ok: true, value: list } : fail({ code: 'bad_answer', message: 'sos_sms_senders answer not readable' });
 }

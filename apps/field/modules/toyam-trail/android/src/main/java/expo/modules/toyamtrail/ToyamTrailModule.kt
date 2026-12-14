@@ -17,7 +17,8 @@
 // Event onStatus(status) on every change the service makes.
 //
 // D90 SOS (docs/26-sos.md; SosSender.kt, SosSms.kt, SosStore.kt, SosNotifications.kt; JS src/sos/native.ts):
-// configureSos({ smsNumber, openUrl? }) -> sos status   SOS number (EXPO_PUBLIC_SOS_SMS_NUMBER, empty = SMS path off)
+// configureSos({ smsNumbers, smsNumber, openUrl? }) -> sos status   SOS SMS numbers (≤ 2 from sos_sms_numbers(), decision
+//                          11; smsNumber = EXPO_PUBLIC_SOS_SMS_NUMBER, used only when smsNumbers is empty; none = SMS off)
 //                          and the deep link of the "SOS" notification (toyamfield://sos). Stored natively.
 // sendSos({ source }) -> sos status   On duty only (else rejects ERR_SOS_OFF_DUTY: JS sends with the user's JWT).
 //                          Same path as the notification's Send SOS; a second call while one is open adds a fresh fix.
@@ -141,7 +142,8 @@ class ToyamTrailModule : Module() {
     AsyncFunction("configureSos") { config: Map<String, Any?>, promise: Promise ->
       val ctx = context() ?: return@AsyncFunction promise.reject("ERR_TRAIL_CONTEXT", "No Android context", null)
       worker(promise) {
-        SosSender.configure(ctx, config["smsNumber"] as? String, config["openUrl"] as? String)
+        val numbers = (config["smsNumbers"] as? List<*>)?.mapNotNull { it as? String }
+        SosSender.configure(ctx, numbers, config["smsNumber"] as? String, config["openUrl"] as? String)
         promise.resolve(SosSender.status(ctx))
       }
     }

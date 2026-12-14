@@ -16,14 +16,26 @@
 // acknowledged(ids) -> null                These SOS are acknowledged on the server: stop them, never ring again.
 // getRinging() -> { ringing: string[], quiet: string[], test: boolean }
 // setShowOverLockScreen(on) -> null        The JS alert screen is open (keeps it over the lock screen until closed).
-// Events: onRinging({ ringing, quiet, test }), onToken({ token }).
+// SOS by SMS (decision 11; SmsReceiver.kt, SmsAlerts.kt, SosSmsParser.kt):
+// setSmsSenders({ senders: [{ profile_id, fe_name, e164 }] }) -> null   The FE list from sos_sms_senders() (names the SMS sender).
+// getSmsAlerts() -> [{ ringId, shortId, from, body, receivedAt, arrivedAt, feName, profileId, unknownSender, sosId,
+//                      forwardedAt, outcome, acknowledged, ackQueued, ackNote, ackLocalAt, ackSentAt }]  newest first
+// flushSms() -> [...] (as getSmsAlerts)   Forward every queued SMS to alert-device "sms" now (when online).
+// forwardSms(shortId) -> { ok, sosId?, outcome?, acknowledged? }   Forward that one (JS before sending an acknowledgement).
+// acknowledgeSmsOffline({ shortId, note? }) -> entry | null   Stop this phone's ring for that SMS and queue the
+//                                          acknowledgement (JS offers it only to orchestrator / admin).
+// smsAckSent({ shortId, acknowledged }) -> null   JS sent the queued acknowledgement (or had nothing to send it to).
+// Events: onRinging({ ringing, quiet, test }), onToken({ token }), onSms({}) when the SMS queue changed or the network
+// came back (JS reads getSmsAlerts and sends queued acknowledgements).
 //
 // NOT COMPILED OR RUN HERE (no Android build in this session). See README.
 package expo.modules.toyamalarm
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -46,7 +58,7 @@ class ToyamAlarmModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ToyamAlarm")
 
-    Events("onRinging", "onToken")
+    Events("onRinging", "onToken", "onSms")
 
     OnCreate { instance = this@ToyamAlarmModule }
     OnDestroy { if (instance === this@ToyamAlarmModule) instance = null }
@@ -104,6 +116,7 @@ class ToyamAlarmModule : Module() {
       val ctx = context() ?: return@AsyncFunction promise.resolve(null)
       worker(promise) {
         AlarmStore.get(ctx).clearCredential()
+        SmsAlerts.clear(ctx)
         AlarmService.stopAll(ctx)
         promise.resolve(null)
       }
@@ -155,6 +168,59 @@ class ToyamAlarmModule : Module() {
       promise.resolve(ringingState())
     }
 
+    // ---------------------------------------------------------------- SOS by SMS (decision 11)
+
+    AsyncFunction("setSmsSenders") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(null)
+      val senders = (config["senders"] as? List<*>)?.mapNotNull { item ->
+        (item as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v }
+      } ?: emptyList()
+      worker(promise) {
+        SmsAlerts.setSenders(ctx, senders)
+        promise.resolve(null)
+      }
+    }
+
+    AsyncFunction("getSmsAlerts") { promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(emptyList<Any>())
+      worker(promise) { promise.resolve(SmsAlerts.list(ctx).map { it.toMap() }) }
+    }
+
+    AsyncFunction("flushSms") { promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(emptyList<Any>())
+      worker(promise) {
+        SmsAlerts.forwardPending(ctx)
+        promise.resolve(SmsAlerts.list(ctx).map { it.toMap() })
+      }
+    }
+
+    AsyncFunction("forwardSms") { shortId: String, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(mapOf("ok" to false))
+      worker(promise) {
+        SmsAlerts.forwardPending(ctx, 15_000, only = shortId)
+        val e = SmsAlerts.get(ctx, shortId)
+        promise.resolve(
+          if (e == null) mapOf("ok" to false)
+          else mapOf("ok" to (e.forwardedMs != null), "sosId" to e.sosId, "outcome" to e.outcome, "acknowledged" to e.acknowledged)
+        )
+      }
+    }
+
+    AsyncFunction("acknowledgeSmsOffline") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(null)
+      val shortId = config["shortId"] as? String ?: return@AsyncFunction promise.resolve(null)
+      worker(promise) { promise.resolve(SmsAlerts.acknowledgeOffline(ctx, shortId, config["note"] as? String)?.toMap()) }
+    }
+
+    AsyncFunction("smsAckSent") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(null)
+      val shortId = config["shortId"] as? String ?: return@AsyncFunction promise.resolve(null)
+      worker(promise) {
+        SmsAlerts.ackSent(ctx, shortId, config["acknowledged"] == true)
+        promise.resolve(null)
+      }
+    }
+
     AsyncFunction("setShowOverLockScreen") { on: Boolean, promise: Promise ->
       AlarmLockScreen.screenOpen = on
       AlarmLockScreen.update()
@@ -180,7 +246,11 @@ class ToyamAlarmModule : Module() {
     val fullScreen = if (Build.VERSION.SDK_INT >= 34) nm?.canUseFullScreenIntent() ?: false else true
     val pm = ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val battery = pm?.isIgnoringBatteryOptimizations(ctx.packageName) ?: false
+    val sms = ctx.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
     return mapOf(
+      "sms" to sms,
+      "telephony" to hasTelephony(ctx),
+      "smsSenders" to SmsAlerts.sendersCount(ctx),
       "notifications" to notifications,
       "channel" to channel,
       "fullScreen" to fullScreen,
@@ -190,6 +260,13 @@ class ToyamAlarmModule : Module() {
       "sdk" to Build.VERSION.SDK_INT,
     )
   }
+
+  /** the phone can receive SMS (a SIM slot; false on a Wi-Fi-only tablet) */
+  private fun hasTelephony(ctx: Context): Boolean = runCatching {
+    val pm = ctx.packageManager
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_MESSAGING)
+    else pm.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+  }.getOrDefault(true)
 
   private fun online(ctx: Context): Boolean {
     val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
@@ -244,6 +321,11 @@ class ToyamAlarmModule : Module() {
   fun emitRinging() {
     val state = ringingState()
     main.post { runCatching { sendEvent("onRinging", state) } }
+  }
+
+  /** SMS queue changed or the network came back (any thread). */
+  fun emitSms() {
+    main.post { runCatching { sendEvent("onSms", emptyMap<String, Any>()) } }
   }
 
   fun emitToken(token: String) {

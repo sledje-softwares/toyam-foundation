@@ -14,11 +14,15 @@ export interface NativeSetup {
   /** this build has google-services.json (FCM can start) */
   firebase: boolean;
   sdk: number;
+  /** RECEIVE_SMS granted (decision 11: rings for an SOS sent by SMS with no internet) */
+  sms: boolean;
+  /** the phone can receive SMS at all (false on a Wi-Fi-only tablet, or a build before decision 11) */
+  telephony: boolean;
 }
 
 export type Registration = 'unknown' | 'registering' | 'registered' | 'failed' | 'refused' | 'no_push';
 
-export type FixAction = 'notifications' | 'channel' | 'full_screen' | 'battery' | 'register' | 'recheck';
+export type FixAction = 'notifications' | 'channel' | 'full_screen' | 'battery' | 'register' | 'recheck' | 'sms';
 
 export interface Problem {
   key: string;
@@ -49,6 +53,8 @@ export function parseNativeSetup(v: unknown): NativeSetup | null {
     online: b('online'),
     firebase: b('firebase'),
     sdk: typeof r.sdk === 'number' ? r.sdk : 0,
+    sms: b('sms'),
+    telephony: b('telephony'),
   };
 }
 
@@ -91,6 +97,10 @@ const P = {
     key: 'battery', title: 'Battery saver may delay alerts',
     text: 'Set Battery to "Unrestricted" for Toyam Alert.', fix: { label: 'Open settings', action: 'battery' },
   },
+  sms: {
+    key: 'sms', title: 'Cannot read SOS SMS',
+    text: 'Without internet this phone does not ring for an SOS sent by SMS.', fix: { label: 'Allow', action: 'sms' },
+  },
 } satisfies Record<string, Problem>;
 
 export function statusCard(input: { native: boolean; setup: NativeSetup | null; registration: Registration }): StatusCard {
@@ -111,6 +121,7 @@ export function statusCard(input: { native: boolean; setup: NativeSetup | null; 
   if (!s.online) problems.push(P.offline);
   if (!s.fullScreen) warnings.push(P.fullScreen);
   if (!s.battery) warnings.push(P.battery);
+  if (s.telephony && !s.sms) warnings.push(P.sms);
   if (problems.length === 0) {
     return { state: 'on', title: 'Alerts are on', line: 'This phone rings for SOS from field staff.', problems, warnings };
   }
@@ -125,7 +136,7 @@ export function statusCard(input: { native: boolean; setup: NativeSetup | null; 
 
 // ------------------------------------------------------------------ first-run steps
 
-export type StepKey = 'notifications' | 'full_screen' | 'battery';
+export type StepKey = 'notifications' | 'full_screen' | 'battery' | 'sms';
 
 export interface Step {
   key: StepKey;
@@ -135,7 +146,7 @@ export interface Step {
   done: boolean;
 }
 
-/** Only the steps this Android version has: notifications 13+, full-screen 14+, battery always. */
+/** Only the steps this phone needs: notifications 13+, full-screen 14+, battery always, SMS when it can receive SMS. */
 export function setupSteps(s: NativeSetup): Step[] {
   const steps: Step[] = [];
   if (s.sdk >= 33) {
@@ -154,6 +165,13 @@ export function setupSteps(s: NativeSetup): Step[] {
     key: 'battery', title: 'Battery: Unrestricted', action: 'Open settings', done: s.battery,
     body: 'Some phones stop apps to save battery. In the next screen open Battery and choose "Unrestricted".',
   });
+  if (s.telephony) {
+    steps.push({
+      key: 'sms', title: 'Read SOS SMS', action: 'Allow', done: s.sms,
+      body: 'Lets this phone ring for an SOS sent by SMS when there is no internet. Toyam Alert only looks at messages '
+        + 'that start with "TOYAM SOS" and never sends SMS.',
+    });
+  }
   return steps;
 }
 

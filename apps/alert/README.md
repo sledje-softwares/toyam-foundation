@@ -1,7 +1,8 @@
 # Toyam Alert (Android)
 
 A small app for office staff, orchestrators and admins whose only job is to **ring** when a field operator sends an
-SOS, until an orchestrator acknowledges (D90, spec `docs/26-sos.md`). Expo SDK 58 / React Native 0.88 / expo-router,
+SOS, until an orchestrator acknowledges (D90, spec `docs/26-sos.md`). Since decision 11 it also **rings for an SOS
+sent by SMS** to this phone (one of the two SOS SMS numbers), with no internet on either side. Expo SDK 58 / React Native 0.88 / expo-router,
 same pinned versions as `apps/field`; own package `in.toyam.alert`, scheme `toyamalert`, own signing key. The ring is
 native (`modules/toyam-alarm`) and works with the JS side dead.
 
@@ -65,7 +66,10 @@ Removed: mobile-number sign-in (staff have email accounts), "remember me", forgo
 #### Setup — one step per screen, only the steps this phone needs
 
 Primary action: the step's button (bottom, thumb). Steps: notifications (13+), full-screen alerts (14+), battery
-"Unrestricted". "Not now" skips; Home keeps showing what is missing. Shown once per user.
+"Unrestricted", **Read SOS SMS** (phones that can receive SMS; `RECEIVE_SMS`; "Lets this phone ring for an SOS sent by
+SMS when there is no internet. Toyam Alert only looks at messages that start with "TOYAM SOS" and never sends SMS.",
+button **Allow**; after "Don't ask again" the app's settings page opens). "Not now" skips; Home keeps showing what is
+missing. Shown once per user (users who finished setup before decision 11 see the Home warning instead).
 
 ```
   STEP 2 OF 3
@@ -109,9 +113,39 @@ secondary.
 
 Problems, most decisive first: no alarm module in this build · no Firebase in this build · notifications off ·
 "SOS alarms" channel turned down · not registered (Register) · no internet (Check again). Warnings (still rings):
-registering… · full-screen alerts off (Allow) · battery (Open settings). States: loading ("Checking this phone…"),
+registering… · full-screen alerts off (Allow) · battery (Open settings) · **"Cannot read SOS SMS"** ("Without internet
+this phone does not ring for an SOS sent by SMS.", Allow; only on a phone that can receive SMS).
+
+SOS SMS banners (decision 11) sit above the server SOS banners, same red: "SOS · Feroz Khan" (or "SOS · Unknown
+sender · check before acting") / "Received by SMS 10:41 · not yet confirmed by the server", **Open**: an SMS this phone
+received that the server has not linked yet and nobody acknowledged (last 24 h). States: loading ("Checking this phone…"),
 no SOS yet, list not loaded / not up to date (offline line), pull to refresh. Removed: a settings page, history
 filters, map (the web `/tracks` map has the full day).
+
+#### SMS-only alert (decision 11) — same question, from what the SMS carries
+
+Route `/sos/sms:<short id>` (the full-screen alert of an SMS ring, a Home banner). Shown while the server has not
+linked the SMS to its SOS (no internet, or not forwarded yet); once linked it moves to the normal alert screen.
+
+```
+┌─ red ────────────────────────────────────────┐
+│ SOS · Feroz Khan                          ×  │  or "SOS · Unknown sender · check before acting" (smaller)
+│ Received by SMS 10:41 · 3 min ago            │
+│ From +91 99999 00001                         │
+│ [            Call Feroz                   ]  │  "Call the sender" when unknown (tel: of the SMS sender)
+└──────────────────────────────────────────────┘
+┌ amber ───────────────────────────────────────┐
+│ Not yet confirmed by the server              │  or why the server did not raise it (unknown number, …)
+│ Received by SMS on this phone. Other phones  │
+│ ring once it reaches the server.             │
+└──────────────────────────────────────────────┘
+ LOCATION
+┏ the one fix in the SMS: time, ± m, battery, [From the SMS], Open in Maps ┓   or "No location in the SMS. …"
+ bottom: orchestrator / admin: note + Acknowledge (works offline: stops THIS phone; sent when online)
+         office: "Ringing until an orchestrator acknowledges."
+         acknowledged here: "Acknowledged on this phone at 10:45" · note · "Will be sent to the office when this
+         phone is online." / "Sent to the office." · Close
+```
 
 #### Alert — "Who needs help, where, and has anyone answered?"
 
@@ -192,7 +226,8 @@ Checks: `npm run typecheck -w apps/alert`, `npm run lint -w apps/alert`, `npm te
 | Part | Where |
 |---|---|
 | Screens | `app/sign-in.tsx`, `app/setup.tsx`, `app/index.tsx` (Home), `app/sos/[id].tsx` (Alert), gate in `app/_layout.tsx` |
-| **All server names** (RPCs, tables, realtime) | `src/server.ts` (one adapter) |
+| **All server names** (RPCs, tables, realtime) | `src/server.ts` (one adapter); the native module's `alert-device` calls in `modules/toyam-alarm/.../AlarmClient.kt` |
+| SOS by SMS (decision 11): parser copy, ring ids, queue view, SMS-only screen | `src/sms/sosSms.ts` (tested against the server parser), `src/sms/alerts.ts` (tested), `src/ui/SmsAlertScreen.tsx`; native `SmsReceiver.kt`, `SmsAlerts.kt`, `SosSmsParser.kt` |
 | Session, role, field refusal | `src/auth.tsx`, `src/lib/roles.ts` (Q38 role list: `ACK_ROLES`) |
 | Registration, setup state, SOS data, realtime, ring / stop reconciliation, sign-out | `src/ui/AlarmProvider.tsx` |
 | Pure logic (tested) | `src/setup/status.ts` (Home card, setup steps), `src/sos/view.ts` (alert screen / Recent), `src/sos/parse.ts`, `src/sos/payload.ts` (FCM payload, Maps / tel links), `src/sos/reconcile.ts`, `src/alarm/registration.ts`, `src/alarm/ringing.ts`, `src/lib/time.ts` (India time), `src/lib/chunkedStore.ts` (session in SecureStore chunks) |
@@ -214,6 +249,18 @@ Checks: `npm run typecheck -w apps/alert`, `npm run lint -w apps/alert`, `npm te
   credential refused.
 - FCM data from `sos-dispatch`: `type` (`sos_ring` | `sos_stop`), `sos_id`, `fe_name`, `raised_at`, `lat`, `lon`,
   `accuracy_m` (strings; `""` when no location yet).
+- Decision 11 (checked against `supabase/migrations/20261214200000_sos_sms_numbers.sql` and
+  `supabase/functions/_shared/sos/alert-device.ts`, 2026-12-14):
+  - JWT: `sos_sms_senders()` → rows `{profile_id, fe_name, e164}` (staff only), read at app start / foreground (and at
+    most every 10 min on refresh) when online, handed to native (`setSmsSenders`); kept until sign-out.
+  - Native, device credential: `{action:"sms", device_id, secret, from, body, received_at}` (`received_at` = the SMS
+    timestamp, epoch ms) → `200 {ok:true, outcome, duplicate, sos_id, acknowledged}`; `outcome` `raised` / `joined`
+    (with `sos_id`) or `unknown_sender` / `ambiguous_sender` / `rate_limited` / `not_sos` (no `sos_id`: nothing raised,
+    the ring stays on this phone only). 400 / 413 → not sent again. 401 / 403 → kept, credential marked refused.
+  - `state` entries carry `sms_short_id` and `client_short_id` (8 hex): the poll links a ringing `sms:<short id>` to
+    that `sos_id` (also when another phone forwarded the SMS).
+  - Offline acknowledgement, when online again (JS, user's JWT): forward the SMS first if not done (for the `sos_id`),
+    then `acknowledge_sos(p_sos_id, p_note)`; a forwarded SMS that raised nothing is just marked done.
 
 ## Needs a real phone (nothing here was compiled or run on a device)
 
@@ -244,10 +291,62 @@ resources. Then on Samsung and Xiaomi phones, Android 13 and 14+:
 13. Process killed while ringing (sticky restart): one poll restores the ring.
 14. Do Not Disturb on: the alarm stream still sounds with default DND settings ("Alarms" allowed).
 
+SOS by SMS (decision 11; the Kotlin `SmsReceiver`, `SmsAlerts`, `SosSmsParser` were never compiled either — watch
+`Telephony.Sms.Intents.getMessagesFromIntent`, `SmsMessage.timestampMillis`, `goAsync`, the captured `var`s in
+`SmsAlerts`, `registerDefaultNetworkCallback`). Two orchestrator phones with Toyam Alert set as the two SOS SMS numbers
+(the web admin page is not built yet: an admin calls `set_sos_sms_numbers` for now), test numbers only:
+
+15. **Mobile data off on both phones** (FE phone and receiving phone): SOS from the FE → both receiving phones ring at
+    once, full screen over the lock screen: FE name (FE list cached earlier), "Received by SMS 10:41", the SMS location
+    with Open in Maps, "Not yet confirmed by the server". Check the foreground-service start from the
+    `SMS_RECEIVED` broadcast on Android 12, 13, 14+ (Samsung and Xiaomi): if refused, the notification shows without
+    the looping sound — note which phones.
+16. Data back on, receiving phone: within seconds (forward) the ring switches to the server SOS (same notification,
+    the screen moves to `/sos/<id>`), and every other Toyam Alert phone and the web ring.
+17. **Two phones forwarding the same SOS** (both numbers received it): one SOS on the server (`sos_alerts` one row, two
+    `sos_sms_messages` rows joined), both phones link to it; acknowledging it once stops both.
+18. **Offline acknowledge**: orchestrator on a receiving phone with data off → Acknowledge with a note → that phone stops,
+    screen "Acknowledged on this phone … Will be sent to the office when this phone is online"; the other phone keeps
+    ringing. Data back on (app open or not: the app sends it at the next open / network event while alive) → the
+    acknowledgement reaches the server with the note, all phones stop. Office user on a receiving phone: no button.
+19. **Dual-SIM receiving phone**: the SOS SMS to either SIM rings (one receiver for both SIMs); a multi-part (long)
+    SMS typed by hand starting "TOYAM SOS" is joined and rings.
+20. Unknown number: an SMS "TOYAM SOS" from a number not in the FE list rings with "Unknown sender · check before
+    acting" and "The server does not know this number" after the forward; no other phone rings.
+21. Other SMS (OTP, bank) never ring and stay in the inbox untouched; the default SMS app still shows the SOS SMS.
+22. Process killed while an SMS ring is unlinked: the sticky restart rings it again from the queue.
+
+## SOS by SMS (decision 11) — how it works on this phone
+
+1. `SmsReceiver` (manifest receiver for `android.provider.Telephony.SMS_RECEIVED`, `android:permission`
+   `BROADCAST_SMS`, permission `RECEIVE_SMS` from Setup; never `READ_SMS` / `SEND_SMS`) joins the PDUs of each sender
+   (`Telephony.Sms.Intents.getMessagesFromIntent`) and keeps only texts starting with `TOYAM SOS` (any case, after
+   trimming).
+2. `SmsAlerts.onSms` parses it (`SosSmsParser`, port of the server parser; the JS copy `src/sms/sosSms.ts` is tested
+   against the server on the same examples), names the sender from the cached FE list (one exact E.164 match, else
+   "Unknown sender · check before acting": it still rings), stores it (prefs `toyam_alarm_sms`, 7 days) and **rings at
+   once** under the ring id `sms:<short id>` (no short id in the text → first 8 hex of SHA-256 of sender | text |
+   minute). A second SMS of the same SOS (another round, the other number) does not ring again once it is answered.
+3. Forward to `alert-device` `sms` with the device credential: at once from the receiver (`goAsync`, 4 s timeouts),
+   then before every 20 s poll while ringing, on the network callback (registered while something waits), and from
+   the app (refresh). The answer's `sos_id` replaces the `sms:` ring with the server id (or stops it when acknowledged);
+   the poll does the same from `sms_short_id` / `client_short_id`. A ring id `sms:…` is never stopped for "not listed"
+   (neither by the poll nor by the app's reconcile).
+4. Acknowledge while offline (orchestrator / admin only; the role is cached from sign-in): stops **this** phone's ring
+   and queues it; when online the app forwards the SMS (if needed) and calls `acknowledge_sos`. Meanwhile the linked
+   server SOS does not ring again on this phone. Office users see "Ringing until an orchestrator acknowledges."
+5. After a process kill, unlinked SMS rings come back from the queue (sticky restart); the 30-minute sound cap applies
+   as for any SOS without a server answer.
+
 ## Not built / open
 
-- Screens not captured (see Verification).
-- No iOS. No SMS / voice escalation (Q39, Q40).
+- Screens not captured (see Verification). SMS-only alert screen, Setup "Read SOS SMS" and the Home SMS banner/warning
+  also not seen.
+- No iOS. No voice escalation (Q40).
+- An SOS already linked to a server id cannot be acknowledged offline (only an `sms:` ring can).
+- The FE list is cached only after the app has been opened online once since the last sign-in; before that every SOS SMS
+  shows "Unknown sender".
+- Google Play would not accept `RECEIVE_SMS` for this use without a declaration; the APK is sideloaded.
 - The ringing notification does not show the FE's latest location text (only name + raised time); the alert screen
   does.
 - Session storage uses chunked SecureStore instead of the field app's aes-js + SQLite (fewer dependencies); first

@@ -5,7 +5,12 @@
 //   - POST_NOTIFICATIONS (the ringing notification, Android 13+), FOREGROUND_SERVICE + FOREGROUND_SERVICE_MEDIA_PLAYBACK
 //     (AlarmService is a foreground service of type mediaPlayback; Android 14 requires the type permission),
 //     USE_FULL_SCREEN_INTENT (the alert screen over the lock screen), WAKE_LOCK (partial wake lock while ringing),
-//     VIBRATE, ACCESS_NETWORK_STATE (the "no internet" line on Home);
+//     VIBRATE, ACCESS_NETWORK_STATE (the "no internet" line on Home), RECEIVE_SMS (decision 11: ring for an SOS sent
+//     by SMS with no internet; asked in Setup "Read SOS SMS"). Never READ_SMS or SEND_SMS: the app does not read the
+//     inbox and sends nothing;
+//   - SmsReceiver (exported, android:permission BROADCAST_SMS so only the system can send to it) for
+//     android.provider.Telephony.SMS_RECEIVED, and <uses-feature android.hardware.telephony required="false"> so the
+//     SMS permission does not make telephony a requirement;
 //   - AlarmService (not exported, foregroundServiceType="mediaPlayback");
 //   - AlarmMessagingService (not exported) with the com.google.firebase.MESSAGING_EVENT intent filter. The app has no
 //     expo-notifications, so this is the only FirebaseMessagingService (firebase-messaging's own default service has a
@@ -29,7 +34,11 @@ const PERMISSIONS = [
   'android.permission.WAKE_LOCK',
   'android.permission.VIBRATE',
   'android.permission.ACCESS_NETWORK_STATE',
+  'android.permission.RECEIVE_SMS',
 ];
+const SMS_RECEIVER = 'expo.modules.toyamalarm.SmsReceiver';
+const SMS_RECEIVED = 'android.provider.Telephony.SMS_RECEIVED';
+const TELEPHONY = 'android.hardware.telephony';
 const ALARM_SERVICE = 'expo.modules.toyamalarm.AlarmService';
 const MESSAGING_SERVICE = 'expo.modules.toyamalarm.AlarmMessagingService';
 const MESSAGING_EVENT = 'com.google.firebase.MESSAGING_EVENT';
@@ -48,8 +57,23 @@ function withAlarmManifest(config) {
         manifest['uses-permission'].push({ $: { 'android:name': name } });
       }
     }
+    manifest['uses-feature'] = manifest['uses-feature'] || [];
+    if (!manifest['uses-feature'].some((f) => f.$ && f.$['android:name'] === TELEPHONY)) {
+      manifest['uses-feature'].push({ $: { 'android:name': TELEPHONY, 'android:required': 'false' } });
+    }
     const app = manifest.application && manifest.application[0];
     if (app) {
+      app.receiver = app.receiver || [];
+      if (!app.receiver.some((r) => r.$ && r.$['android:name'] === SMS_RECEIVER)) {
+        app.receiver.push({
+          $: {
+            'android:name': SMS_RECEIVER,
+            'android:exported': 'true',
+            'android:permission': 'android.permission.BROADCAST_SMS',
+          },
+          'intent-filter': [{ $: { 'android:priority': '999' }, action: [{ $: { 'android:name': SMS_RECEIVED } }] }],
+        });
+      }
       app.service = app.service || [];
       if (!app.service.some((s) => s.$ && s.$['android:name'] === ALARM_SERVICE)) {
         app.service.push({

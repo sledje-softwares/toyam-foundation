@@ -4,6 +4,7 @@ import {
   applyAnswer, finishFix, finishSms, FIX_EVERY_MS, jobSnapshot, MAX_SMS, newJob, NOTHING, onNetworkBack, planSos, POLL_MS,
   restoreJob, SMS_RETRY_MS, sosLocation, startFix, startSend, startSms, type PlanEnv, type SosJob,
 } from './job';
+import { decodeNumbersCache, effectiveSmsNumbers, encodeNumbersCache, parseSmsNumbers, roundResult, smsBackupLine } from './numbers';
 import { fitsOneSmsPart, sosShortId, sosSmsBody } from './sms';
 import {
   CONFIRM_WAIT_MS, parseNativeSos, pickSos, SMS_OFF_WARNING, smsBackupHint, sosIsOpen, sosPhase, sosTexts, sosView,
@@ -386,5 +387,59 @@ describe('Start duty asks for SMS (D90)', () => {
     expect(r.blocked).toBe('permission');
     expect(asked).toBe(false);
     expect(SMS_OFF_WARNING).toMatch(/SMS backup off/);
+  });
+});
+
+describe('SOS SMS numbers (decision 11)', () => {
+  it('reads sos_sms_numbers() rows: slot order, valid E.164 only, no duplicates, at most 2', () => {
+    expect(parseSmsNumbers([
+      { slot: 2, e164: '+919999900002', label: 'B' },
+      { slot: 1, e164: '+919999900001', label: 'A' },
+    ])).toEqual(['+919999900001', '+919999900002']);
+    expect(parseSmsNumbers([
+      { slot: 1, e164: '9999900001' }, { slot: 2, e164: '+919999900002' }, { slot: 3, e164: '+919999900002' },
+    ])).toEqual(['+919999900002']);
+    expect(parseSmsNumbers([
+      { slot: 1, e164: '+919999900001' }, { slot: 2, e164: '+919999900002' }, { slot: 3, e164: '+919999900003' },
+    ])).toHaveLength(2);
+    expect(parseSmsNumbers([])).toEqual([]);
+    expect(parseSmsNumbers(null)).toBeNull();
+    expect(parseSmsNumbers({ e164: '+919999900001' })).toBeNull();
+  });
+
+  it('cache round trip; unreadable cache is nothing', () => {
+    const raw = encodeNumbersCache(['+919999900001', '+919999900002', '+919999900003'], T0);
+    expect(decodeNumbersCache(raw)).toEqual({ numbers: ['+919999900001', '+919999900002'], at: T0 });
+    expect(decodeNumbersCache(encodeNumbersCache([], T0))).toEqual({ numbers: [], at: T0 });
+    expect(decodeNumbersCache('not json')).toBeNull();
+    expect(decodeNumbersCache(null)).toBeNull();
+  });
+
+  it('cached server numbers win; the build-time number only when nothing is cached', () => {
+    expect(effectiveSmsNumbers(['+919999900001', '+919999900002'], '+919999900009')).toEqual(['+919999900001', '+919999900002']);
+    expect(effectiveSmsNumbers([], '+919999900009')).toEqual(['+919999900009']);
+    expect(effectiveSmsNumbers(null, ' +919999900009 ')).toEqual(['+919999900009']);
+    expect(effectiveSmsNumbers(null, '')).toEqual([]);
+  });
+
+  it('a round counts as sent when one number was taken by the network', () => {
+    expect(roundResult(['failed', 'sent'])).toBe('sent');
+    expect(roundResult(['sent'])).toBe('sent');
+    expect(roundResult(['failed', 'failed'])).toBe('failed');
+    expect(roundResult(['no_permission', 'no_permission'])).toBe('no_permission');
+    expect(roundResult(['unavailable', 'failed'])).toBe('failed');
+    expect(roundResult([])).toBe('failed');
+    // the job treats a sent round like one sent SMS: no further rounds
+    const j = finishSms(startSms(job(), T0 + CONFIRM_WAIT_MS), roundResult(['failed', 'sent']), T0 + CONFIRM_WAIT_MS + 3_000);
+    expect(j.smsSentAt).not.toBeNull();
+    expect(planSos(j, T0 + 5 * 60_000, { ...ON, online: false }).sms).toBe(false);
+  });
+
+  it('the screens say where the SMS goes only as a count', () => {
+    expect(smsBackupLine('on', 2)).toBe('SMS backup on (2 numbers)');
+    expect(smsBackupLine('on', 1)).toBe('SMS backup on (1 number)');
+    expect(smsBackupLine('on', 0)).toBeNull();
+    expect(smsBackupLine('no_permission', 2)).toBeNull();
+    expect(smsBackupHint('no_permission')).toMatch(/^SMS backup off/);
   });
 });

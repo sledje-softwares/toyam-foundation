@@ -1,7 +1,8 @@
-// D90 SOS by SMS (docs/26-sos.md decision 9, "SMS body"). When the internet path is not confirmed within 20 s, or the
-// phone has no network, SosSender sends one SMS to the firm's SOS number (EXPO_PUBLIC_SOS_SMS_NUMBER, an SMS
-// provider's inbound number) with SmsManager; the provider calls our edge function sos-sms, which raises the SOS like
-// the internet path. No phone calls of any kind (user decision).
+// D90 SOS by SMS (docs/26-sos.md decisions 9 and 11, "SMS body"). When the internet path is not confirmed within 20 s,
+// or the phone has no network, SosSender sends one SMS round with SmsManager: one SMS to each SOS number (≤ 2, from
+// sos_sms_numbers() via JS configureSos; EXPO_PUBLIC_SOS_SMS_NUMBER only when none are stored). A number is an
+// orchestrator's phone running Toyam Alert (rings at once, forwards to the server) or an SMS provider's inbound number
+// (calls our edge function sos-sms). No phone calls of any kind (user decision).
 //
 // Body (same rules as JS src/sos/sms.ts sosSmsBody and the server parser _shared/sos/sms.ts parseSosSms):
 //   TOYAM SOS <first 8 hex of client_sos_id> <lat,lon 5 decimals | nofix> a<accuracy m> b<battery %> t<HHMM UTC>Z
@@ -42,8 +43,8 @@ internal object SosSms {
   private val requestCodes = AtomicInteger(0x5050)
 
   /** "on" | "no_number" | "no_permission" | "unavailable" (src/sos/types.ts SmsBackup) */
-  fun backup(ctx: Context, number: String?): String = when {
-    number.isNullOrBlank() -> "no_number"
+  fun backup(ctx: Context, numbers: List<String>): String = when {
+    numbers.none { it.isNotBlank() } -> "no_number"
     !hasTelephony(ctx) -> "unavailable"
     !permissionGranted(ctx) -> "no_permission"
     else -> "on"

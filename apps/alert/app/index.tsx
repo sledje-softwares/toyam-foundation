@@ -1,13 +1,14 @@
 // Home (design brief in README): "Will this phone ring?" An open SOS comes first (red, tap → alert screen); then the
 // status card (Alerts are on / what is missing, one fix button each) with Test ring; then Recent SOS. Sign out in ⋮.
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../src/auth';
 import { roleLabel } from '../src/lib/roles';
 import { clock } from '../src/lib/time';
 import { statusCard, type Problem } from '../src/setup/status';
+import { openSmsAlerts, smsBannerText } from '../src/sms/alerts';
 import { recentRow } from '../src/sos/view';
 import { useAlarm } from '../src/ui/AlarmProvider';
 import { Button, Card, Chip, MoreButton, SectionLabel, StatusMark } from '../src/ui/kit';
@@ -71,6 +72,13 @@ export default function Home() {
   const [refreshing, setRefreshing] = useState(false);
   const card = statusCard({ native: alarm.native, setup: alarm.setup, registration: alarm.registration });
   const open = alarm.active ?? [];
+  // SOS SMS this phone received that the server has not linked yet (decision 11; works offline)
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, []);
+  const smsOpen = openSmsAlerts(alarm.sms, now);
   const recent = alarm.recent ?? [];
   const testing = alarm.ringing.test;
 
@@ -97,6 +105,27 @@ export default function Home() {
         contentContainerStyle={{ padding: space.gutter, gap: space.md, paddingBottom: insets.bottom + space.xxl }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
       >
+        {smsOpen.map((a) => {
+          const t = smsBannerText(a, new Date(now));
+          return (
+            <Pressable
+              key={a.ringId} onPress={() => router.push(`/sos/${encodeURIComponent(a.ringId)}`)}
+              accessibilityRole="button" accessibilityLabel={`${t.title}. ${t.line}. Open`}
+              android_ripple={{ color: 'rgba(255,255,255,0.25)' }}
+              style={({ pressed }) => ({
+                backgroundColor: pressed ? colors.sosPressed : colors.sos, borderRadius: radius.card, padding: space.lg,
+                minHeight: size.big, flexDirection: 'row', alignItems: 'center', gap: space.md,
+              })}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[typo.cardTitle, { color: colors.onSos }]} numberOfLines={2}>{t.title}</Text>
+                <Text style={[typo.secondary, { color: colors.onSos2 }]}>{t.line}</Text>
+              </View>
+              <Text style={[typo.button, { color: colors.onSos }]}>Open</Text>
+            </Pressable>
+          );
+        })}
+
         {open.map((s) => (
           <Pressable
             key={s.id} onPress={() => router.push(`/sos/${s.id}`)}

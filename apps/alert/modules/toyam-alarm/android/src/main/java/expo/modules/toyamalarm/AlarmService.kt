@@ -19,6 +19,10 @@
 //     its sound stops and the notification stays ("No answer from the server"); the next push or successful poll that
 //     still lists it open starts the sound again. With the server reachable an SOS rings until it is acknowledged.
 //   - Test ring: 5 s, ignored while a real SOS rings; a real SOS during a Test ring replaces it.
+//   - SOS SMS (decision 11, SmsAlerts.kt): rings under the id "sms:<short id>" until the server links it to its SOS
+//     (forward answer or the poll's sms_short_id / client_short_id): then linkSms swaps it for the server id. The poll
+//     never stops an "sms:" id for not being listed (the server does not know it by that name); before each poll
+//     the queued SMS are forwarded. After a sticky restart unlinked SMS rings come back from the queue.
 //
 // NOT COMPILED OR RUN HERE (no Android build in this session). See README.
 package expo.modules.toyamalarm
@@ -88,7 +92,7 @@ class AlarmService : Service() {
     when (intent?.action) {
       ACTION_RING -> {
         val payload = intent.extras?.let { b ->
-          SosPayload.fromMap(KEYS.associateWith { k -> b.getString(k) })
+          SosPayload.fromMap(KEYS.associateWith { k -> b.getString(k) }, allowSms = true)
         }
         if (payload != null) ring(payload, confirmed = intent.getBooleanExtra(EXTRA_CONFIRMED, true))
       }
@@ -99,6 +103,7 @@ class AlarmService : Service() {
         // sticky restart after the process was killed: Android re-creates the service without the intent. The open
         // SOS are not in memory any more; one poll now (or the next push) brings them back.
         restoring = true
+        restoreSmsRings()
         poll()
       }
     }
@@ -145,6 +150,24 @@ class AlarmService : Service() {
         finishIfIdle()
       }
     }, seconds * 1000 + 50)
+  }
+
+  /** sticky restart: SMS rings that no server answer has replaced yet (SmsAlerts queue) */
+  private fun restoreSmsRings() {
+    val store = AlarmStore.get(this)
+    val now = System.currentTimeMillis()
+    SmsAlerts.list(this).forEach { e ->
+      if (e.sosId == null && !e.acknowledged && !e.ackQueued && !store.isAcknowledged(e.ringId) &&
+        now - e.arrivedMs < SMS_RESTORE_MS
+      ) ring(SmsAlerts.payloadOf(e), confirmed = true)
+    }
+  }
+
+  /** main thread: the SMS ring `ringId` is the server SOS `p.sosId` (ring that first, then stop the SMS id) */
+  internal fun swapSms(ringId: String, p: SosPayload) {
+    val old = open[ringId] ?: AlarmStore.get(this).payload(ringId)
+    ring(if (old != null) p.mergedOver(old.copy(sosId = p.sosId)) else p, confirmed = true)
+    stop(listOf(ringId))
   }
 
   /** acknowledged: never ring these again on this phone */
@@ -359,6 +382,8 @@ class AlarmService : Service() {
       return
     }
     val store = AlarmStore.get(this)
+    // queued SOS SMS first (their answers link "sms:" rings to server ids)
+    runCatching { SmsAlerts.forwardPending(this) }
     val cred = store.credential()
     if (cred == null) {
       // signed out: nothing should ring
@@ -369,9 +394,11 @@ class AlarmService : Service() {
       is AlarmClient.Result.Ok -> {
         val state = r.value
         val openIds = state.open.map { it.payload.sosId }.toSet()
+        runCatching { SmsAlerts.applyState(this, state.links) }
         main.post {
           restoring = false
-          val gone = open.keys.filter { it !in openIds }
+          // an "sms:" ring is not known to the server by that id: only a link (above) or an acknowledgement stops it
+          val gone = open.keys.filter { it !in openIds && !SosPayload.isSmsId(it) }
           if (gone.isNotEmpty()) stop(gone)
           if (state.acknowledged.isNotEmpty()) store.markAcknowledged(state.acknowledged)
           state.open.forEach { ring(it.payload, confirmed = true) }
@@ -407,11 +434,12 @@ class AlarmService : Service() {
     const val EXTRA_IDS = "ids"
     const val EXTRA_SECONDS = "seconds"
     const val EXTRA_CONFIRMED = "confirmed"
-    val KEYS = listOf("sos_id", "fe_name", "raised_at", "lat", "lon", "accuracy_m")
+    val KEYS = listOf("sos_id", "fe_name", "raised_at", "lat", "lon", "accuracy_m", "sms_received_at", "unknown_sender", "sms_from")
 
     private const val POLL_MS = 20_000L
     private const val GUARD_MS = 5_000L
     private const val CAP_MS = 30L * 60 * 1000
+    private const val SMS_RESTORE_MS = 24L * 60 * 60 * 1000
     private val VIBRATION = longArrayOf(0, 900, 500)
 
     @Volatile
@@ -444,6 +472,9 @@ class AlarmService : Service() {
       p.lat?.let { putExtra("lat", it.toString()) }
       p.lon?.let { putExtra("lon", it.toString()) }
       p.accuracyM?.let { putExtra("accuracy_m", it.toString()) }
+      p.smsReceivedAt?.let { putExtra("sms_received_at", it) }
+      if (p.unknownSender) putExtra("unknown_sender", "1")
+      p.smsFrom?.let { putExtra("sms_from", it) }
       putExtra(EXTRA_CONFIRMED, confirmed)
     }
 
@@ -457,6 +488,28 @@ class AlarmService : Service() {
       else {
         AlarmStore.get(ctx).markAcknowledged(ids.map { it.lowercase() })
         AlarmNotifications.cancel(ctx)
+      }
+    }
+
+    /**
+     * Decision 11: the SMS ring `ringId` is the server SOS `p.sosId`. Running service: swap on its main thread.
+     * Otherwise the SMS ring is not sounding here: remember the SMS id as done and ring the server SOS (it is open).
+     */
+    internal fun linkSms(ctx: Context, ringId: String, p: SosPayload) {
+      val svc = instance
+      if (svc != null) {
+        Handler(Looper.getMainLooper()).post { svc.swapSms(ringId, p) }
+        return
+      }
+      val store = AlarmStore.get(ctx)
+      store.markAcknowledged(listOf(ringId))
+      if (store.isAcknowledged(p.sosId)) return
+      try {
+        start(ctx, ringIntent(ctx, p, confirmed = true))
+      } catch (e: Exception) {
+        store.savePayload(p)
+        store.confirmOpen(p.sosId)
+        AlarmNotifications.postWithoutService(ctx, listOf(store.payload(p.sosId) ?: p))
       }
     }
 

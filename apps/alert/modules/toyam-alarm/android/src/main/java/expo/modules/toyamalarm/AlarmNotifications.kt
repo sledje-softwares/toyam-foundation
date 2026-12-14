@@ -52,7 +52,8 @@ internal object AlarmNotifications {
 
   /** toyamalert://sos/<id>, or toyamalert:/// (Home) for the Test ring */
   private fun openIntent(ctx: Context, sosId: String?, requestCode: Int): PendingIntent {
-    val uri = if (sosId != null) Uri.parse("toyamalert://sos/$sosId") else Uri.parse("toyamalert:///")
+    // an SMS ring id "sms:<short id>" (decision 11) is encoded ("sms%3A…"); the screen decodes it
+    val uri = if (sosId != null) Uri.parse("toyamalert://sos/" + Uri.encode(sosId)) else Uri.parse("toyamalert:///")
     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
       setPackage(ctx.packageName)
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -75,7 +76,12 @@ internal object AlarmNotifications {
       first != null -> "SOS · ${first.name()}"
       else -> "SOS"
     }
-    val raised = first?.raisedClock()?.let { "Raised $it" }
+    // SOS SMS (decision 11): "Received by SMS 10:41"; the name says "Unknown sender · check before acting" when the
+    // number is not in the FE list
+    val raised = first?.let { f ->
+      if (f.isSms || f.smsReceivedAt != null) f.smsClock()?.let { "Received by SMS $it" } ?: "Received by SMS"
+      else f.raisedClock()?.let { "Raised $it" }
+    }
     val text = if (first == null) "Checking for open SOS…" else listOfNotNull(
       raised,
       if (sounding) "Tap to see where" else "No answer from the server for 30 min · tap to check",

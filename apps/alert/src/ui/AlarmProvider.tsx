@@ -5,6 +5,10 @@
 //   - the native ringing state: rings the open SOS it saw (late / missing push), stops the ones the server no longer
 //     lists as open, and opens the alert screen when a new SOS starts ringing while the app is in front;
 //   - Sign out (refused while ringing; unregisters the phone first).
+//   - SOS by SMS (decision 11): the FE list (sos_sms_senders()) handed to native when online (start, foreground, every
+//     10 min at most); the native SMS queue (getSmsAlerts, onSms); queued SMS forwarded and offline acknowledgements
+//     sent when online (forward first for the sos_id, then acknowledge_sos with the user's session); offline Acknowledge
+//     of an SMS ring for orchestrator / admin.
 // Decisions are pure functions (src/setup/status.ts, src/alarm/registration.ts, src/sos/reconcile.ts).
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
@@ -17,6 +21,9 @@ import { NOT_RINGING, type RingingState } from '../alarm/ringing';
 import { env } from '../lib/env';
 import * as server from '../server';
 import type { FixAction, NativeSetup, Registration } from '../setup/status';
+import { canAcknowledge } from '../lib/roles';
+import { ackPlan, acksToSend, SENDERS_REFRESH_MS, type SmsAlert } from '../sms/alerts';
+import { shortOfRingId } from '../sms/sosSms';
 import { payloadForRing } from '../sos/payload';
 import { newlyRinging, reconcile } from '../sos/reconcile';
 import type { Sos } from '../sos/types';
@@ -31,6 +38,8 @@ type AlarmState = {
   /** open SOS, newest first (null until the first successful read) */
   active: Sos[] | null;
   recent: Sos[] | null;
+  /** SOS SMS received by this phone (native queue), newest first */
+  sms: SmsAlert[];
   /** last read failed (offline) */
   loadError: boolean;
   /** bumps on every realtime event: screens with their own data reload on it */
@@ -40,6 +49,8 @@ type AlarmState = {
   fix: (action: FixAction) => Promise<void>;
   testRing: () => Promise<void>;
   acknowledge: (id: string, note: string | null) => Promise<string | null>;
+  /** an SMS ring ("sms:<short id>") on this phone, works offline: null on success, otherwise why not */
+  acknowledgeSms: (ringId: string, note: string | null) => Promise<string | null>;
   /** null on success, otherwise why not */
   signOut: () => Promise<string | null>;
 };
@@ -53,12 +64,16 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   const [ringing, setRinging] = useState<RingingState>(NOT_RINGING);
   const [active, setActive] = useState<Sos[] | null>(null);
   const [recent, setRecent] = useState<Sos[] | null>(null);
+  const [sms, setSms] = useState<SmsAlert[]>([]);
+  const sendersAtRef = useRef(0);
+  const sendingAcksRef = useRef(false);
   const [loadError, setLoadError] = useState(false);
   const [version, setVersion] = useState(0);
   const ringingRef = useRef<RingingState>(NOT_RINGING);
   const registeringRef = useRef(false);
   const signedIn = !!session && !!profile;
   const profileId = profile?.userId ?? null;
+  const role = profile?.role ?? null;
 
   // ------------------------------------------------------------------ native setup
 
@@ -105,6 +120,52 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     }
   }, [profileId]);
 
+  // ------------------------------------------------------------------ SOS by SMS (decision 11)
+
+  const loadSms = useCallback(async () => {
+    if (!alarmNative?.sms) return;
+    await alarmNative.getSmsAlerts().then(setSms, () => undefined);
+  }, []);
+
+  /** FE list for naming an SMS sender offline; at most every 10 min (and when forced: app start / foreground) */
+  const refreshSenders = useCallback(async (force: boolean) => {
+    if (!alarmNative?.sms || !signedIn) return;
+    if (!force && Date.now() - sendersAtRef.current < SENDERS_REFRESH_MS) return;
+    const res = await server.fetchSmsSenders().catch(() => null);
+    if (!res?.ok) return; // offline (or an older server): keep the cached list
+    sendersAtRef.current = Date.now();
+    await alarmNative.setSmsSenders(res.value).catch(() => undefined);
+  }, [signedIn]);
+
+  /** Offline acknowledgements made on this phone: forward the SMS first (for the sos_id), then acknowledge_sos. */
+  const sendQueuedAcks = useCallback(async () => {
+    const n = alarmNative;
+    if (!n?.sms || !signedIn || sendingAcksRef.current) return;
+    sendingAcksRef.current = true;
+    try {
+      for (const a of acksToSend(await n.getSmsAlerts())) {
+        let plan = ackPlan(a);
+        if (plan.kind === 'forward') {
+          const f = await n.forwardSms(a.shortId).catch(() => null);
+          if (!f?.ok) continue; // still offline: next time
+          plan = f.sosId ? { kind: 'acknowledge', sosId: f.sosId } : { kind: 'drop' };
+        }
+        if (plan.kind === 'drop') {
+          // the server raised nothing for this SMS (unknown sender, …): nothing to acknowledge there
+          await n.smsAckSent(a.shortId, false).catch(() => undefined);
+          continue;
+        }
+        const res = await server.acknowledgeSos(plan.sosId, a.ackNote);
+        if (!res.ok) continue; // offline or refused: kept, tried again on the next refresh / network event
+        await n.smsAckSent(a.shortId, true).catch(() => undefined);
+        await n.acknowledged([plan.sosId]).catch(() => undefined);
+      }
+    } finally {
+      sendingAcksRef.current = false;
+      void loadSms();
+    }
+  }, [signedIn, loadSms]);
+
   // ------------------------------------------------------------------ SOS data
 
   const refresh = useCallback(async () => {
@@ -113,13 +174,20 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     if (a.ok) setActive(a.value);
     if (r.ok) setRecent(r.value);
     setLoadError(!a.ok || !r.ok);
+    void loadSms();
+    if (a.ok && alarmNative?.sms) {
+      // online: queued SMS to the server, then queued acknowledgements, and the FE list when due
+      await alarmNative.flushSms().then(setSms, () => undefined);
+      await sendQueuedAcks();
+      void refreshSenders(false);
+    }
     if (a.ok && alarmNative) {
       // ring what is open and not ringing yet; stop what the server no longer lists as open
       const { toRing, toStop } = reconcile(ringingRef.current.ringing, a.value);
       for (const s of toRing) await alarmNative.ring(payloadForRing(s)).catch(() => undefined);
       await alarmNative.acknowledged(toStop).catch(() => undefined);
     }
-  }, [signedIn]);
+  }, [signedIn, loadSms, sendQueuedAcks, refreshSenders]);
 
   // ------------------------------------------------------------------ wiring
 
@@ -134,15 +202,21 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       ringingRef.current = s;
       setRinging(s);
       // a new SOS while the app is in front: show who and where at once (the full-screen intent only fires when locked)
-      if (fresh[0] && AppState.currentState === 'active') router.push(`/sos/${fresh[0]}`);
+      if (fresh[0] && AppState.currentState === 'active') router.push(`/sos/${encodeURIComponent(fresh[0])}`);
       setVersion((v) => v + 1);
     });
     const offToken = alarmNative.onToken(() => void register());
+    // the SMS queue changed or the network came back: read it, send queued acknowledgements
+    const offSms = alarmNative.onSms(() => {
+      void loadSms();
+      void sendQueuedAcks();
+    });
     return () => {
       offRinging();
       offToken();
+      offSms();
     };
-  }, [register]);
+  }, [register, loadSms, sendQueuedAcks]);
 
   // (state starts empty for each user: the provider is keyed by user id, see KeyedAlarmProvider)
   useEffect(() => {
@@ -151,6 +225,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- start-up read; state is set after the native / server answer
     void register();
     void refresh();
+    void refreshSenders(true);
     const off = server.subscribeSos(() => {
       setVersion((v) => v + 1);
       void refresh();
@@ -163,6 +238,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         void refreshSetup();
         void register();
         void refresh();
+        void refreshSenders(true);
       }
     });
     return () => {
@@ -170,7 +246,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       clearInterval(timer);
       app.remove();
     };
-  }, [signedIn, refreshSetup, register, refresh]);
+  }, [signedIn, refreshSetup, register, refresh, refreshSenders]);
 
   // ------------------------------------------------------------------ actions
 
@@ -197,6 +273,12 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
       case 'recheck':
         await refresh();
         break;
+      case 'sms': {
+        const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS).catch(() => null);
+        // "never ask again": only the app's settings page can turn it on
+        if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) await alarmNative.openSettings('app');
+        break;
+      }
     }
     await refreshSetup();
   }, [refresh, refreshSetup, register]);
@@ -220,6 +302,20 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     return null;
   }, [refresh]);
 
+  const acknowledgeSms = useCallback(async (ringId: string, note: string | null) => {
+    if (!canAcknowledge(role)) return 'Only an orchestrator or admin can acknowledge.';
+    const shortId = shortOfRingId(ringId);
+    if (!alarmNative?.sms || !shortId) return 'This phone cannot acknowledge this SOS.';
+    try {
+      await alarmNative.acknowledgeSmsOffline(shortId, note);
+    } catch {
+      return 'Could not acknowledge. Try again.';
+    }
+    await loadSms();
+    void sendQueuedAcks(); // goes out now when online, else later
+    return null;
+  }, [role, loadSms, sendQueuedAcks]);
+
   const signOut = useCallback(async () => {
     const block = signOutBlock(ringingRef.current.ringing);
     if (block) return block;
@@ -231,9 +327,9 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
   }, [signOutSession]);
 
   const value = useMemo<AlarmState>(() => ({
-    native: !!alarmNative, setup, registration, ringing, active, recent, loadError, version,
-    refresh, refreshSetup, fix, testRing, acknowledge, signOut,
-  }), [setup, registration, ringing, active, recent, loadError, version, refresh, refreshSetup, fix, testRing, acknowledge, signOut]);
+    native: !!alarmNative, setup, registration, ringing, active, recent, sms, loadError, version,
+    refresh, refreshSetup, fix, testRing, acknowledge, acknowledgeSms, signOut,
+  }), [setup, registration, ringing, active, recent, sms, loadError, version, refresh, refreshSetup, fix, testRing, acknowledge, acknowledgeSms, signOut]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

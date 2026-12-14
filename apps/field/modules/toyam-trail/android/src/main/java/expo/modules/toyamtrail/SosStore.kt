@@ -20,6 +20,7 @@ import android.content.SharedPreferences
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONArray
 
 internal class SosStore private constructor(ctx: Context) :
   SQLiteOpenHelper(ctx.applicationContext, DB_NAME, null, DB_VERSION) {
@@ -70,13 +71,30 @@ internal class SosStore private constructor(ctx: Context) :
 
   // ------------------------------------------------------------------ prefs
 
-  /** EXPO_PUBLIC_SOS_SMS_NUMBER (empty = SMS path off) */
+  /** EXPO_PUBLIC_SOS_SMS_NUMBER: the build-time fallback (used only when no server numbers are stored) */
   val smsNumber: String? get() = prefs.getString("sms_number", null)?.takeIf { it.isNotBlank() }
+
+  /** D90 decision 11: the ≤ 2 numbers from sos_sms_numbers() that JS cached and handed over (configureSos) */
+  val serverSmsNumbers: List<String>
+    get() = runCatching {
+      val arr = JSONArray(prefs.getString("sms_numbers", "[]") ?: "[]")
+      (0 until arr.length()).map { arr.optString(it).trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SMS_NUMBERS)
+    }.getOrDefault(emptyList())
+
+  /** Where an SOS SMS goes: the server numbers when there are any, else the fallback, else nowhere (SMS path off). */
+  val smsNumbers: List<String>
+    get() = serverSmsNumbers.ifEmpty { listOfNotNull(smsNumber) }
+
   /** deep link the SOS status notification opens (JS: Linking.createURL('sos')) */
   val openUrl: String? get() = prefs.getString("open_url", null)
 
-  fun setConfig(smsNumber: String?, openUrl: String?) {
+  /** `smsNumbers` null (JS of an older build) keeps the stored list. */
+  fun setConfig(smsNumbers: List<String>?, smsNumber: String?, openUrl: String?) {
     prefs.edit().putString("sms_number", smsNumber?.trim() ?: "").apply {
+      if (smsNumbers != null) {
+        val clean = smsNumbers.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SMS_NUMBERS)
+        putString("sms_numbers", JSONArray(clean).toString())
+      }
       if (openUrl != null) putString("open_url", openUrl)
     }.apply()
   }
@@ -233,6 +251,7 @@ internal class SosStore private constructor(ctx: Context) :
     private const val RECENT_KEEP_MS = 2L * 60 * 60 * 1000 + 5 * 60 * 1000
     private const val PURGE_ACK_MS = 7L * 24 * 60 * 60 * 1000
     private const val OPEN_MAX_MS = 24L * 60 * 60 * 1000
+    const val MAX_SMS_NUMBERS = 2
 
     @Volatile
     private var instance: SosStore? = null

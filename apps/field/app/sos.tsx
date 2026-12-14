@@ -9,13 +9,14 @@ import { Stack, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { smsBackupLine } from '../src/sos/numbers';
 import { smsBackupHint, sosIsOpen, sosView, SOS_CONFIRM } from '../src/sos/status';
 import { useSos } from '../src/ui/SosProvider';
 import { Button, Icon, colors, space, tones } from '../src/ui/ux';
 
 export default function SosScreen() {
   const router = useRouter();
-  const { sos, online, smsBackup, busy, send } = useSos();
+  const { sos, online, smsBackup, smsNumberCount, busy, send } = useSos();
   // an SOS sent from this screen stays shown after the acknowledgement; an old acknowledged one does not block a new SOS
   const [sentHere, setSentHere] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -29,7 +30,8 @@ export default function SosScreen() {
   const view = showStatus && sos ? sosView(sos, now, online) : null;
   const done = view?.tone === 'done';
   const tone = done ? tones.done : tones.late;
-  const hint = !showStatus ? smsBackupHint(smsBackup) : null;
+  // where the SMS goes, only as a count ("SMS backup on (2 numbers)"), or why it is off
+  const hint = !showStatus ? (smsBackupLine(smsBackup, smsNumberCount) ?? smsBackupHint(smsBackup)) : null;
 
   const onSend = async () => {
     await send();

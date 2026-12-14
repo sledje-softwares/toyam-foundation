@@ -5,6 +5,8 @@
 //   bottom: orchestrator / admin: note + big Acknowledge · office: "Ringing until an orchestrator acknowledges."
 //           · acknowledged: green "Acknowledged by Rahul at 10:45 · note" + Close
 // Several open SOS: a switcher above the header. Realtime refresh while open (AlarmProvider.version).
+// An "sms:<short id>" id (decision 11: an SOS SMS this phone received, not linked to a server SOS yet) opens
+// src/ui/SmsAlertScreen.tsx instead.
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -15,9 +17,12 @@ import { useAuth } from '../../src/auth';
 import { fetchSos } from '../../src/server';
 import { sortLocations } from '../../src/sos/parse';
 import type { Sos } from '../../src/sos/types';
-import { ACK_NOTE_MAX, alertView, cleanNote, switcher, type LocationRow } from '../../src/sos/view';
+import { isSmsRingId } from '../../src/sms/sosSms';
+import { ACK_NOTE_MAX, alertView, cleanNote, switcher } from '../../src/sos/view';
 import { useAlarm } from '../../src/ui/AlarmProvider';
-import { Button, Chip, Loading, SectionLabel } from '../../src/ui/kit';
+import { Button, Loading, SectionLabel } from '../../src/ui/kit';
+import { LocationCard } from '../../src/ui/LocationCard';
+import { SmsAlertScreen } from '../../src/ui/SmsAlertScreen';
 import { colors, hairline, radius, space, tones, typo } from '../../src/ui/theme';
 
 const TICK_MS = 30_000;
@@ -34,33 +39,25 @@ function merge(detail: Sos | null, fromActive: Sos | undefined): Sos | null {
   };
 }
 
-function LocationCard({ row }: { row: LocationRow }) {
-  return (
-    <View
-      style={{
-        backgroundColor: colors.card, borderRadius: radius.card, borderWidth: row.latest ? 2 : 1,
-        borderColor: row.latest ? colors.text : colors.border, padding: row.latest ? space.lg : space.md, gap: space.sm,
-      }}
-    >
-      {row.latest ? <Text style={typo.label}>Latest</Text> : null}
-      <Text style={[row.latest ? typo.cardTitle : typo.bodyStrong, { fontVariant: ['tabular-nums'] }]}>{row.when}</Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.md, rowGap: space.xs }}>
-        {row.accuracy ? <Text style={typo.secondary}>{row.accuracy}</Text> : <Text style={typo.secondary}>Accuracy unknown</Text>}
-        {row.battery ? <Text style={typo.secondary}>{row.battery}</Text> : null}
-        {row.label ? <Chip label={row.label} /> : null}
-        {row.fake ? <Chip label="Fake location" tone="needs" /> : null}
-      </View>
-      <Button
-        label="Open in Maps" variant={row.latest ? 'primary' : 'secondary'} compact={!row.latest}
-        onPress={() => void Linking.openURL(row.mapsUrl)}
-      />
-    </View>
-  );
+/** The route param: the server SOS id, or "sms:<short id>" (decision 11; may arrive URL-encoded). */
+function routeId(raw: unknown): string {
+  let s = String(raw ?? '');
+  try {
+    s = decodeURIComponent(s);
+  } catch {
+    // keep as is
+  }
+  return s.trim().toLowerCase();
 }
 
-export default function AlertScreen() {
+export default function AlertRoute() {
   const { id: rawId } = useLocalSearchParams<{ id: string }>();
-  const id = String(rawId ?? '').toLowerCase();
+  const id = routeId(rawId);
+  // an SOS SMS the server has not linked yet has its own screen (works offline)
+  return isSmsRingId(id) ? <SmsAlertScreen ringId={id} /> : <AlertScreen id={id} />;
+}
+
+function AlertScreen({ id }: { id: string }) {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
   const alarm = useAlarm();

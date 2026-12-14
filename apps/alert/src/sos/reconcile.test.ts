@@ -21,6 +21,9 @@ describe('reconcile', () => {
   it('ids compare case-insensitively', () => {
     expect(reconcile(['A'], [sos('a')])).toEqual({ toRing: [], toStop: [] });
   });
+  it('an SMS ring ("sms:<short id>", decision 11) is never stopped for not being listed', () => {
+    expect(reconcile(['sms:7f3a9c2e', 'a'], [])).toEqual({ toRing: [], toStop: ['a'] });
+  });
   it('newlyRinging', () => {
     expect(newlyRinging(['a'], ['b', 'a'])).toEqual(['b']);
     expect(newlyRinging(['a'], [])).toEqual([]);

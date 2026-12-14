@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { nextStep, parseNativeSetup, setupSteps, statusCard, type NativeSetup, type StepKey } from './status';
 
-const good: NativeSetup = { notifications: true, channel: true, fullScreen: true, battery: true, online: true, firebase: true, sdk: 34 };
+const good: NativeSetup = {
+  notifications: true, channel: true, fullScreen: true, battery: true, online: true, firebase: true, sdk: 34, sms: true, telephony: true,
+};
 
 describe('statusCard', () => {
   it('all good: "Alerts are on"', () => {
@@ -37,6 +39,13 @@ describe('statusCard', () => {
     expect(c.state).toBe('on');
     expect(c.warnings.map((p) => p.key)).toEqual(['full_screen', 'battery']);
   });
+  it('SMS permission refused: a warning with its fix (the phone still rings over the internet)', () => {
+    const c = statusCard({ native: true, setup: { ...good, sms: false }, registration: 'registered' });
+    expect(c.state).toBe('on');
+    expect(c.warnings.map((p) => [p.key, p.title, p.fix?.action])).toEqual([['sms', 'Cannot read SOS SMS', 'sms']]);
+    // no SIM / a build before decision 11: nothing to say
+    expect(statusCard({ native: true, setup: { ...good, sms: false, telephony: false }, registration: 'registered' }).warnings).toEqual([]);
+  });
   it('registering shows as a warning, a refused credential as a problem', () => {
     expect(statusCard({ native: true, setup: good, registration: 'registering' }).warnings[0]?.key).toBe('registering');
     expect(statusCard({ native: true, setup: good, registration: 'refused' }).problems[0]?.key).toBe('not_registered');
@@ -45,18 +54,25 @@ describe('statusCard', () => {
 
 describe('setup steps', () => {
   it('only the steps this Android version has', () => {
-    expect(setupSteps({ ...good, sdk: 34 }).map((s) => s.key)).toEqual(['notifications', 'full_screen', 'battery']);
-    expect(setupSteps({ ...good, sdk: 33 }).map((s) => s.key)).toEqual(['notifications', 'battery']);
-    expect(setupSteps({ ...good, sdk: 30 }).map((s) => s.key)).toEqual(['battery']);
+    expect(setupSteps({ ...good, sdk: 34 }).map((s) => s.key)).toEqual(['notifications', 'full_screen', 'battery', 'sms']);
+    expect(setupSteps({ ...good, sdk: 33 }).map((s) => s.key)).toEqual(['notifications', 'battery', 'sms']);
+    expect(setupSteps({ ...good, sdk: 30 }).map((s) => s.key)).toEqual(['battery', 'sms']);
+  });
+  it('"Read SOS SMS" only on a phone that can receive SMS (decision 11)', () => {
+    expect(setupSteps({ ...good, telephony: false }).map((s) => s.key)).not.toContain('sms');
+    const step = setupSteps({ ...good, sms: false }).find((s) => s.key === 'sms');
+    expect(step).toMatchObject({ title: 'Read SOS SMS', action: 'Allow', done: false });
+    expect(step?.body).toMatch(/^Lets this phone ring for an SOS sent by SMS when there is no internet\./);
   });
   it('next step skips done and skipped ones', () => {
     const steps = setupSteps({ ...good, notifications: false, battery: false });
-    expect(nextStep(steps, new Set())).toMatchObject({ index: 0, count: 3, step: { key: 'notifications' } });
+    expect(nextStep(steps, new Set())).toMatchObject({ index: 0, count: 4, step: { key: 'notifications' } });
     expect(nextStep(steps, new Set<StepKey>(['notifications']))).toMatchObject({ index: 2, step: { key: 'battery' } });
     expect(nextStep(setupSteps(good), new Set())).toBeNull();
   });
   it('parseNativeSetup', () => {
-    expect(parseNativeSetup({ notifications: true, sdk: 34 })).toMatchObject({ notifications: true, channel: false, sdk: 34 });
+    expect(parseNativeSetup({ notifications: true, sdk: 34 })).toMatchObject({ notifications: true, channel: false, sdk: 34, sms: false, telephony: false });
+    expect(parseNativeSetup({ sms: true, telephony: true })).toMatchObject({ sms: true, telephony: true });
     expect(parseNativeSetup(null)).toBeNull();
   });
 });

@@ -2591,6 +2591,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"sos_sms_numbers": {
+                  Row: {
+                    "e164": string,"label": string | null,"slot": number,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "e164": string,"label"?: string | null,"slot": number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "e164"?: string,"label"?: string | null,"slot"?: number,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "sos_sms_numbers_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"submissions": {
                   Row: {
                     "ack_note": string | null,"acknowledged_at": string | null,"acknowledged_by": string | null,"case_id": string,"cc_addresses": (string)[],"channel": Database["public"]['Enums']["submission_channel"],"formats": (string)[],"gmail_thread_id": string | null,"id": string,"insurer_reference": string | null,"notes": string | null,"reopen_reason": string | null,"reopened_at": string | null,"reopened_by": string | null,"report_id": string,"sent_message_id": string | null,"submitted_at": string,"submitted_by": string,"to_addresses": (string)[]
@@ -2991,6 +3011,9 @@ isOneToOne: false
 { Args: { "p_user_id"?: string }; Returns: {
               "banned_until": string,"created_at": string,"email": string,"full_name": string,"id": string,"is_active": boolean,"last_sign_in_at": string,"phone": string,"profile_phone": string,"region": string,"role": Database["public"]['Enums']["user_role"],"updated_at": string
             }[]
+                           },
+"alert_device_sms":
+{ Args: { "p_battery": number,"p_body": string,"p_device_id": string,"p_from": string,"p_is_sos": boolean,"p_location": Json,"p_provider_message_id": string,"p_received_at": string,"p_secret": string,"p_short_id": string }; Returns: Json
                            },
 "alert_device_state":
 { Args: { "p_device_id": string,"p_secret": string }; Returns: Json
@@ -3589,6 +3612,11 @@ isOneToOne: false
 "set_report_photo_choices":
 { Args: { "p_case_id": string,"p_draft_id"?: string,"p_photos": Json,"p_section_key": string }; Returns: number
                            },
+"set_sos_sms_numbers":
+{ Args: { "p_numbers": Json }; Returns: {
+              "e164": string,"label": string,"slot": number
+            }[]
+                           },
 "set_task_intention":
 { Args: { "p_intention": string,"p_task_id": string }; Returns: boolean
                            },
@@ -3607,6 +3635,16 @@ isOneToOne: false
 "sos_history":
 { Args: { "p_before"?: string,"p_limit"?: number }; Returns: {
               "ack_note": string,"acknowledged_at": string,"acknowledged_by": string,"acknowledged_by_name": string,"battery_pct": number,"dispatch_count": number,"fe_name": string,"fe_phone": string,"locations": Json,"profile_id": string,"raised_at": string,"received_at": string,"sos_id": string,"source": string
+            }[]
+                           },
+"sos_sms_numbers":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "e164": string,"label": string,"slot": number
+            }[]
+                           },
+"sos_sms_senders":
+{ Args: Record<PropertyKey, never>; Returns: {
+              "e164": string,"fe_name": string,"profile_id": string
             }[]
                            },
 "staff_workload":
