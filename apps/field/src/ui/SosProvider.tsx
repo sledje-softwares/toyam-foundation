@@ -5,7 +5,10 @@
 //             notification bar; status comes back through getSosStatus / onSos.
 //   off duty  (or an APK without the native SOS): JS raises with the signed-in user's JWT, takes a fix with
 //             expo-location (20 s) and one every minute while the app is open, retries every 15 s and on network
-//             back, and sends the SMS through the native module when it can (SEND_SMS granted, SOS number set).
+//             back, and sends the SMS through the native module when it can (SEND_SMS granted, SOS numbers set): one SMS
+//             to each number per round (decision 11; the round counts when one of them was taken by the network).
+//   numbers   sos_sms_numbers() at every app start / foreground when online (and at Start duty, DutyProvider), cached
+//             on the phone (src/sos/smsNumbers.ts), handed to the native sender with configureSos.
 import * as Linking from 'expo-linking';
 import * as Location from 'expo-location';
 import {
@@ -23,13 +26,14 @@ import {
   sosLocation, startFix, startSend, startSms, type SosJob,
 } from '../sos/job';
 import { sosNative } from '../sos/native';
+import { roundResult } from '../sos/numbers';
 import { sosSmsBody } from '../sos/sms';
+import { currentSmsNumbers, FALLBACK_SMS_NUMBER, onSmsNumbers, refreshSmsNumbers } from '../sos/smsNumbers';
 import { KEEP_ACKNOWLEDGED_MS, pickSos } from '../sos/status';
 import type { SmsBackup, SosLocation, SosSnapshot } from '../sos/types';
 import { formatRecordedAt } from '../trail/point';
 import { useDuty } from './DutyProvider';
 
-const SMS_NUMBER = (process.env.EXPO_PUBLIC_SOS_SMS_NUMBER ?? '').trim();
 const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
 const JOB_KEY = 'toyam.field.sos_job';
@@ -43,6 +47,8 @@ interface SosCtx {
   sos: SosSnapshot | null;
   online: boolean | null;
   smsBackup: SmsBackup;
+  /** how many numbers the SOS SMS goes to (0–2; the screens say "SMS backup on (2 numbers)", never the numbers) */
+  smsNumberCount: number;
   busy: boolean;
   /** Send SOS (click 2 in the app). A second press while one is open adds a fresh fix. */
   send: () => Promise<void>;
@@ -56,8 +62,8 @@ export function useSos(): SosCtx {
   return v;
 }
 
-async function smsBackupNow(): Promise<SmsBackup> {
-  if (!SMS_NUMBER) return 'no_number';
+async function smsBackupNow(numbers: readonly string[]): Promise<SmsBackup> {
+  if (numbers.length === 0) return 'no_number';
   if (!sosNative) return 'unavailable';
   const ok = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.SEND_SMS).catch(() => false);
   return ok ? 'on' : 'no_permission';
@@ -108,7 +114,9 @@ export function SosProvider({ children }: { children: ReactNode }) {
   const jobRef = useRef<SosJob | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
   const onlineRef = useRef<boolean | null>(null);
-  const [smsBackup, setSmsBackup] = useState<SmsBackup>(SMS_NUMBER ? 'unavailable' : 'no_number');
+  const [smsNumbers, setSmsNumbers] = useState<string[]>(() => (FALLBACK_SMS_NUMBER ? [FALLBACK_SMS_NUMBER] : []));
+  const numbersRef = useRef<string[]>(smsNumbers);
+  const [smsBackup, setSmsBackup] = useState<SmsBackup>(smsNumbers.length > 0 ? 'unavailable' : 'no_number');
   const smsRef = useRef<SmsBackup>(smsBackup);
   const [busy, setBusy] = useState(false);
   const [, setTick] = useState(0);
@@ -123,13 +131,35 @@ export function SosProvider({ children }: { children: ReactNode }) {
     void jobStore.setItem(JOB_KEY, JSON.stringify(next)).catch(() => {});
   }, []);
 
-  // native: configure (SOS number, deep link), read, subscribe
+  // SOS SMS numbers (decision 11): the cache first, then the server when online, again on every foreground
+  useEffect(() => {
+    if (!signedIn) return;
+    let alive = true;
+    const use = (n: string[]) => {
+      if (!alive) return;
+      numbersRef.current = n;
+      setSmsNumbers((old) => (JSON.stringify(old) === JSON.stringify(n) ? old : n));
+    };
+    const fetchNow = () => void currentlyOnline().then((o) => (o ? refreshSmsNumbers() : currentSmsNumbers())).then(use, () => {});
+    void currentSmsNumbers().then(use, () => {});
+    fetchNow();
+    const off = onSmsNumbers(use);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') fetchNow(); });
+    return () => { alive = false; off(); sub.remove(); };
+  }, [signedIn]);
+
+  // native: configure (SOS numbers, deep link) — again when the numbers change; read, subscribe
   useEffect(() => {
     if (!sosNative || !signedIn) return;
     const n = sosNative;
     let url: string | undefined;
     try { url = Linking.createURL('sos'); } catch { url = undefined; }
-    void n.configure(SMS_NUMBER, url).then(setNativeSos, () => {});
+    void n.configure(smsNumbers, FALLBACK_SMS_NUMBER, url).then(setNativeSos, () => {});
+  }, [signedIn, smsNumbers]);
+
+  useEffect(() => {
+    if (!sosNative || !signedIn) return;
+    const n = sosNative;
     const off = n.onStatus(setNativeSos);
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') void n.status().then(setNativeSos, () => {}); });
     return () => { off(); sub.remove(); };
@@ -148,7 +178,7 @@ export function SosProvider({ children }: { children: ReactNode }) {
     }, () => {});
   }, [signedIn]);
 
-  // network + SMS backup state
+  // network state
   useEffect(() => {
     void currentlyOnline().then((o) => { onlineRef.current = o; setOnline(o); }, () => {});
     const off = watchConnectivity((o) => {
@@ -157,11 +187,16 @@ export function SosProvider({ children }: { children: ReactNode }) {
       setOnline(o);
       if (o && was === false) update((j) => onNetworkBack(j, Date.now()));
     });
-    const refresh = () => void smsBackupNow().then((b) => { smsRef.current = b; setSmsBackup(b); });
+    return off;
+  }, [update]);
+
+  // SMS backup state: numbers known, SEND_SMS granted, native SMS available
+  useEffect(() => {
+    const refresh = () => void smsBackupNow(smsNumbers).then((b) => { smsRef.current = b; setSmsBackup(b); });
     refresh();
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') refresh(); });
-    return () => { off(); sub.remove(); };
-  }, [update]);
+    return () => sub.remove();
+  }, [smsNumbers]);
 
   // the JS off-duty loop (also re-renders the time-based phase "sending" → "not sent yet")
   useEffect(() => {
@@ -191,8 +226,9 @@ export function SosProvider({ children }: { children: ReactNode }) {
         const n = sosNative;
         update((cur) => startSms(cur, now));
         const text = sosSmsBody({ clientSosId: j.clientSosId, fix: j.lastFix, batteryPct: j.batteryPct });
-        void n.sendSms(SMS_NUMBER, text).then(
-          (r) => update((cur) => finishSms(cur, r, Date.now())),
+        // one round = one SMS to each number (≤ 2)
+        void Promise.all(numbersRef.current.map((to) => n.sendSms(to, text).catch(() => 'failed' as const))).then(
+          (results) => update((cur) => finishSms(cur, roundResult(results), Date.now())),
           () => update((cur) => finishSms(cur, 'failed', Date.now())),
         );
       }
@@ -256,6 +292,10 @@ export function SosProvider({ children }: { children: ReactNode }) {
   // an acknowledged SOS is kept 12 h: natively by getSosStatus, for the JS one when it is loaded at app start
   const sos = shown;
 
-  const value = useMemo<SosCtx>(() => ({ sos, online, smsBackup: sos?.smsBackup ?? smsBackup, busy, send }), [sos, online, smsBackup, busy, send]);
+  const smsNumberCount = smsNumbers.length;
+  const value = useMemo<SosCtx>(
+    () => ({ sos, online, smsBackup: sos?.smsBackup ?? smsBackup, smsNumberCount, busy, send }),
+    [sos, online, smsBackup, smsNumberCount, busy, send],
+  );
   return <C.Provider value={value}>{children}</C.Provider>;
 }

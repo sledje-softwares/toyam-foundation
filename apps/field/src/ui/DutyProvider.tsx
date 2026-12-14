@@ -17,6 +17,7 @@ import { ensureRegisteredDevice, loadDevice } from '../outbox/device';
 import { randomBytes } from '../outbox/runtime';
 import { trailNative } from '../trail/native';
 import { sosNative } from '../sos/native';
+import { refreshSmsNumbers } from '../sos/smsNumbers';
 import { SMS_OFF_WARNING } from '../sos/status';
 import { needsExplanation, runStartDuty, EXPLANATION_VERSION } from '../trail/startFlow';
 import {
@@ -34,8 +35,6 @@ import { useSnackbar } from './Snackbar';
 const SEEN_KEY = 'toyam.field.duty_explained';
 const baseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? '';
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '';
-/** D90: the firm's SOS SMS number; empty = SMS path off (no SMS permission asked) */
-const SOS_SMS_NUMBER = (process.env.EXPO_PUBLIC_SOS_SMS_NUMBER ?? '').trim();
 
 interface DutyCtx {
   /** false without the native module (Expo Go, an APK built before D89): no duty card */
@@ -149,6 +148,9 @@ export function DutyProvider({ children }: { children: ReactNode }) {
         snackbar.show({ message: 'Could not start duty. Check the signal and try again.', kind: 'error' });
         return false;
       }
+      // D90 decision 11: the SOS SMS numbers again at Start duty (cache kept when offline); SosProvider re-configures
+      // the native sender when they change
+      const smsNumbers = await refreshSmsNumbers().catch(() => [] as string[]);
       const r = await runStartDuty({
         locationPermission: async () => {
           const p = await Location.getForegroundPermissionsAsync();
@@ -165,8 +167,8 @@ export function DutyProvider({ children }: { children: ReactNode }) {
         start: async () => {
           setStatus(await native.startDuty({ url: baseUrl, anonKey, deviceId: d.device_id, secret: d.secret, alertUrl: alertUrl() }));
         },
-        // D90: SOS by SMS needs SEND_SMS; asked here only when an SOS number is built in
-        ...(sosNative && SOS_SMS_NUMBER ? {
+        // D90: SOS by SMS needs SEND_SMS; asked here only when there is an SOS SMS number (server or build-time)
+        ...(sosNative && smsNumbers.length > 0 ? {
           smsPermission: async () =>
             (await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.SEND_SMS)) === PermissionsAndroid.RESULTS.GRANTED,
         } : {}),

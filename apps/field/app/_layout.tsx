@@ -53,6 +53,10 @@ function Gate() {
       <Stack.Screen name="duty-start" options={{ title: 'Start duty', animation: anim.modal }} />
       <Stack.Screen name="duty-alert" options={{ headerShown: false }} />
       <Stack.Screen name="sos" options={{ headerShown: false, animation: anim.modal }} />
+      {/* D85 joining documents (docs/22) */}
+      <Stack.Screen name="joining/cards" options={{ title: 'Aadhaar and PAN' }} />
+      <Stack.Screen name="joining/agreement" options={{ title: 'Joining agreement' }} />
+      <Stack.Screen name="joining/documents" options={{ title: 'My documents' }} />
     </Stack>
   );
 }

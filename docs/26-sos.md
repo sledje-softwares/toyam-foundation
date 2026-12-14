@@ -49,6 +49,47 @@ are the "last locations".
     Android app. The firm (or developer) creates a free Firebase project once; see "Setup". Without it the office web
     banner still works and the dispatcher records `fcm_not_configured`.
 
+11. **SMS to two numbers that ring through Toyam Alert** (user 2026-12-14: "let the message be sent to two numbers
+    that triggers an event through that app"). The SOS SMS goes to **up to two numbers** set by an admin (web
+    `/sos` → "SOS SMS numbers"; each a phone number + label). Typically two orchestrator phones running **Toyam Alert**,
+    which reads incoming SMS (`RECEIVE_SMS`) and **rings at once, without internet on either side**, showing the FE
+    (matched against a cached list of FE phone numbers) and the location in the SMS. When that phone is online it
+    forwards the SMS to the server (`alert-device` action `sms`), which raises the SOS exactly like the provider path
+    (same sender check, same joining), so every other Toyam Alert phone and the web ring too. A provider's inbound
+    number (decision 9) can still be one of the two numbers; it is no longer required.
+    - The FE phone keeps the two numbers from the server (`sos_sms_numbers()`, refreshed at every app start and duty
+      start, cached on the phone); `EXPO_PUBLIC_SOS_SMS_NUMBER` stays as a build-time fallback when nothing is cached.
+      Each SOS sends one SMS to each number (≤ 3 rounds as before).
+    - Toyam Alert keeps the FE list (`sos_sms_senders()`: active FE name + phone, refreshed when online). An SMS
+      starting `TOYAM SOS` from a number not in the list still rings (marked "Unknown sender · check before acting"):
+      better a false alarm than a missed one on an offline phone; the server still refuses it (no ring elsewhere).
+    - Stopping a ring that started from an SMS: the server acknowledgement stops it once the phone is online (matched by
+      the short id). While the phone is **offline**, an orchestrator / admin on that phone can press **Acknowledge**:
+      the ring stops on that phone and the acknowledgement is queued and sent when online. Office users cannot stop it.
+
+### Contracts for decision 11 (two SMS numbers)
+
+- Migration `20261214100000_sos_sms_numbers.sql`, pgTAP `71_sos_sms_numbers.test.sql`.
+- Table `sos_sms_numbers`: `slot smallint pk check (slot in (1,2))`, `e164 text not null check (e164 ~ '^\+[1-9][0-9]{7,14}$')`,
+  `label text check (char_length(label) <= 60)`, `updated_by → profiles`, `updated_at`. Numbers are entered by an admin
+  on hosted, **never in git / seed** (personal data).
+- `sos_sms_numbers()` → `table(slot, e164, label)`: callable by active field operators and staff.
+- `set_sos_sms_numbers(p_numbers jsonb)` → `[{slot, e164, label}]` (0–2 items, replaces all; numbers normalised with
+  the same rule as the SMS sender matching: 10-digit Indian → +91…): **admin only**, audited `SOS_SMS_NUMBERS_SET`.
+- `sos_sms_senders()` → `table(profile_id, fe_name, e164)`: active field operators with a usable phone; staff only
+  (Toyam Alert caches it to name the sender of an SMS while offline).
+- `alert_device_state` entries gain `sms_short_id` (text or null) and `client_short_id` (first 8 hex of
+  `client_sos_id`), so a phone ringing for an SMS short id can match the server SOS.
+- `alert-device` action **`sms`** (device credential): `{action:'sms', device_id, secret, from, body, received_at}` →
+  `raise_sos_by_sms` with provider `alert_app` and `provider_message_id = 'app:' || sha256(normalised from | body |
+  received_at truncated to the minute)` (two receiving phones forwarding the same SMS dedupe to one row). Answer
+  `{ok:true, outcome, duplicate, sos_id, acknowledged}` (same outcomes as `sos-sms`). Same rate limits as `state`.
+- Toyam Alert local ring id for an SMS: `sms:<short id>`; replaced by the server `sos_id` once the forward answer or a
+  state poll links them (by `sms_short_id` or `client_short_id`).
+- Offline acknowledgement (orchestrator / admin only, on the phone that rings from an SMS): stops that phone's ring,
+  queued in the app; when online the app forwards the SMS first (to get the `sos_id`), then calls
+  `acknowledge_sos(sos_id, note)`.
+
 ## FE phone (field app)
 
 ### Notification bar (on duty, Kotlin, `toyam-trail`)

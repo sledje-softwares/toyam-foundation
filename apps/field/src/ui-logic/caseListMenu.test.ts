@@ -24,4 +24,9 @@ describe('case list ⋮ menu', () => {
   it('Outbox shows the count of files still on the phone', () => {
     expect(caseListMenuItems([item('a', [file('1'), file('2')])])[0]).toEqual({ key: 'outbox', label: 'Outbox (2)' });
   });
+
+  it('My documents (D85) between Outbox and Sign out once the agreement is signed', () => {
+    expect(caseListMenuItems([], { documents: true }).map((m) => m.key)).toEqual(['outbox', 'documents', 'sign_out']);
+    expect(caseListMenuItems([], { documents: false }).map((m) => m.key)).toEqual(['outbox', 'sign_out']);
+  });
 });

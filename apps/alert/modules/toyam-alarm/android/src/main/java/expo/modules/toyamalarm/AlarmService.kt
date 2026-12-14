@@ -437,7 +437,7 @@ class AlarmService : Service() {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(intent) else ctx.startService(intent)
     }
 
-    fun ringIntent(ctx: Context, p: SosPayload, confirmed: Boolean): Intent = intentFor(ctx, ACTION_RING).apply {
+    internal fun ringIntent(ctx: Context, p: SosPayload, confirmed: Boolean): Intent = intentFor(ctx, ACTION_RING).apply {
       putExtra("sos_id", p.sosId)
       p.feName?.let { putExtra("fe_name", it) }
       p.raisedAt?.let { putExtra("raised_at", it) }

@@ -505,6 +505,15 @@ verify_jwt = true
 enabled = true
 verify_jwt = true
 
+# Field operator joining documents (D85): presigned PUT / 300 s GET for files under people/{user_id}/ (card photos,
+# generated agreement, signed copies and page photos). Called by the field app and the web server with the signed-in
+# user's access token; fe_upload_allowed / fe_file_for_view run with that JWT (no service-role key).
+# Secrets R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_READ_ACCESS_KEY_ID,
+# R2_READ_SECRET_ACCESS_KEY. Contract: functions/fe-files/README.md.
+[functions.fe-files]
+enabled = true
+verify_jwt = true
+
 # Report generation (build plan 7.7, D51): PDF via Cloudflare Browser Rendering and Word, or an HTML
 # preview; called from the web server with the signed-in staff user's access token. Every database
 # and Storage call runs with that JWT (no service-role key). Contract: functions/report-generate/README.md.

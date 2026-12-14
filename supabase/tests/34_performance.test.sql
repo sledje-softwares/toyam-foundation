@@ -10,7 +10,7 @@
 -- Seed data plus a small fixture; rolled back.
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(107);  -- +4: D90 sos_alerts, sos_locations, alert_devices, sos_sms_messages; +1: D89 location_points; +1: D88 evidence_location_checks; +2: D86 recording_crops, recording_cut_jobs; +1: D80 evidence_removals; +1: D81 task_shared_files; +2: D83 compiled_pdf_jobs, evidence_sources; +8: P2 tables with RLS policies (model_calls, assist_limits, assist_limit_config, name_match_verdicts, crosscheck_acknowledgements, case_judgements, report_drafts, report_photo_choices); +2: D77 email_analysis_jobs, mail_field_suggestions
+select plan(114);  -- +7: D85 fe_id_photos, fe_agreement_details, fe_agreement_templates, fe_agreements, fe_signed_copies, fe_signed_pages, fe_signed_copy_jobs; +4: D90 sos_alerts, sos_locations, alert_devices, sos_sms_messages; +1: D89 location_points; +1: D88 evidence_location_checks; +2: D86 recording_crops, recording_cut_jobs; +1: D80 evidence_removals; +1: D81 task_shared_files; +2: D83 compiled_pdf_jobs, evidence_sources; +8: P2 tables with RLS policies (model_calls, assist_limits, assist_limit_config, name_match_verdicts, crosscheck_acknowledgements, case_judgements, report_drafts, report_photo_choices); +2: D77 email_analysis_jobs, mail_field_suggestions
 
 -- ---------------------------------------------------------------------
 -- [1-10] Indexes

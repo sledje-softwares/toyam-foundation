@@ -11,7 +11,7 @@ interface Subscription {
 }
 
 interface ToyamSosNative {
-  configureSos(config: { smsNumber: string; openUrl?: string }): Promise<unknown>;
+  configureSos(config: { smsNumbers: string[]; smsNumber: string; openUrl?: string }): Promise<unknown>;
   sendSos(config: { source: SosSource }): Promise<unknown>;
   getSosStatus(): Promise<unknown>;
   sendSosSms(config: { number: string; body: string }): Promise<{ result?: string }>;
@@ -25,8 +25,12 @@ const hasSos = !!native && typeof native.sendSos === 'function' && typeof native
 export type SmsResult = 'sent' | 'failed' | 'no_permission' | 'unavailable';
 
 export interface SosNative {
-  /** SOS number (EXPO_PUBLIC_SOS_SMS_NUMBER; empty = SMS path off) and the deep link the status notification opens. */
-  configure(smsNumber: string, openUrl?: string): Promise<SosSnapshot | null>;
+  /**
+   * The SOS SMS numbers (decision 11: ≤ 2 from sos_sms_numbers(), cached; `fallback` = EXPO_PUBLIC_SOS_SMS_NUMBER, used
+   * by the native side only when `smsNumbers` is empty; both empty = SMS path off) and the deep link the status
+   * notification opens. An APK built before decision 11 ignores `smsNumbers` and uses `fallback`.
+   */
+  configure(smsNumbers: readonly string[], fallback: string, openUrl?: string): Promise<SosSnapshot | null>;
   /**
    * The duty path (notification bar and in-app button on duty): stored, sent, SMS fallback, 1-minute fixes, all in
    * Kotlin. Rejects with code ERR_SOS_OFF_DUTY when the phone is not on duty: then use the JS path.
@@ -34,7 +38,7 @@ export interface SosNative {
   send(source: SosSource): Promise<SosSnapshot | null>;
   /** The phone's latest SOS (open, or acknowledged in the last 12 h), or null. Also resumes sending after a kill. */
   status(): Promise<SosSnapshot | null>;
-  /** One SMS (works off duty too). */
+  /** One SMS to one number (works off duty too; the JS path sends one per number). */
   sendSms(number: string, body: string): Promise<SmsResult>;
   onStatus(cb: (s: SosSnapshot | null) => void): () => void;
 }
@@ -43,7 +47,9 @@ const SMS_RESULTS: readonly SmsResult[] = ['sent', 'failed', 'no_permission', 'u
 
 export const sosNative: SosNative | null = native && hasSos
   ? {
-      configure: async (smsNumber, openUrl) => parseNativeSos(await native.configureSos({ smsNumber, ...(openUrl ? { openUrl } : {}) })),
+      configure: async (smsNumbers, fallback, openUrl) => parseNativeSos(await native.configureSos({
+        smsNumbers: smsNumbers.slice(0, 2), smsNumber: fallback, ...(openUrl ? { openUrl } : {}),
+      })),
       send: async (source) => parseNativeSos(await native.sendSos({ source })),
       status: async () => parseNativeSos(await native.getSosStatus()),
       sendSms: async (number, body) => {

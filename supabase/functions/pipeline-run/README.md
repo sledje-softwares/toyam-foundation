@@ -66,6 +66,10 @@ R2 read and write tokens, `COMPILED_PDF=off` turns it off; pdf-lib 1.17.1 is imp
 without re-encoding, then every part erased from R2; `services/pipeline/src/recording-cut-job/`, cutter
 `services/pipeline/src/recording-cut/`; needs the R2 **write** token, which it uses for ranged GETs, multipart upload,
 copy and delete (`supabase/functions/_shared/r2/s3.ts`); `RECORDING_CUT=off` turns it off and the jobs stay queued),
+`fe_signed_copy` (D85: a field operator's signed agreement page photos → one PDF at
+`people/{uid}/signed/{copy_id}/{sha}.pdf`, `record_fe_signed_copy_pdf`; `services/pipeline/src/fe-signed-copy/`, same
+pdf-lib builder as `compiled_pdf`; every page must be readable, hash-checked and embeddable or the job fails; needs the
+R2 read and write tokens, `FE_SIGNED_COPY=off` turns it off and the jobs stay queued),
 `evidence`.
 
 ## Environment

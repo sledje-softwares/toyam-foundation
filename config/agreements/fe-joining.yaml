@@ -1,0 +1,223 @@
+# Field executive joining agreement (D85, docs/22-fe-agreement.md "Agreement template").
+#
+# ****  DRAFT PLACEHOLDER TEXT  ****  The firm's own agreement (Q27) replaces the body below before any real use.
+# Every page prints "DRAFT" in the header until then.
+#
+# Loaded with `npm run agreements:load -w services/intake` into public.fe_agreement_templates (key + version below).
+# Rule 8 in spirit: change this file, raise `version`, reload; never edit the loaded rows. A loaded version cannot be
+# loaded again with other content.
+#
+# `layout` uses the report layout format (docs/13-report-layouts.md): {{field.<key>}} placeholders, {{page}} /
+# {{pages}} in the footer. Asset files are read from config/templates/layouts/ (the firm's existing images) and
+# embedded by the loader. `fields` names every value the office web binds (apps/web/lib/fe-agreement); `photos` the
+# annexure sections (the accepted card photos, Aadhaar masked in the reviewer's browser).
+key: fe-joining
+version: 1
+name: Field executive joining agreement
+draft: true
+
+fields:
+  - {key: full_name, label: Name (as on Aadhaar)}
+  - {key: father_or_spouse_name, label: Father's / spouse's name}
+  - {key: address, label: Address, type: long_text}
+  - {key: dob, label: Date of birth, type: date}
+  - {key: pan_no, label: PAN}
+  - {key: aadhaar_masked, label: Aadhaar (masked)}
+  - {key: mobile, label: Mobile}
+  - {key: start_date, label: Start date, type: date}
+  - {key: place, label: Place}
+  - {key: agreement_date, label: Date of agreement, type: date}
+  - {key: agreement_ref, label: Agreement code}
+
+photos:
+  - {key: aadhaar_front, title: Aadhaar card (front)}
+  - {key: aadhaar_back, title: Aadhaar card (back)}
+  - {key: pan, title: PAN card}
+
+layout:
+  version: 1
+  name: Field executive joining agreement
+  page:
+    size: A4
+    margin_mm: {top: 30, right: 18, bottom: 34, left: 18}
+    header_mm: 6
+    footer_mm: 8
+  font: {family: Calibri, fallback: 'Carlito, Calibri, Arial, sans-serif', size_pt: 10.5, color: '#000000', line_height: 1.2}
+  paragraph_spacing_pt: 6
+  date_format: dd.MM.yyyy
+  empty_value: '—'
+
+  styles:
+    justify: {align: justify, space_after_pt: 6}
+    title: {size_pt: 14, bold: true, align: center, space_after_pt: 2}
+    subtitle: {size_pt: 9, align: center, color: '#444444', space_after_pt: 10}
+    clause: {bold: true, space_before_pt: 8, space_after_pt: 3}
+    draft: {size_pt: 8, bold: true, color: '#B42318', align: right}
+    brand_orange: {font: Arial, size_pt: 16, bold: true, color: '#E36C0A'}
+    brand_rest: {font: Arial, size_pt: 10, bold: true, color: '#000000'}
+    reg_line: {size_pt: 7.5, color: '#444444'}
+    code: {size_pt: 8, color: '#333333'}
+    sig_label: {size_pt: 8.5, align: right}
+    sig_line: {size_pt: 8.5, align: right, color: '#555555'}
+    label: {bold: true, background: '#F2F4F7'}
+    small: {size_pt: 9, color: '#444444'}
+    annex_title: {size_pt: 12, bold: true, align: center, space_after_pt: 4}
+    photo_title: {bold: true, space_before_pt: 6, space_after_pt: 3}
+
+  table_styles:
+    grid:
+      border: {width_pt: 0.5, color: '#98A2B3'}
+      padding_x_mm: 1.5
+      padding_y_mm: 1
+      label_style: label
+      space_after_pt: 8
+    plain: {border: none, padding_x_mm: 0, padding_y_mm: 0, space_after_pt: 0}
+    annex: {border: none, padding_x_mm: 2, padding_y_mm: 0, space_after_pt: 6}
+
+  assets:
+    band_top: {file: assets/toyam-band-top.png}
+    logo: {file: assets/toyam-logo.png}
+    seal: {file: assets/toyam-seal.png}
+
+  header:
+    - {type: image, asset: band_top, width_mm: 174, height_mm: 6, align: center}
+    - type: table
+      columns: [12, 63, 25]
+      style: plain
+      rows:
+        - cells:
+            - blocks: [{type: image, asset: logo, width_mm: 13, height_mm: 9.7}]
+            - runs:
+                - {text: 'TOYAM ', style: brand_orange}
+                - {text: INVESTIGATION AND VALUATION PVT. LTD, style: brand_rest}
+              valign: middle
+            - {text: 'DRAFT: placeholder text', style: draft, valign: middle}
+    - {type: paragraph, text: 'Reg.No.U74999JH2018PTC010897', style: reg_line}
+
+  # Every page: the field executive signs on the line; the code lets the office match each signed page to this one.
+  footer:
+    - type: table
+      columns: [55, 45]
+      style: plain
+      rows:
+        - cells:
+            - ''
+            - {text: '________________________________', style: sig_line}
+        - cells:
+            - {text: 'Toyam · Agreement {{field.agreement_ref}} · page {{page}} of {{pages}}', style: code, valign: bottom}
+            - {text: Signature of the field executive, style: sig_label}
+
+  body:
+    - {type: paragraph, text: FIELD EXECUTIVE ENGAGEMENT AGREEMENT, style: title}
+    - {type: paragraph, text: 'DRAFT: placeholder wording until the firm sends its own agreement. Not for use.', style: subtitle}
+
+    - type: paragraph
+      style: justify
+      markup: true
+      text: >-
+        This agreement is made at {{field.place|default:"______________"}} on
+        **{{field.agreement_date|date:"dd MMMM yyyy"}}** between **Toyam Investigation and Valuation Pvt. Ltd**, a
+        company registered under No. U74999JH2018PTC010897 (the "Company"), and the person named below (the "Field
+        Executive").
+
+    - type: table
+      columns: [32, 68]
+      style: grid
+      rows:
+        - {heading: The Field Executive}
+        - {field: full_name}
+        - {field: father_or_spouse_name}
+        - {field: dob}
+        - {field: address}
+        - {field: pan_no}
+        - {field: aadhaar_masked}
+        - {field: mobile}
+        - {field: start_date}
+
+    - {type: paragraph, text: 1. Engagement, style: clause}
+    - type: paragraph
+      style: justify
+      text: >-
+        The Company engages the Field Executive from the start date above to carry out field verification visits for
+        insurance claims assigned to them through the Company's field application. The Field Executive is an
+        independent engagement and not an employee, unless the Company confirms otherwise in writing.
+
+    - {type: paragraph, text: 2. Duties, style: clause}
+    - type: list
+      ordered: false
+      indent_mm: 5
+      items:
+        - Visit the places named in each task, meet the persons concerned and record what was seen and heard truthfully.
+        - Take photographs, recordings and documents only through the Company's application, with the consent of the persons recorded.
+        - Never alter, stage or invent evidence, and never accept money, gifts or favours from any party to a claim.
+        - Report any threat, conflict of interest or doubt about a case to the office at once.
+
+    - {type: paragraph, text: 3. Confidentiality and personal data, style: clause}
+    - type: paragraph
+      style: justify
+      text: >-
+        All information about claims, insured persons, insurers and the Company's work is confidential. The Field
+        Executive keeps no copies outside the Company's application, shares nothing with any other person, and
+        deletes nothing from the application. These duties continue after the engagement ends.
+
+    - {type: paragraph, text: 4. Fees, style: clause}
+    - type: paragraph
+      style: justify
+      text: >-
+        Fees and travel allowances follow the schedule the Company communicates in writing from time to time.
+        Payments are made to the bank account of the Field Executive against the PAN given above.
+
+    - {type: paragraph, text: 5. Term and ending, style: clause}
+    - type: paragraph
+      style: justify
+      text: >-
+        Either party may end this agreement by giving 15 days' notice in writing. The Company may end it at once for
+        a breach of clauses 2 or 3. On ending, the Field Executive completes or hands back the open tasks and signs
+        out of the application.
+
+    - {type: paragraph, text: 6. Identity documents, style: clause}
+    - type: paragraph
+      style: justify
+      text: >-
+        The Field Executive gave copies of their Aadhaar and PAN cards for this agreement (Annexure A). The Company
+        keeps them for its records and shows them only to its owner and orchestrators. The Aadhaar number is printed
+        masked; only its last four digits are shown.
+
+    - type: group
+      keep_together: true
+      blocks:
+        - {type: spacer, height_mm: 8}
+        - type: table
+          columns: [50, 50]
+          style: plain
+          rows:
+            - cells:
+                - blocks:
+                    - {type: paragraph, text: For Toyam Investigation and Valuation Pvt. Ltd, style: {bold: true}}
+                    - {type: image, asset: seal, max_height_mm: 26, align: left}
+                    - {type: paragraph, text: Seal of the Company, style: small}
+                - blocks:
+                    - {type: paragraph, text: 'Accepted by the Field Executive', style: {bold: true, align: right}}
+                    - {type: spacer, height_mm: 16}
+                    - {type: paragraph, text: '________________________________', style: {align: right}}
+                    - {type: paragraph, text: '{{field.full_name}}', style: {align: right}}
+                    - {type: paragraph, text: 'Date: ____________   Place: ____________', style: {align: right, size_pt: 9}}
+
+    - {type: page_break}
+    - {type: paragraph, text: Annexure A · Identity documents, style: annex_title}
+    - type: paragraph
+      style: subtitle
+      text: The first eight digits of the Aadhaar number are covered. Copies given for this agreement only.
+    - type: table
+      columns: [50, 50]
+      style: annex
+      rows:
+        - cells:
+            - blocks:
+                - {type: paragraph, text: Aadhaar card (front), style: photo_title}
+                - {type: photos, section: aadhaar_front, columns: 1, max_height_mm: 62, empty_text: Not attached}
+            - blocks:
+                - {type: paragraph, text: Aadhaar card (back), style: photo_title}
+                - {type: photos, section: aadhaar_back, columns: 1, max_height_mm: 62, empty_text: Not attached}
+    - {type: paragraph, text: PAN card, style: photo_title}
+    - {type: photos, section: pan, columns: 1, max_height_mm: 75, empty_text: Not attached}

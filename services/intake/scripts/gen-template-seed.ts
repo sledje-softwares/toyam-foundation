@@ -5,8 +5,9 @@
 //
 // Uses the same loader as `npm run templates:load` (resolveTemplate), so each template's report layout and
 // category → field map are resolved, its asset files are embedded and it is validated exactly as on a hosted project.
-// Blocks: "-- BEGIN GENERATED CATEGORIES" … "-- END GENERATED CATEGORIES" and the same for TEMPLATES and ASSIST LIMITS
-// (config/assist-limits.yaml → public.load_assist_limits). Also writes the edge function's generated input caps
+// Blocks: "-- BEGIN GENERATED CATEGORIES" … "-- END GENERATED CATEGORIES" and the same for TEMPLATES, ASSIST LIMITS
+// (config/assist-limits.yaml → public.load_assist_limits) and AGREEMENTS (config/agreements/*.yaml →
+// public.load_fe_agreement_template, same resolver as `npm run agreements:load`). Also writes the edge function's generated input caps
 // (supabase/functions/_shared/assist/limits-config.ts) from the same YAML; --check covers both files.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
@@ -14,6 +15,7 @@ import {
   TEMPLATES_DIR, type TemplateYaml, readYaml, resolveTemplate, templateFiles, validateTemplate,
 } from '../src/template-config.ts';
 import { LIMITS_MODULE, readAssistLimits, renderLimitsModule } from '../src/assist-limits.ts';
+import { agreementFiles, readAgreement } from '../src/agreement-config.ts';
 
 const SEED = new URL('../../../supabase/seed.sql', import.meta.url).pathname;
 const check = process.argv.includes('--check');
@@ -38,6 +40,15 @@ for (const file of templateFiles()) {
     `select public.load_case_template(${dollarQuote(JSON.stringify(config))}::jsonb, 'config/templates/${basename(file)}', true);`,
   );
 }
+const agreementSql: string[] = [];
+for (const file of agreementFiles()) {
+  const a = readAgreement(file);
+  for (const e of a.errors) console.error(`${basename(file)}: ✖ ${e}`);
+  if (a.errors.length) failed = true;
+  agreementSql.push(
+    `select public.load_fe_agreement_template('${a.key}', ${a.version}, ${dollarQuote(JSON.stringify(a.stored))}::jsonb, true);`,
+  );
+}
 const limits = readAssistLimits();
 for (const e of limits.errors) console.error(`assist-limits.yaml: ✖ ${e}`);
 if (!limits.config) failed = true;
@@ -56,6 +67,7 @@ const before = readFileSync(SEED, 'utf8');
 let after = replaceBlock(before, 'CATEGORIES', categoriesSql);
 after = replaceBlock(after, 'TEMPLATES', templateSql.join('\n'));
 after = replaceBlock(after, 'ASSIST LIMITS', limitsSql);
+after = replaceBlock(after, 'AGREEMENTS', agreementSql.join('\n'));
 
 if (check) {
   if (after !== before) {
@@ -71,7 +83,7 @@ if (check) {
   if (after === before) console.log('supabase/seed.sql already up to date');
   else {
     writeFileSync(SEED, after);
-    console.log(`supabase/seed.sql: rewrote categories (${categories.length}), templates (${templateSql.length}) and assist limits`);
+    console.log(`supabase/seed.sql: rewrote categories (${categories.length}), templates (${templateSql.length}), assist limits and agreements (${agreementSql.length})`);
   }
   if (moduleText !== moduleBefore) {
     writeFileSync(LIMITS_MODULE, moduleText);

@@ -34,7 +34,7 @@ export interface StartDeps {
   start(): Promise<void>;
   /**
    * D90 SOS by SMS (docs/26-sos.md decision 9): SEND_SMS granted, asking once if not. Only given when an SOS number is
-   * set (EXPO_PUBLIC_SOS_SMS_NUMBER). Refused → duty still starts and the SOS works over the internet ("SMS backup off").
+   * set (sos_sms_numbers() cached, or EXPO_PUBLIC_SOS_SMS_NUMBER). Refused → duty still starts and the SOS works over the internet ("SMS backup off").
    */
   smsPermission?(): Promise<boolean>;
 }

@@ -1485,6 +1485,212 @@ isOneToOne: false
       referencedColumns: ["evidence_id"]
     }
                   ]
+                },"fe_agreement_details": {
+                  Row: {
+                    "aadhaar_last4": string,"address": string,"confirmed_by": string,"created_at": string,"dob": string,"father_or_spouse_name": string | null,"full_name": string,"id": string,"pan_no": string,"seq": number,"start_date": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "aadhaar_last4": string,"address": string,"confirmed_by": string,"created_at"?: string,"dob": string,"father_or_spouse_name"?: string | null,"full_name": string,"id"?: string,"pan_no": string,"seq"?: never,"start_date"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "aadhaar_last4"?: string,"address"?: string,"confirmed_by"?: string,"created_at"?: string,"dob"?: string,"father_or_spouse_name"?: string | null,"full_name"?: string,"id"?: string,"pan_no"?: string,"seq"?: never,"start_date"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_agreement_details_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreement_details_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_agreement_templates": {
+                  Row: {
+                    "active": boolean,"id": string,"key": string,"layout": NonNullable<Json>,"loaded_at": string,"version": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"id"?: string,"key": string,"layout": NonNullable<Json>,"loaded_at"?: string,"version": number
+                  }
+                  Update: {
+                    "active"?: boolean,"id"?: string,"key"?: string,"layout"?: NonNullable<Json>,"loaded_at"?: string,"version"?: number
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"fe_agreements": {
+                  Row: {
+                    "created_at": string,"details_id": string,"generated_by": string,"id": string,"mime": string,"page_code": string,"page_count": number,"r2_key": string,"released_at": string | null,"released_by": string | null,"sha256": string,"size_bytes": number,"template_key": string,"template_version": number,"user_id": string,"version": number,"withdraw_reason": string | null,"withdrawn_at": string | null,"withdrawn_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"details_id": string,"generated_by": string,"id"?: string,"mime"?: string,"page_code": string,"page_count": number,"r2_key": string,"released_at"?: string | null,"released_by"?: string | null,"sha256": string,"size_bytes": number,"template_key": string,"template_version": number,"user_id": string,"version": number,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Update: {
+                    "created_at"?: string,"details_id"?: string,"generated_by"?: string,"id"?: string,"mime"?: string,"page_code"?: string,"page_count"?: number,"r2_key"?: string,"released_at"?: string | null,"released_by"?: string | null,"sha256"?: string,"size_bytes"?: number,"template_key"?: string,"template_version"?: number,"user_id"?: string,"version"?: number,"withdraw_reason"?: string | null,"withdrawn_at"?: string | null,"withdrawn_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_agreements_details_id_fkey"
+      columns: ["details_id"]
+isOneToOne: false
+      referencedRelation: "fe_agreement_details"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_generated_by_fkey"
+      columns: ["generated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_released_by_fkey"
+      columns: ["released_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_template_key_template_version_fkey"
+      columns: ["template_key","template_version"]
+isOneToOne: false
+      referencedRelation: "fe_agreement_templates"
+      referencedColumns: ["key","version"]
+    },{
+      foreignKeyName: "fe_agreements_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_id_photos": {
+                  Row: {
+                    "client_photo_id": string,"consent_at": string | null,"created_at": string,"decision": string | null,"id": string,"kind": string,"mime": string,"ocr_at": string | null,"ocr_blocks": Json | null,"ocr_source_width": number | null,"ocr_text": string | null,"r2_key": string,"reason": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"sha256": string,"size_bytes": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "client_photo_id": string,"consent_at"?: string | null,"created_at"?: string,"decision"?: string | null,"id"?: string,"kind": string,"mime": string,"ocr_at"?: string | null,"ocr_blocks"?: Json | null,"ocr_source_width"?: number | null,"ocr_text"?: string | null,"r2_key": string,"reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"sha256": string,"size_bytes": number,"user_id": string
+                  }
+                  Update: {
+                    "client_photo_id"?: string,"consent_at"?: string | null,"created_at"?: string,"decision"?: string | null,"id"?: string,"kind"?: string,"mime"?: string,"ocr_at"?: string | null,"ocr_blocks"?: Json | null,"ocr_source_width"?: number | null,"ocr_text"?: string | null,"r2_key"?: string,"reason"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"sha256"?: string,"size_bytes"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_id_photos_reviewed_by_fkey"
+      columns: ["reviewed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_id_photos_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_signed_copies": {
+                  Row: {
+                    "agreement_id": string,"client_copy_id": string,"created_at": string,"finished_at": string | null,"id": string,"mime": string | null,"pdf_recorded_at": string | null,"r2_key": string | null,"reason": string | null,"review_decision": string | null,"reviewed_at": string | null,"reviewed_by": string | null,"sha256": string | null,"size_bytes": number | null,"source": string,"uploaded_by": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "agreement_id": string,"client_copy_id": string,"created_at"?: string,"finished_at"?: string | null,"id": string,"mime"?: string | null,"pdf_recorded_at"?: string | null,"r2_key"?: string | null,"reason"?: string | null,"review_decision"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"sha256"?: string | null,"size_bytes"?: number | null,"source": string,"uploaded_by": string,"user_id": string
+                  }
+                  Update: {
+                    "agreement_id"?: string,"client_copy_id"?: string,"created_at"?: string,"finished_at"?: string | null,"id"?: string,"mime"?: string | null,"pdf_recorded_at"?: string | null,"r2_key"?: string | null,"reason"?: string | null,"review_decision"?: string | null,"reviewed_at"?: string | null,"reviewed_by"?: string | null,"sha256"?: string | null,"size_bytes"?: number | null,"source"?: string,"uploaded_by"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_signed_copies_agreement_id_fkey"
+      columns: ["agreement_id"]
+isOneToOne: false
+      referencedRelation: "fe_agreements"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copies_reviewed_by_fkey"
+      columns: ["reviewed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copies_uploaded_by_fkey"
+      columns: ["uploaded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copies_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_signed_copy_jobs": {
+                  Row: {
+                    "attempts": number,"copy_id": string,"created_at": string,"error": string | null,"finished_at": string | null,"id": string,"lease_until": string | null,"max_attempts": number,"run_after": string,"started_at": string | null,"status": string,"user_id": string,"worker": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"copy_id": string,"created_at"?: string,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"lease_until"?: string | null,"max_attempts"?: number,"run_after"?: string,"started_at"?: string | null,"status"?: string,"user_id": string,"worker"?: string | null
+                  }
+                  Update: {
+                    "attempts"?: number,"copy_id"?: string,"created_at"?: string,"error"?: string | null,"finished_at"?: string | null,"id"?: string,"lease_until"?: string | null,"max_attempts"?: number,"run_after"?: string,"started_at"?: string | null,"status"?: string,"user_id"?: string,"worker"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_signed_copy_jobs_copy_id_fkey"
+      columns: ["copy_id"]
+isOneToOne: true
+      referencedRelation: "fe_signed_copies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copy_jobs_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_signed_pages": {
+                  Row: {
+                    "code_read": string | null,"copy_id": string,"created_at": string,"id": string,"mime": string,"page_no": number,"r2_key": string,"sha256": string,"size_bytes": number,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code_read"?: string | null,"copy_id": string,"created_at"?: string,"id"?: string,"mime": string,"page_no": number,"r2_key": string,"sha256": string,"size_bytes": number,"user_id": string
+                  }
+                  Update: {
+                    "code_read"?: string | null,"copy_id"?: string,"created_at"?: string,"id"?: string,"mime"?: string,"page_no"?: number,"r2_key"?: string,"sha256"?: string,"size_bytes"?: number,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_signed_pages_copy_id_fkey"
+      columns: ["copy_id"]
+isOneToOne: false
+      referencedRelation: "fe_signed_copies"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_pages_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"field_devices": {
                   Row: {
                     "device_id": string,"finished_at": string | null,"platform": string,"profile_id": string,"registered_at": string,"rotated_at": string | null,"secret_sha256": string
@@ -2704,6 +2910,14 @@ isOneToOne: false
       referencedColumns: ["case_id"]
     }
                   ]
+                },"v_fe_onboarding_status": {
+                  Row: {
+                    "agreement_signed": boolean | null,"current_agreement_id": string | null,"full_name": string | null,"status": string | null,"updated_at": string | null,"user_id": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
                 },"v_field_evidence_labels": {
                   Row: {
                     "case_id": string,"category_code": string | null,"category_id": string | null,"category_name": string | null,"created_at": string | null,"description": string | null,"details": Json | null,"evidence_id": string,"intention_answered": string | null,"intention_note": string | null,"label_id": string | null,"source": Database["public"]['Enums']["label_source"] | null,"transcript": string | null,"transcript_en": string | null
@@ -2893,6 +3107,28 @@ isOneToOne: false
         isOneToOne: false
         isSetofReturn: true
       } },
+"claim_fe_signed_copy_jobs":
+{ Args: { "p_lease_minutes"?: number,"p_limit": number,"p_worker": string }; Returns: {
+              "attempts": number,
+"copy_id": string,
+"created_at": string,
+"error": string | null,
+"finished_at": string | null,
+"id": string,
+"lease_until": string | null,
+"max_attempts": number,
+"run_after": string,
+"started_at": string | null,
+"status": string,
+"user_id": string,
+"worker": string | null
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "fe_signed_copy_jobs"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "claim_intake_retries":
 { Args: { "p_limit"?: number }; Returns: {
               "id": string,"raw_storage_path": string
@@ -2966,6 +3202,9 @@ isOneToOne: false
 "complete_email_analysis_job":
 { Args: { "p_error"?: string,"p_job_id": number,"p_status": Database["public"]['Enums']["job_status"],"p_worker": string }; Returns: undefined
                            },
+"complete_fe_signed_copy_job":
+{ Args: { "p_error"?: string,"p_final"?: boolean,"p_job_id": string,"p_status": string,"p_worker": string }; Returns: undefined
+                           },
 "complete_field_task":
 { Args: { "p_note"?: string,"p_task_id": string }; Returns: undefined
                            },
@@ -2978,6 +3217,9 @@ isOneToOne: false
 "complete_report_send":
 { Args: { "p_delivery": string,"p_id": string,"p_link_expires": string,"p_pack_path": string }; Returns: string
                            },
+"confirm_fe_details":
+{ Args: { "p_details": Json,"p_user_id": string }; Returns: string
+                           },
 "confirm_intake":
 { Args: { "p_extraction_id": string,"p_template_id": string,"p_values": Json }; Returns: string
                            },
@@ -2985,6 +3227,9 @@ isOneToOne: false
 { Args: { "p_note"?: string,"p_owner_id"?: string,"p_template_id": string,"p_values": Json }; Returns: {
               "case_id": string,"case_ref": string
             }[]
+                           },
+"create_fe_agreement":
+{ Args: { "p_details_id": string,"p_page_code": string,"p_page_count": number,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number,"p_template_key": string,"p_template_version": number,"p_user_id": string }; Returns: string
                            },
 "create_field_task":
 { Args: { "p_assignee_id": string,"p_case_id": string,"p_checklist_template_id"?: string,"p_due_at"?: string,"p_instructions"?: string,"p_intention"?: string,"p_items"?: Json,"p_kind"?: Database["public"]['Enums']["task_kind"],"p_location_text"?: string,"p_parent_task_id"?: string,"p_reason"?: string,"p_title": string }; Returns: string
@@ -3056,10 +3301,24 @@ isOneToOne: false
 "fail_report_send":
 { Args: { "p_ambiguous"?: boolean,"p_error": string,"p_id": string }; Returns: undefined
                            },
+"fe_file_for_view":
+{ Args: { "p_id": string,"p_kind": string }; Returns: {
+              "file_name": string,"mime": string,"r2_key": string
+            }[]
+                           },
+"fe_signed_copy_context":
+{ Args: { "p_job_id": string }; Returns: Json
+                           },
+"fe_upload_allowed":
+{ Args: { "p_mime": string,"p_r2_key": string,"p_size_bytes": number }; Returns: boolean
+                           },
 "field_case_list":
 { Args: Record<PropertyKey, never>; Returns: {
               "case_id": string,"case_ref": string,"claim_type": Database["public"]['Enums']["claim_type"],"insurer_name": string,"last_message_at": string,"last_message_preview": string,"list": string,"title": string,"unread_count": number
             }[]
+                           },
+"finish_fe_signed_copy":
+{ Args: { "p_copy_id": string,"p_pdf_r2_key"?: string,"p_pdf_sha256"?: string,"p_pdf_size_bytes"?: number }; Returns: undefined
                            },
 "intake_config":
 { Args: Record<PropertyKey, never>; Returns: Json
@@ -3101,6 +3360,9 @@ isOneToOne: false
                            },
 "load_evidence_categories":
 { Args: { "p_categories": Json }; Returns: number
+                           },
+"load_fe_agreement_template":
+{ Args: { "p_activate": boolean,"p_key": string,"p_layout": Json,"p_version": number }; Returns: string
                            },
 "location_device_check":
 { Args: { "p_device_id": string,"p_secret": string }; Returns: {
@@ -3177,6 +3439,18 @@ isOneToOne: false
 "record_email_analysis":
 { Args: { "p_job_id": number,"p_result": Json,"p_worker": string }; Returns: Json
                            },
+"record_fe_id_ocr":
+{ Args: { "p_blocks": Json,"p_photo_id": string,"p_source_width": number,"p_text": string }; Returns: undefined
+                           },
+"record_fe_id_photo":
+{ Args: { "p_client_photo_id": string,"p_consent": boolean,"p_kind": string,"p_mime": string,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number }; Returns: string
+                           },
+"record_fe_signed_copy_pdf":
+{ Args: { "p_job_id": string,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number,"p_worker": string }; Returns: undefined
+                           },
+"record_fe_signed_page":
+{ Args: { "p_code_read": string,"p_copy_id": string,"p_mime": string,"p_page_no": number,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number }; Returns: string
+                           },
 "record_field_suggestions":
 { Args: { "p_evidence_id": string,"p_rows": Json }; Returns: number
                            },
@@ -3188,6 +3462,9 @@ isOneToOne: false
                            },
 "record_manual_submission":
 { Args: { "p_case_id": string,"p_channel": Database["public"]['Enums']["submission_channel"],"p_formats": (string)[],"p_insurer_reference": string,"p_note": string,"p_report_id"?: string,"p_submitted_at"?: string }; Returns: string
+                           },
+"record_office_signed_copy":
+{ Args: { "p_agreement_id": string,"p_client_copy_id": string,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number }; Returns: string
                            },
 "record_recording_cut_file":
 { Args: { "p_crop_no": number,"p_job_id": string,"p_result": Json,"p_worker": string }; Returns: Json
@@ -3215,6 +3492,12 @@ isOneToOne: false
                            },
 "release_email_analysis_job":
 { Args: { "p_job_id": number,"p_worker": string }; Returns: undefined
+                           },
+"release_fe_agreement":
+{ Args: { "p_agreement_id": string }; Returns: undefined
+                           },
+"release_fe_signed_copy_job":
+{ Args: { "p_job_id": string,"p_worker": string }; Returns: undefined
                            },
 "release_processing_job":
 { Args: { "p_job_id": number,"p_reason"?: string }; Returns: string
@@ -3278,6 +3561,12 @@ isOneToOne: false
 "retry_report_send":
 { Args: { "p_id": string }; Returns: undefined
                            },
+"review_fe_id_photo":
+{ Args: { "p_decision": string,"p_photo_id": string,"p_reason": string }; Returns: undefined
+                           },
+"review_fe_signed_copy":
+{ Args: { "p_copy_id": string,"p_decision": string,"p_reason": string }; Returns: undefined
+                           },
 "save_case_field_values":
 { Args: { "p_case_id": string,"p_expected": Json,"p_values": Json }; Returns: Json
                            } |
@@ -3325,6 +3614,9 @@ isOneToOne: false
               "open_cases": number,"open_tasks": number,"profile_id": string
             }[]
                            },
+"start_fe_signed_copy":
+{ Args: { "p_agreement_id": string,"p_client_copy_id": string,"p_source": string }; Returns: string
+                           },
 "unregister_alert_device":
 { Args: { "p_device_id": string }; Returns: boolean
                            },
@@ -3336,6 +3628,9 @@ isOneToOne: false
                            },
 "update_task_checklist_item":
 { Args: { "p_category_id": string,"p_description": string,"p_is_mandatory": boolean,"p_item_id": string }; Returns: undefined
+                           },
+"withdraw_fe_agreement":
+{ Args: { "p_agreement_id": string,"p_reason": string }; Returns: undefined
                            },
 "withdraw_message":
 { Args: { "p_message_id": string }; Returns: undefined

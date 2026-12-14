@@ -14,6 +14,9 @@ import { caseListMenuItems, type CaseListMenuKey } from '../src/ui-logic/caseLis
 import { signOutWarning } from '../src/ui-logic/outboxRows';
 import { Banner, Sheet } from '../src/ui/components';
 import { DutyCard } from '../src/ui/DutyCard';
+import { useJoining } from '../src/joining/useJoining';
+import { joiningCard } from '../src/joining/view';
+import { JoiningCard } from '../src/ui/joining/JoiningCard';
 import { SosBanner, SosHeaderButton } from '../src/ui/SosBanner';
 import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
@@ -37,7 +40,11 @@ export default function Cases() {
   const [ownName, setOwnName] = useState<string | null>(null);
   // gap 9: threads read on this phone (also offline) show no badge for what was already on screen
   const [reads, setReads] = useState<Record<string, string>>({});
-  const menuItems = caseListMenuItems(snapshot.items);
+  // D85 joining documents: a card while the agreement is not signed (never blocks cases); My documents once it is
+  const joining = useJoining(false);
+  const joiningView = joining.view;
+  const joiningNext = joiningView ? joiningCard(joiningView) : null;
+  const menuItems = caseListMenuItems(snapshot.items, { documents: !!joiningView?.signed });
   const [fade] = useState(() => new Animated.Value(1));
 
   const pendingFiles = pendingFileCount(snapshot.items);
@@ -46,6 +53,7 @@ export default function Cases() {
   const onMenu = async (key: CaseListMenuKey) => {
     setMenuOpen(false);
     if (key === 'outbox') { router.push('/outbox'); return; }
+    if (key === 'documents') { router.push('/joining/documents'); return; }
     if (pendingFiles > 0) {
       const w = signOutWarning(pendingFiles);
       if (await confirm({ title: w.title, body: w.body, confirmLabel: 'Open Outbox', cancelLabel: 'Stay signed in', tone: 'warning' })) router.push('/outbox');
@@ -90,6 +98,7 @@ export default function Cases() {
   }, [names, cache, applyOpenTasks]);
 
   const refresh = useRefresh(async () => {
+    void joining.reload();
     const ok = await load();
     if (!ok) snackbar.show({ message: 'Could not refresh. Check the signal.', kind: 'error', action: { label: 'Retry', onPress: () => void load() } });
   });
@@ -143,6 +152,7 @@ export default function Cases() {
       {/* D89: is my location being shared, is anything wrong (the only duty control) */}
       {/* D90: red banner while an SOS is open */}
       <SosBanner />
+      {joiningNext ? <JoiningCard view={joiningNext} onOpen={() => router.push(joiningNext.route)} /> : null}
       <DutyCard now={now} />
       {sync ? <StatusLine status={sync} onPress={sync.allSent ? undefined : () => router.push('/outbox')} /> : null}
       <Segmented
