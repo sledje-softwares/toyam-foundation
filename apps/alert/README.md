@@ -291,6 +291,22 @@ resources. Then on Samsung and Xiaomi phones, Android 13 and 14+:
 13. Process killed while ringing (sticky restart): one poll restores the ring.
 14. Do Not Disturb on: the alarm stream still sounds with default DND settings ("Alarms" allowed).
 
+Acknowledge within reach every time (2026-12-16):
+
+- **Locked**: the SOS screen itself opens (not Home), with Acknowledge at the bottom.
+- **Unlocked, another app in front**: the pop-up notification has **Acknowledge** (orchestrator / admin phones; office
+  phones have none). Tap → the app opens, the SOS turns green, every phone stops. On a locked phone Android may ask to
+  unlock first.
+- **A second SOS while one rings**: it pops up again (or opens full screen when locked); one notification, with
+  "Acknowledge <first name>" for each.
+- App opened from its icon while ringing: the alert screen opens by itself; × closes it and it stays closed until the
+  app was in the background.
+- Alert phone in airplane mode for over an hour, then open the app: still signed in (not the Sign in page).
+
+Quick SMS check without the field app: from any phone, text `TOYAM SOS` to the Alert phone. It must ring as "Unknown
+sender". If not, the Alert phone cannot read SMS (Android 15+, app installed from a file: App info → ⋮ → Allow
+restricted settings → Permissions → SMS).
+
 SOS by SMS (decision 11; the Kotlin `SmsReceiver`, `SmsAlerts`, `SosSmsParser` were never compiled either — watch
 `Telephony.Sms.Intents.getMessagesFromIntent`, `SmsMessage.timestampMillis`, `goAsync`, the captured `var`s in
 `SmsAlerts`, `registerDefaultNetworkCallback`). Two orchestrator phones with Toyam Alert set as the two SOS SMS numbers

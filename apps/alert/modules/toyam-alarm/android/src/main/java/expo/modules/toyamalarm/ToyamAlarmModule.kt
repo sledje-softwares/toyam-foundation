@@ -16,6 +16,8 @@
 // acknowledged(ids) -> null                These SOS are acknowledged on the server: stop them, never ring again.
 // getRinging() -> { ringing: string[], quiet: string[], test: boolean }
 // setShowOverLockScreen(on) -> null        The JS alert screen is open (keeps it over the lock screen until closed).
+// setCanAcknowledge(can) -> null           Orchestrator / admin signed in: "Acknowledge" on the alarm notification.
+// checkAckToken({ id, token }) -> boolean  The ?ack= of an opened link is this phone's own notification action.
 // SOS by SMS (decision 11; SmsReceiver.kt, SmsAlerts.kt, SosSmsParser.kt):
 // setSmsSenders({ senders: [{ profile_id, fe_name, e164 }] }) -> null   The FE list from sos_sms_senders() (names the SMS sender).
 // getSmsAlerts() -> [{ ringId, shortId, from, body, receivedAt, arrivedAt, feName, profileId, unknownSender, sosId,
@@ -166,6 +168,22 @@ class ToyamAlarmModule : Module() {
 
     AsyncFunction("getRinging") { promise: Promise ->
       promise.resolve(ringingState())
+    }
+
+    AsyncFunction("setCanAcknowledge") { can: Boolean, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(null)
+      val store = AlarmStore.get(ctx)
+      if (store.canAcknowledge != can) {
+        store.canAcknowledge = can
+        AlarmService.refreshNotification()
+      }
+      promise.resolve(null)
+    }
+
+    AsyncFunction("checkAckToken") { config: Map<String, Any?>, promise: Promise ->
+      val ctx = context() ?: return@AsyncFunction promise.resolve(false)
+      val id = (config["id"] as? String)?.lowercase() ?: ""
+      promise.resolve(AlarmStore.get(ctx).checkAckToken(id, config["token"] as? String ?: ""))
     }
 
     // ---------------------------------------------------------------- SOS by SMS (decision 11)

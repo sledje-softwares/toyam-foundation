@@ -28,6 +28,8 @@ interface ToyamAlarmNative {
   acknowledged(ids: string[]): Promise<null>;
   getRinging(): Promise<unknown>;
   setShowOverLockScreen(on: boolean): Promise<null>;
+  setCanAcknowledge?(can: boolean): Promise<null>;
+  checkAckToken?(config: { id: string; token: string }): Promise<boolean>;
   // decision 11 (absent in a build before it: then the SMS calls are no-ops)
   setSmsSenders?(config: { senders: SmsSender[] }): Promise<null>;
   getSmsAlerts?(): Promise<unknown>;
@@ -54,6 +56,10 @@ export interface AlarmNative {
   acknowledged(ids: string[]): Promise<void>;
   getRinging(): Promise<RingingState>;
   setShowOverLockScreen(on: boolean): Promise<void>;
+  /** orchestrator / admin signed in: the alarm notification gets its Acknowledge action */
+  setCanAcknowledge(can: boolean): Promise<void>;
+  /** the ?ack= token of an opened link is from this phone's own notification action for that SOS */
+  checkAckToken(id: string, token: string): Promise<boolean>;
   onRinging(cb: (s: RingingState) => void): () => void;
   onToken(cb: (token: string) => void): () => void;
   /** this build receives SOS SMS (decision 11) */
@@ -84,6 +90,8 @@ export const alarmNative: AlarmNative | null = native
       acknowledged: async (ids) => { if (ids.length) await native.acknowledged(ids); },
       getRinging: async () => parseRinging(await native.getRinging()),
       setShowOverLockScreen: async (on) => { await native.setShowOverLockScreen(on); },
+      setCanAcknowledge: async (can) => { await native.setCanAcknowledge?.(can); },
+      checkAckToken: async (id, token) => (await native.checkAckToken?.({ id, token })) === true,
       onRinging: (cb) => {
         const sub = native.addListener('onRinging', (s) => cb(parseRinging(s)));
         return () => sub.remove();

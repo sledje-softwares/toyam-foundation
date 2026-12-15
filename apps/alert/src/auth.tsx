@@ -1,10 +1,11 @@
 // Session + the signed-in person's role. Field operators are refused at sign-in (docs/26 "Office phone"), and signed out
-// if their role changes. The role is cached in SecureStore so the app opens offline (the ring does not depend on JS).
-import type { Session } from '@supabase/supabase-js';
+// if their role changes. The role is cached in SecureStore so the app opens offline (the ring does not depend on JS), at
+// once and also when the access token has expired: an alert must show its Acknowledge button without internet.
+import { isAuthRetryableFetchError, type Session } from '@supabase/supabase-js';
 import * as SecureStore from 'expo-secure-store';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { asRole, signInRefusal, type Role } from './lib/roles';
-import { supabase } from './lib/supabase';
+import { readStoredSession, supabase } from './lib/supabase';
 import { fetchProfile } from './server';
 
 export interface Profile {
@@ -74,13 +75,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
-    void supabase.auth.getSession().then(async ({ data }) => {
+    void (async () => {
+      // 1. what this phone knows, without the network: the alert screen opens at once
+      const stored = await readStoredSession();
+      const cached = stored ? await readCachedProfile(stored.user.id) : null;
       if (!alive) return;
-      setSession(data.session);
-      await loadProfile(data.session);
+      if (stored && cached) {
+        setSession(stored);
+        setProfile(cached);
+        setLoading(false);
+      }
+      // 2. the checked session (refreshed when expired). No internet: keep the stored one; refused: signed out
+      const { data, error } = await supabase.auth.getSession();
+      if (!alive) return;
+      if (data.session || !stored || !isAuthRetryableFetchError(error)) {
+        setSession(data.session);
+        await loadProfile(data.session);
+      }
       if (alive) setLoading(false);
-    });
+    })();
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      // the start-up session is read above (this event says "none" when an expired token cannot be refreshed offline)
+      if (event === 'INITIAL_SESSION') return;
       setSession(s);
       if (event === 'SIGNED_OUT') setProfile(null);
     });

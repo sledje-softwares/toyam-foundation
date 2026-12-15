@@ -165,6 +165,9 @@ signing key) whose only job is to ring. Users: office, orchestrator, admin (fiel
   `sos_stop` never leaves a phone ringing. Max ring 30 min per SOS on one phone without a server answer (then keeps the
   notification, stops the sound; the server re-sends every minute anyway).
 - Activity flags while an alarm rings: `setShowWhenLocked(true)`, `setTurnScreenOn(true)`.
+- **Acknowledge within reach every time** (user 2026-12-16): locked → the SOS screen; unlocked in another app → the
+  pop-up notification with an **Acknowledge** action (orchestrator / admin; opens the app, which acknowledges and shows
+  the result); each new SOS pops up again while another rings; opening the app while it rings shows the alert.
 - The FCM payload carries enough to show the notification without network: `sos_id`, FE name, raised_at, latest
   lat/lon/accuracy (≤ 4 KB).
 

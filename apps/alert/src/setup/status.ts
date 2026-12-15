@@ -58,6 +58,11 @@ export function parseNativeSetup(v: unknown): NativeSetup | null {
   };
 }
 
+/** Android 15: the SMS permission of an app installed from a file is blocked until "Allow restricted settings" */
+export const SMS_RESTRICTED_SDK = 35;
+export const SMS_RESTRICTED_HELP = 'If Android blocks it: in App info tap ⋮ (top right), "Allow restricted settings", then '
+  + 'Permissions, SMS, Allow.';
+
 const P = {
   noNative: {
     key: 'no_native', title: 'This build cannot ring',
@@ -121,7 +126,9 @@ export function statusCard(input: { native: boolean; setup: NativeSetup | null; 
   if (!s.online) problems.push(P.offline);
   if (!s.fullScreen) warnings.push(P.fullScreen);
   if (!s.battery) warnings.push(P.battery);
-  if (s.telephony && !s.sms) warnings.push(P.sms);
+  if (s.telephony && !s.sms) {
+    warnings.push(s.sdk >= SMS_RESTRICTED_SDK ? { ...P.sms, text: `${P.sms.text} ${SMS_RESTRICTED_HELP}` } : P.sms);
+  }
   if (problems.length === 0) {
     return { state: 'on', title: 'Alerts are on', line: 'This phone rings for SOS from field staff.', problems, warnings };
   }
@@ -169,7 +176,8 @@ export function setupSteps(s: NativeSetup): Step[] {
     steps.push({
       key: 'sms', title: 'Read SOS SMS', action: 'Allow', done: s.sms,
       body: 'Lets this phone ring for an SOS sent by SMS when there is no internet. Toyam Alert only looks at messages '
-        + 'that start with "TOYAM SOS" and never sends SMS.',
+        + 'that start with "TOYAM SOS" and never sends SMS.'
+        + (s.sdk >= SMS_RESTRICTED_SDK ? `\n\n${SMS_RESTRICTED_HELP}` : ''),
     });
   }
   return steps;

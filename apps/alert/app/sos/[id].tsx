@@ -4,6 +4,7 @@
 //   middle: Locations, newest first (the first one bigger, "Latest"), each with Open in Maps
 //   bottom: orchestrator / admin: note + big Acknowledge · office: "Ringing until an orchestrator acknowledges."
 //           · acknowledged: green "Acknowledged by Rahul at 10:45 · note" + Close
+// "Acknowledge" on the notification opens this with ?ack=<token>: acknowledged at once (src/ui/useAckLink.ts).
 // Several open SOS: a switcher above the header. Realtime refresh while open (AlarmProvider.version).
 // An "sms:<short id>" id (decision 11: an SOS SMS this phone received, not linked to a server SOS yet) opens
 // src/ui/SmsAlertScreen.tsx instead.
@@ -12,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Linking, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { autoOpen } from '../../src/alarm/autoOpen';
 import { alarmNative } from '../../src/alarm/native';
 import { useAuth } from '../../src/auth';
 import { fetchSos } from '../../src/server';
@@ -23,6 +25,7 @@ import { useAlarm } from '../../src/ui/AlarmProvider';
 import { Button, Loading, SectionLabel } from '../../src/ui/kit';
 import { LocationCard } from '../../src/ui/LocationCard';
 import { SmsAlertScreen } from '../../src/ui/SmsAlertScreen';
+import { useAckLink } from '../../src/ui/useAckLink';
 import { colors, hairline, radius, space, tones, typo } from '../../src/ui/theme';
 
 const TICK_MS = 30_000;
@@ -51,13 +54,15 @@ function routeId(raw: unknown): string {
 }
 
 export default function AlertRoute() {
-  const { id: rawId } = useLocalSearchParams<{ id: string }>();
+  const { id: rawId, ack: rawAck } = useLocalSearchParams<{ id: string; ack?: string }>();
   const id = routeId(rawId);
+  const ack = typeof rawAck === 'string' ? rawAck : undefined;
+  useEffect(() => autoOpen.markSeen(id), [id]);
   // an SOS SMS the server has not linked yet has its own screen (works offline)
-  return isSmsRingId(id) ? <SmsAlertScreen ringId={id} /> : <AlertScreen id={id} />;
+  return isSmsRingId(id) ? <SmsAlertScreen ringId={id} ack={ack} /> : <AlertScreen id={id} ack={ack} />;
 }
 
-function AlertScreen({ id }: { id: string }) {
+function AlertScreen({ id, ack }: { id: string; ack?: string }) {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
   const alarm = useAlarm();
@@ -110,6 +115,16 @@ function AlertScreen({ id }: { id: string }) {
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
+  async function acknowledge() {
+    setBusy(true);
+    setAckError(null);
+    const err = await alarm.acknowledge(id, cleanNote(note));
+    setBusy(false);
+    if (err) setAckError(err);
+    else void load();
+  }
+  useAckLink(id, ack, acknowledge);
+
   if (!view) {
     if (!loaded) return <Loading />;
     return (
@@ -120,15 +135,6 @@ function AlertScreen({ id }: { id: string }) {
         <Button label="Close" variant="quiet" onPress={close} />
       </View>
     );
-  }
-
-  async function acknowledge() {
-    setBusy(true);
-    setAckError(null);
-    const err = await alarm.acknowledge(id, cleanNote(note));
-    setBusy(false);
-    if (err) setAckError(err);
-    else void load();
   }
 
   const headerBg = view.acknowledged ? colors.acked : colors.sos;

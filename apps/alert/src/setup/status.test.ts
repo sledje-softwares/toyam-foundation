@@ -60,7 +60,12 @@ describe('setup steps', () => {
   });
   it('"Read SOS SMS" only on a phone that can receive SMS (decision 11)', () => {
     expect(setupSteps({ ...good, telephony: false }).map((s) => s.key)).not.toContain('sms');
+    // Android 15+: how to lift the block on an app installed from a file, in the step and in the Home warning
+    expect(setupSteps({ ...good, sdk: 35, sms: false }).find((s) => s.key === 'sms')?.body).toContain('Allow restricted settings');
+    expect(statusCard({ native: true, setup: { ...good, sdk: 35, sms: false }, registration: 'registered' }).warnings[0]?.text)
+      .toContain('Allow restricted settings');
     const step = setupSteps({ ...good, sms: false }).find((s) => s.key === 'sms');
+    expect(step?.body).not.toContain('restricted');
     expect(step).toMatchObject({ title: 'Read SOS SMS', action: 'Allow', done: false });
     expect(step?.body).toMatch(/^Lets this phone ring for an SOS sent by SMS when there is no internet\./);
   });

@@ -39,6 +39,8 @@ Firebase BoM in `android/build.gradle`. **The app has no expo-notifications**: `
 | `ring({ sos_id, fe_name?, raised_at?, lat?, lon?, accuracy_m? })` → `null` | Ring for an open SOS the app saw itself (realtime / `active_sos()`), same rules as a push. Rejects a non-uuid id. |
 | `acknowledged(ids)` → `null` | The server says these are acknowledged: stop them, never ring them again on this phone. |
 | `getRinging()` → `{ ringing, quiet, test }` | Ids open on this phone (newest first), those muted by the 30-min cap, Test ring playing. |
+| `setCanAcknowledge(can)` → `null` | Orchestrator / admin signed in: the alarm notification shows **Acknowledge** (kept for when JS is dead; cleared at sign-out). The server checks the role again. |
+| `checkAckToken({ id, token })` → `boolean` | The `?ack=<token>` of an opened `toyamalert://sos/<id>` link is this phone's own notification action for that SOS. |
 | `setShowOverLockScreen(on)` → `null` | The JS alert screen is open: keep the activity over the lock screen until it closes. |
 | `setSmsSenders({ senders: [{ profile_id, fe_name, e164 }] })` → `null` | Decision 11: the FE list from `sos_sms_senders()`, kept to name an SMS sender offline (cleared by `clearCredential`). |
 | `getSmsAlerts()` → `[{ ringId, shortId, from, body, receivedAt, arrivedAt, feName, profileId, unknownSender, sosId, forwardedAt, outcome, acknowledged, ackQueued, ackNote, ackLocalAt, ackSentAt }]` | The SOS SMS queue, newest first (7 days). |
@@ -66,6 +68,11 @@ the SMS queue changed or the network came back (JS sends queued acknowledgements
   wake lock. Notification on channel "SOS alarms" (importance high, no channel sound / vibration, public on the lock
   screen), `CATEGORY_ALARM`, ongoing, no dismiss / silence action, content and full-screen intent
   `toyamalert://sos/<newest id>`. Several open SOS: one notification "2 SOS open · Feroz Khan, Ravi Patil".
+  Android opens a full-screen intent (and pops a notification up) only when the notification is **new**: the first one
+  of a ring already carries the SOS, and each further SOS is posted under the next id (`popId`).
+- **Acknowledge action** (orchestrator / admin, `setCanAcknowledge`): opens `toyamalert://sos/<id>?ack=<token>`; the
+  alert screen checks the token (`checkAckToken`) and acknowledges with the user's session. Several open SOS: up to
+  three actions, "Acknowledge Feroz". No background acknowledge: the result (or "no internet") is always seen.
 - **Poll**: every 20 s while anything is open, `alert-device` `state`. Every ringing id not listed with
   `acknowledged: false` stops (acknowledged, or older than 24 h); open ids the phone did not know start ringing. 401 /
   403 marks the credential refused and keeps ringing; a network error changes nothing.

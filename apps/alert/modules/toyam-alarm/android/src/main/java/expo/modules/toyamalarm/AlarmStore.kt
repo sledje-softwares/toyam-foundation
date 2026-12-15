@@ -7,7 +7,9 @@
 //   - FCM token: the latest one Firebase gave us, and the one the server knows (registered / sent with "token");
 //   - SOS ids known to be acknowledged (never ring again; pruned after 7 days);
 //   - per SOS: the last time the server confirmed it open (FCM sos_ring or a poll), for the 30-minute sound cap, and
-//     the last payload (FE name, raised_at, location) for the notification text.
+//     the last payload (FE name, raised_at, location) for the notification text, and the token of its "Acknowledge"
+//     notification action (removed once acknowledged);
+//   - whether the signed-in user may acknowledge (role, from JS): only decides if the action is shown, the server checks.
 //
 // NOT COMPILED OR RUN HERE (no Android build in this session). See README.
 package expo.modules.toyamalarm
@@ -19,6 +21,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
 import java.security.KeyStore
+import java.util.UUID
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -53,7 +56,7 @@ internal class AlarmStore private constructor(ctx: Context) {
   fun clearCredential() {
     prefs.edit()
       .remove("device_id").remove("secret_enc").remove("url").remove("anon_key")
-      .remove("registered_token").remove("profile_id").remove("refused")
+      .remove("registered_token").remove("profile_id").remove("refused").remove("can_ack").remove("ack_tokens")
       .apply()
   }
 
@@ -85,6 +88,30 @@ internal class AlarmStore private constructor(ctx: Context) {
     get() = prefs.getBoolean("refused", false)
     set(v) { prefs.edit().putBoolean("refused", v).apply() }
 
+  /** orchestrator / admin signed in on this phone (JS setCanAcknowledge) */
+  var canAcknowledge: Boolean
+    get() = prefs.getBoolean("can_ack", false)
+    set(v) { prefs.edit().putBoolean("can_ack", v).apply() }
+
+  // ------------------------------------------------------------------ Acknowledge action tokens
+
+  private fun ackTokensJson(): JSONObject =
+    runCatching { JSONObject(prefs.getString("ack_tokens", "{}") ?: "{}") }.getOrDefault(JSONObject())
+
+  /** random, one per SOS, the same for every update of its notification */
+  @Synchronized
+  fun ackToken(sosId: String): String {
+    val all = ackTokensJson()
+    all.optString(sosId).takeIf { it.isNotEmpty() }?.let { return it }
+    val token = UUID.randomUUID().toString()
+    all.put(sosId, token)
+    prefs.edit().putString("ack_tokens", all.toString()).apply()
+    return token
+  }
+
+  /** the link came from this phone's own notification action for this SOS */
+  fun checkAckToken(sosId: String, token: String): Boolean = token.isNotEmpty() && ackTokensJson().optString(sosId) == token
+
   // ------------------------------------------------------------------ acknowledged ids
 
   private fun ackedJson(): JSONObject = runCatching { JSONObject(prefs.getString("acked", "{}") ?: "{}") }.getOrDefault(JSONObject())
@@ -102,11 +129,13 @@ internal class AlarmStore private constructor(ctx: Context) {
     keys.forEach { k -> if (now - acked.optLong(k, now) > KEEP_ACKED_MS) acked.remove(k) }
     val payloads = payloadsJson()
     val confirmed = confirmedJson()
-    ids.forEach { payloads.remove(it); confirmed.remove(it) }
+    val tokens = ackTokensJson()
+    ids.forEach { payloads.remove(it); confirmed.remove(it); tokens.remove(it) }
     prefs.edit()
       .putString("acked", acked.toString())
       .putString("payloads", payloads.toString())
       .putString("confirmed", confirmed.toString())
+      .putString("ack_tokens", tokens.toString())
       .apply()
   }
 

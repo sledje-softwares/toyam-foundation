@@ -7,7 +7,8 @@
 //     stream volume is saved, raised to max (re-raised every 5 s, so the volume keys cannot silence it) and restored
 //     when the ring stops;
 //   - Vibrator waveform on repeat; partial wake lock;
-//   - one ongoing notification (AlarmNotifications) with a full-screen intent to toyamalert://sos/<id>;
+//   - one ongoing notification (AlarmNotifications) with a full-screen intent to toyamalert://sos/<id>, posted anew
+//     (next id) for each new SOS so that every one opens full screen / pops up, also while another one rings;
 //   - every 20 s a poll of alert-device "state" with the stored device credential (no JS needed): an SOS the server
 //     reports acknowledged, or no longer lists as open, stops; open SOS the phone did not know start ringing.
 //
@@ -62,6 +63,8 @@ class AlarmService : Service() {
   private var wakeLock: PowerManager.WakeLock? = null
   private var vibrating = false
   private var foreground = false
+  /** AlarmNotifications.popId counter: +1 for each new SOS while a notification is already showing */
+  private var pop = 0
   @Volatile
   private var polling = false
   /** sticky restart: wait for the first poll before deciding the service is idle */
@@ -87,15 +90,19 @@ class AlarmService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    // startForegroundService() demands startForeground() within seconds, whatever the action turns out to be
+    // startForegroundService() demands startForeground() within seconds, whatever the action turns out to be. For a ring
+    // the FIRST notification must already carry the SOS: Android opens the full-screen intent of a new notification only,
+    // an update comes too late (an empty one first opened Home instead of the alert screen).
+    val payload = if (intent?.action == ACTION_RING) intent.extras?.let { b ->
+      SosPayload.fromMap(KEYS.associateWith { k -> b.getString(k) }, allowSms = true)
+    } else null
+    if (payload != null && !AlarmStore.get(this).isAcknowledged(payload.sosId)) {
+      ring(payload, confirmed = intent?.getBooleanExtra(EXTRA_CONFIRMED, true) ?: true)
+      finishIfIdle()
+      return START_STICKY
+    }
     goForeground()
     when (intent?.action) {
-      ACTION_RING -> {
-        val payload = intent.extras?.let { b ->
-          SosPayload.fromMap(KEYS.associateWith { k -> b.getString(k) }, allowSms = true)
-        }
-        if (payload != null) ring(payload, confirmed = intent.getBooleanExtra(EXTRA_CONFIRMED, true))
-      }
       ACTION_TEST -> test(intent.getLongExtra(EXTRA_SECONDS, 5L).coerceIn(1L, 15L))
       ACTION_STOP -> stop(intent.getStringArrayExtra(EXTRA_IDS)?.toList() ?: emptyList())
       ACTION_STOP_ALL -> stopAll()
@@ -113,7 +120,8 @@ class AlarmService : Service() {
 
   // ------------------------------------------------------------------ actions
 
-  private fun ring(p: SosPayload, confirmed: Boolean) {
+  /** `popUp` = false: the same SOS under another id (swapSms), it already popped up */
+  private fun ring(p: SosPayload, confirmed: Boolean, popUp: Boolean = true) {
     val store = AlarmStore.get(this)
     if (store.isAcknowledged(p.sosId)) return
     store.savePayload(p)
@@ -130,9 +138,10 @@ class AlarmService : Service() {
     }
     if (confirmed) quiet.remove(p.sosId)
     testUntil = 0L
+    if (!known && popUp && foreground) pop += 1
+    updateNotification()
     startSoundIfNeeded()
     startPolling()
-    updateNotification()
     publish()
   }
 
@@ -166,7 +175,7 @@ class AlarmService : Service() {
   /** main thread: the SMS ring `ringId` is the server SOS `p.sosId` (ring that first, then stop the SMS id) */
   internal fun swapSms(ringId: String, p: SosPayload) {
     val old = open[ringId] ?: AlarmStore.get(this).payload(ringId)
-    ring(if (old != null) p.mergedOver(old.copy(sosId = p.sosId)) else p, confirmed = true)
+    ring(if (old != null) p.mergedOver(old.copy(sosId = p.sosId)) else p, confirmed = true, popUp = !open.containsKey(ringId))
     stop(listOf(ringId))
   }
 
@@ -213,11 +222,13 @@ class AlarmService : Service() {
 
   private fun goForeground() {
     val n = currentNotification()
+    val id = AlarmNotifications.popId(pop) // a changed id: Android removes the previous notification of this service
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-      startForeground(AlarmNotifications.ALARM_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+      startForeground(id, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
     } else {
-      startForeground(AlarmNotifications.ALARM_ID, n)
+      startForeground(id, n)
     }
+    if (!foreground) AlarmNotifications.cancelFallback(this)
     foreground = true
   }
 
@@ -511,6 +522,12 @@ class AlarmService : Service() {
         store.confirmOpen(p.sosId)
         AlarmNotifications.postWithoutService(ctx, listOf(store.payload(p.sosId) ?: p))
       }
+    }
+
+    /** The role changed (JS setCanAcknowledge): show / remove the Acknowledge actions of a running alarm. */
+    fun refreshNotification() {
+      val svc = instance ?: return
+      Handler(Looper.getMainLooper()).post { if (instance === svc) svc.updateNotification() }
     }
 
     fun stopAll(ctx: Context) {

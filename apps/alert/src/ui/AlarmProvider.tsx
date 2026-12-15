@@ -15,12 +15,13 @@ import { router } from 'expo-router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, PermissionsAndroid, Platform } from 'react-native';
 import { useAuth } from '../auth';
+import { autoOpen } from '../alarm/autoOpen';
 import { alarmNative } from '../alarm/native';
 import { registrationDecision, signOutBlock } from '../alarm/registration';
 import { NOT_RINGING, type RingingState } from '../alarm/ringing';
 import { env } from '../lib/env';
 import * as server from '../server';
-import type { FixAction, NativeSetup, Registration } from '../setup/status';
+import { SMS_RESTRICTED_SDK, type FixAction, type NativeSetup, type Registration } from '../setup/status';
 import { canAcknowledge } from '../lib/roles';
 import { ackPlan, acksToSend, SENDERS_REFRESH_MS, type SmsAlert } from '../sms/alerts';
 import { shortOfRingId } from '../sms/sosSms';
@@ -82,6 +83,11 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
     // on failure keep the last known state
     await alarmNative.getSetup().then(setSetup, () => undefined);
   }, []);
+
+  // the Acknowledge action on the alarm notification (the server checks the role again)
+  useEffect(() => {
+    if (signedIn) void alarmNative?.setCanAcknowledge(canAcknowledge(role)).catch(() => undefined);
+  }, [signedIn, role]);
 
   // ------------------------------------------------------------------ registration
 
@@ -239,7 +245,7 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         void register();
         void refresh();
         void refreshSenders(true);
-      }
+      } else if (st === 'background') autoOpen.reset();
     });
     return () => {
       off();
@@ -275,8 +281,11 @@ export function AlarmProvider({ children }: { children: ReactNode }) {
         break;
       case 'sms': {
         const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECEIVE_SMS).catch(() => null);
-        // "never ask again": only the app's settings page can turn it on
-        if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) await alarmNative.openSettings('app');
+        // "never ask again", or blocked by Android 15+ for an app installed from a file ("Allow restricted settings" in
+        // the ⋮ menu of App info, SMS_RESTRICTED_HELP): only the app's settings page can turn it on
+        const sdk = typeof Platform.Version === 'number' ? Platform.Version : 0;
+        if (res === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN
+          || (sdk >= SMS_RESTRICTED_SDK && res !== PermissionsAndroid.RESULTS.GRANTED)) await alarmNative.openSettings('app');
         break;
       }
     }

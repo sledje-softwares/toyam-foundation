@@ -3,7 +3,11 @@
 //     alarm stream and vibrates; lock-screen visibility public so the FE name shows over the lock screen);
 //   - one ongoing notification (id ALARM_ID) while any SOS is open on this phone: CATEGORY_ALARM, full-screen intent and
 //     tap → toyamalert://sos/<id> (expo-router opens app/sos/[id].tsx). No "Dismiss" / "Silence" action: only an
-//     acknowledgement stops it (spec decision 4).
+//     acknowledgement stops it (spec decision 4). Orchestrator / admin phones (AlarmStore.canAcknowledge, set by JS)
+//     get an "Acknowledge" action: it opens the same screen with ?ack=<token>, and the screen acknowledges at once;
+//     the token is checked natively, so no web page or other app can acknowledge through a link;
+//   - Android fires the full-screen intent / pops a notification up only when it is NEW (not on an update), so each new
+//     SOS gets the next id (popId); the foreground service drops the previous id by itself;
 //   - the Test ring uses the same notification id with "Test ring" text.
 //
 // NOT COMPILED OR RUN HERE (no Android build in this session). See README.
@@ -19,7 +23,12 @@ import android.net.Uri
 import android.os.Build
 
 internal object AlarmNotifications {
-  const val ALARM_ID = 0x5051
+  /** first of POP_IDS consecutive ids used by AlarmService (the next one for each new SOS, see popId) */
+  private const val ALARM_ID = 0x5051
+  private const val POP_IDS = 16
+  /** notification without the service (postWithoutService) */
+  private const val FALLBACK_ID = 0x5050
+  private const val MAX_ACK_ACTIONS = 3
   const val CHANNEL = "sos_alarms"
 
   fun ensureChannel(ctx: Context) {
@@ -50,10 +59,13 @@ internal object AlarmNotifications {
   private fun builder(ctx: Context): Notification.Builder =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(ctx, CHANNEL) else Notification.Builder(ctx)
 
-  /** toyamalert://sos/<id>, or toyamalert:/// (Home) for the Test ring */
-  private fun openIntent(ctx: Context, sosId: String?, requestCode: Int): PendingIntent {
+  fun popId(n: Int): Int = ALARM_ID + Math.floorMod(n, POP_IDS)
+
+  /** toyamalert://sos/<id>[?ack=<token>], or toyamalert:/// (Home) for the Test ring */
+  private fun openIntent(ctx: Context, sosId: String?, requestCode: Int, ackToken: String? = null): PendingIntent {
     // an SMS ring id "sms:<short id>" (decision 11) is encoded ("sms%3A…"); the screen decodes it
-    val uri = if (sosId != null) Uri.parse("toyamalert://sos/" + Uri.encode(sosId)) else Uri.parse("toyamalert:///")
+    val query = if (ackToken != null) "?ack=$ackToken" else ""
+    val uri = if (sosId != null) Uri.parse("toyamalert://sos/" + Uri.encode(sosId) + query) else Uri.parse("toyamalert:///")
     val intent = Intent(Intent.ACTION_VIEW, uri).apply {
       setPackage(ctx.packageName)
       addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -61,6 +73,23 @@ internal object AlarmNotifications {
     return PendingIntent.getActivity(
       ctx, requestCode, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+  }
+
+  /** "Acknowledge" (one SOS open) or "Acknowledge Feroz" per SOS; empty for office staff and until JS gave the role */
+  @Suppress("DEPRECATION")
+  private fun ackActions(ctx: Context, open: List<SosPayload>): List<Notification.Action> {
+    val store = AlarmStore.get(ctx)
+    if (!store.canAcknowledge) return emptyList()
+    return open.take(MAX_ACK_ACTIONS).mapIndexed { i, p ->
+      val label = when {
+        open.size == 1 -> "Acknowledge"
+        p.unknownSender -> "Acknowledge unknown"
+        else -> "Acknowledge ${p.name().substringBefore(' ')}"
+      }
+      Notification.Action.Builder(
+        android.R.drawable.checkbox_on_background, label, openIntent(ctx, p.sosId, 10 + i, store.ackToken(p.sosId)),
+      ).build()
+    }
   }
 
   /**
@@ -100,7 +129,11 @@ internal object AlarmNotifications {
       .setOnlyAlertOnce(true)
       .setShowWhen(true)
       .setContentIntent(pi)
-      .setFullScreenIntent(pi, true)
+      .apply {
+        // without an SOS (service just started, checking) nothing may open over the screen: it would open Home
+        if (first != null) setFullScreenIntent(pi, true)
+        ackActions(ctx, open).forEach { addAction(it) }
+      }
       .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE) }
       .build()
   }
@@ -126,11 +159,18 @@ internal object AlarmNotifications {
    */
   fun postWithoutService(ctx: Context, open: List<SosPayload>) {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-    runCatching { nm.notify(ALARM_ID, alarm(ctx, open, sounding = true)) }
+    // cancel first: only a new notification opens full screen / pops up
+    runCatching { nm.cancel(FALLBACK_ID); nm.notify(FALLBACK_ID, alarm(ctx, open, sounding = true)) }
   }
 
   fun cancel(ctx: Context) {
     val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
-    nm.cancel(ALARM_ID)
+    nm.cancel(FALLBACK_ID)
+    for (i in 0 until POP_IDS) nm.cancel(popId(i))
+  }
+
+  /** the service shows the alarm itself now */
+  fun cancelFallback(ctx: Context) {
+    ctx.getSystemService(NotificationManager::class.java)?.cancel(FALLBACK_ID)
   }
 }

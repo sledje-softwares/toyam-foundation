@@ -21,10 +21,11 @@ import { useAlarm } from './AlarmProvider';
 import { Button, Chip, Loading, SectionLabel } from './kit';
 import { LocationCard } from './LocationCard';
 import { colors, hairline, radius, space, tones, typo } from './theme';
+import { useAckLink } from './useAckLink';
 
 const TICK_MS = 30_000;
 
-export function SmsAlertScreen({ ringId }: { ringId: string }) {
+export function SmsAlertScreen({ ringId, ack }: { ringId: string; ack?: string }) {
   const insets = useSafeAreaInsets();
   const { profile } = useAuth();
   const alarm = useAlarm();
@@ -59,6 +60,15 @@ export function SmsAlertScreen({ ringId }: { ringId: string }) {
   const view = useMemo(() => (a ? smsAlertView(a, profile?.role ?? null, now) : null), [a, profile?.role, now]);
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
+  async function acknowledge() {
+    setBusy(true);
+    setAckError(null);
+    const err = await alarm.acknowledgeSms(ringId, cleanNote(note));
+    setBusy(false);
+    if (err) setAckError(err);
+  }
+  useAckLink(ringId, ack, acknowledge);
+
   if (!view) {
     if (own === null) return <Loading />;
     return (
@@ -68,14 +78,6 @@ export function SmsAlertScreen({ ringId }: { ringId: string }) {
         <Button label="Close" variant="quiet" onPress={close} />
       </View>
     );
-  }
-
-  async function acknowledge() {
-    setBusy(true);
-    setAckError(null);
-    const err = await alarm.acknowledgeSms(ringId, cleanNote(note));
-    setBusy(false);
-    if (err) setAckError(err);
   }
 
   const done = view.bottom.kind === 'acknowledged';

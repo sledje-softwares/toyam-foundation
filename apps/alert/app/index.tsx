@@ -1,9 +1,10 @@
 // Home (design brief in README): "Will this phone ring?" An open SOS comes first (red, tap → alert screen); then the
 // status card (Alerts are on / what is missing, one fix button each) with Test ring; then Recent SOS. Sign out in ⋮.
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
-import { Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Modal, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { autoOpen } from '../src/alarm/autoOpen';
 import { useAuth } from '../src/auth';
 import { roleLabel } from '../src/lib/roles';
 import { clock } from '../src/lib/time';
@@ -13,6 +14,9 @@ import { recentRow } from '../src/sos/view';
 import { useAlarm } from '../src/ui/AlarmProvider';
 import { Button, Card, Chip, MoreButton, SectionLabel, StatusMark } from '../src/ui/kit';
 import { colors, hairline, radius, size, space, tones, typo } from '../src/ui/theme';
+
+/** Wait for the alert Android (full-screen intent) or the provider may be opening right now: it takes Home's focus. */
+const AUTO_OPEN_MS = 700;
 
 function ProblemRow({ p, tone, onFix }: { p: Problem; tone: 'late' | 'needs' | 'info'; onFix: () => void }) {
   return (
@@ -81,6 +85,22 @@ export default function Home() {
   const smsOpen = openSmsAlerts(alarm.sms, now);
   const recent = alarm.recent ?? [];
   const testing = alarm.ringing.test;
+
+  // an SOS rings and its alert is not on the screen: open it (src/alarm/autoOpen.ts)
+  const ringingIds = alarm.ringing.ringing;
+  const [front, setFront] = useState(AppState.currentState === 'active');
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (st) => setFront(st === 'active'));
+    return () => sub.remove();
+  }, []);
+  useFocusEffect(useCallback(() => {
+    if (!front) return;
+    const t = setTimeout(() => {
+      const id = autoOpen.next(ringingIds);
+      if (id) router.push(`/sos/${encodeURIComponent(id)}`);
+    }, AUTO_OPEN_MS);
+    return () => clearTimeout(t);
+  }, [front, ringingIds]));
 
   async function onRefresh() {
     setRefreshing(true);
