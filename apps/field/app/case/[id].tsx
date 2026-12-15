@@ -62,6 +62,7 @@ import { usePdfRequests, useCasePdfJobs } from '../../src/pdfs/usePdfRequests';
 import { finishedRequestIds, pdfRows } from '../../src/pdfs/rows';
 import { commonChecklistItem, isSelectable, toggle as togglePage } from '../../src/pdfs/selection';
 import { buildRecordings, finalRecordingIds, groupRecordingRows, type RecordingView } from '../../src/recording/group';
+import { setShortcutTarget } from '../../src/recorder/shortcutRuntime';
 import { useCrops, useRetained } from '../../src/recording/hooks';
 import { canCrop, deleteRecordingConfirm, deleteRecordingIds } from '../../src/ui-logic/recording';
 import type { RecordingActions } from '../../src/ui/thread/ThreadList';
@@ -144,6 +145,13 @@ export default function CaseScreen() {
   const captureTaskId = sw.count > 1 && taskOpen && task ? task.id : undefined;
   const { ctx } = useCaptureContext(id ?? '', captureTaskId, contextKey);
   const attach = attachState(ctx, NO_TASK_TEXT);
+
+  // D91: Video / Audio on the "On duty" notification record for the case opened last
+  const shortcutTask = attach.kind === 'ready' ? attach.taskId : null;
+  const shortcutLabel = header?.title ?? header?.case_ref ?? null;
+  useEffect(() => {
+    if (id && shortcutTask && shortcutLabel) void setShortcutTarget({ caseId: id, taskId: shortcutTask, label: shortcutLabel });
+  }, [id, shortcutTask, shortcutLabel]);
 
   // tab: the one chosen earlier this session, else decided once the checklist is known (caseScreen.defaultTab)
   const [tab, setTabState] = useState<CaseTab | null>(() => (id ? tabMemory.get(id) : null));

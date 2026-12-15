@@ -8,7 +8,10 @@
 // that clip, emit it, and start the next. There is a sub-second gap between clips (for video the capture session is
 // rebuilt) — acceptable for evidence clips. Everything runs on a single background thread ("toyam-rec").
 //
-// NOT COMPILED OR RUN HERE (no Android build in this session), like modules/toyam-media. See README "Needs a phone".
+// Preview: while the camera screen shows RecorderPreviewView, its texture is a second target of the capture session; it
+// is dropped when the app goes to the background and the recording goes on without it.
+//
+// Not run on a phone yet. See README "Not verified yet".
 package expo.modules.toyamrecorder
 
 import android.annotation.SuppressLint
@@ -20,6 +23,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
@@ -35,7 +39,10 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.PowerManager
 import android.util.Size
+import android.view.Surface
 import java.io.File
+import java.lang.ref.WeakReference
+import java.util.UUID
 
 class RecorderService : Service() {
   private lateinit var thread: HandlerThread
@@ -57,11 +64,20 @@ class RecorderService : Service() {
   private var currentFile: File? = null
   private var recorder: MediaRecorder? = null
   private var stopping = false
+  /** D91: started from the "On duty" notification for this case; null = started by the app, which knows its case. */
+  private var target: RecorderShortcut.Target? = null
+  private var part = 0
+  @Volatile private var lastStartId = 0
 
   // video only
   private var cameraDevice: CameraDevice? = null
   private var captureSession: CameraCaptureSession? = null
   private var videoSize: Size = Size(1280, 720)
+  private var openTries = 0
+  /** The preview the running capture session draws to (made here, released here); null = recording without a picture. */
+  private var previewSurface: Surface? = null
+  private var previewTexture: SurfaceTexture? = null
+  private var sessionStarting = false
   private var wakeLock: PowerManager.WakeLock? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -70,31 +86,76 @@ class RecorderService : Service() {
     super.onCreate()
     thread = HandlerThread("toyam-rec").also { it.start() }
     bg = Handler(thread.looper)
+    current = this
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    when (intent?.action) {
-      ACTION_STOP -> bg.post { finalizeAndStop("user") }
+    lastStartId = startId
+    val action = intent?.action
+    if (action == ACTION_STOP) {
+      bg.post { if (recording) finalizeAndStop("user") else stopSelf(startId) }
+      return START_NOT_STICKY
+    }
+    if (recording) return START_NOT_STICKY // one recording at a time: a second start changes nothing
+    when (action) {
       ACTION_START -> {
-        sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: ""
-        video = intent.getBooleanExtra(EXTRA_VIDEO, false)
-        segmentMs = intent.getIntExtra(EXTRA_SEGMENT_MS, 60_000).coerceIn(5_000, 30 * 60_000)
-        videoShortEdge = intent.getIntExtra(EXTRA_VIDEO_SHORT_EDGE, 720)
-        videoBitrate = intent.getIntExtra(EXTRA_VIDEO_BITRATE, 2_500_000)
-        videoFps = intent.getIntExtra(EXTRA_VIDEO_FPS, 30)
-        audioBitrate = intent.getIntExtra(EXTRA_AUDIO_BITRATE, 128_000)
-        audioSampleRate = intent.getIntExtra(EXTRA_AUDIO_SAMPLE_RATE, 44_100)
-        audioChannels = intent.getIntExtra(EXTRA_AUDIO_CHANNELS, 1)
-        outputDir = File(pathOf(intent.getStringExtra(EXTRA_OUTPUT_DIR) ?: cacheDir.absolutePath))
-        val title = intent.getStringExtra(EXTRA_NOTIF_TITLE) ?: "Recording"
-        val body = intent.getStringExtra(EXTRA_NOTIF_BODY) ?: ""
-        startAsForeground(title, body)
-        recording = true
-        acquireWakeLock()
-        bg.post { begin() }
+        read(intent)
+        target = null
+        launch(intent.getStringExtra(EXTRA_NOTIF_TITLE) ?: "Recording", intent.getStringExtra(EXTRA_NOTIF_BODY) ?: "")
+      }
+      ACTION_SHORTCUT_VIDEO, ACTION_SHORTCUT_AUDIO -> {
+        // the defaults of read() are the app's own settings (src/recorder/session.ts encoderSettings)
+        read(
+          Intent().putExtra(EXTRA_SESSION_ID, UUID.randomUUID().toString())
+            .putExtra(EXTRA_VIDEO, action == ACTION_SHORTCUT_VIDEO)
+            .putExtra(EXTRA_OUTPUT_DIR, RecorderShortcut.dir(this).absolutePath),
+        )
+        val t = RecorderShortcut.target(this)
+        target = t
+        launch(if (video) "Recording video" else "Recording audio", if (t == null || t.label.isBlank()) "Tap Stop to finish." else "For ${t.label}. Tap Stop to finish.")
       }
     }
     return START_NOT_STICKY
+  }
+
+  private fun read(i: Intent) {
+    sessionId = i.getStringExtra(EXTRA_SESSION_ID) ?: ""
+    video = i.getBooleanExtra(EXTRA_VIDEO, false)
+    segmentMs = i.getIntExtra(EXTRA_SEGMENT_MS, 60_000).coerceIn(5_000, 30 * 60_000)
+    videoShortEdge = i.getIntExtra(EXTRA_VIDEO_SHORT_EDGE, 720)
+    videoBitrate = i.getIntExtra(EXTRA_VIDEO_BITRATE, 2_500_000)
+    videoFps = i.getIntExtra(EXTRA_VIDEO_FPS, 30)
+    audioBitrate = i.getIntExtra(EXTRA_AUDIO_BITRATE, 128_000)
+    audioSampleRate = i.getIntExtra(EXTRA_AUDIO_SAMPLE_RATE, 44_100)
+    audioChannels = i.getIntExtra(EXTRA_AUDIO_CHANNELS, 1)
+    outputDir = File(pathOf(i.getStringExtra(EXTRA_OUTPUT_DIR) ?: cacheDir.absolutePath))
+  }
+
+  private fun launch(title: String, body: String) {
+    val shortcut = target != null
+    try {
+      startAsForeground(title, body)
+    } catch (e: Throwable) { // Android refused the microphone / camera (permission taken away since)
+      fail("ERR_FOREGROUND", e.message ?: e.javaClass.simpleName)
+      ToyamRecorderModule.instance?.emitStopped(sessionId, "error")
+      if (shortcut) RecorderShortcut.stoppedByItself(this, anyPart = false)
+      stopSelf()
+      return
+    }
+    // the service object may be used again before Android has destroyed it
+    stopping = false
+    index = 0
+    part = 0
+    openTries = 0
+    startedAtMs = System.currentTimeMillis()
+    recordingVideo = video
+    recordingSession = sessionId
+    recordingShortcut = shortcut
+    recording = true
+    acquireWakeLock()
+    if (shortcut) ToyamRecorderModule.instance?.emitStarted()
+    RecorderShortcut.changed()
+    bg.post { begin() }
   }
 
   // ------------------------------------------------------------------ notification
@@ -146,29 +207,43 @@ class RecorderService : Service() {
 
   @SuppressLint("MissingPermission")
   private fun openCamera() {
+    if (stopping) return
+    openTries += 1
     try {
       val manager = getSystemService(Context.CAMERA_SERVICE) as CameraManager
-      val id = backCameraId(manager) ?: run { fail("ERR_NO_CAMERA", "No back camera"); return }
+      val id = backCameraId(manager) ?: run { fail("ERR_NO_CAMERA", "No back camera"); finalizeAndStop("error"); return }
       videoSize = chooseVideoSize(manager, id, videoShortEdge)
+      tellPreviewSize()
       manager.openCamera(id, object : CameraDevice.StateCallback() {
         override fun onOpened(device: CameraDevice) {
+          if (stopping) { device.close(); return }
           cameraDevice = device
           startSegment()
         }
         override fun onDisconnected(device: CameraDevice) {
           device.close(); cameraDevice = null
-          if (!stopping) bg.post { finalizeAndStop("camera_lost") }
+          if (stopping || retryOpen()) return
+          finalizeAndStop("camera_lost")
         }
         override fun onError(device: CameraDevice, error: Int) {
           device.close(); cameraDevice = null
+          if (stopping || retryOpen()) return
           fail("ERR_CAMERA", "Camera error $error")
-          if (!stopping) bg.post { finalizeAndStop("error") }
+          finalizeAndStop("error")
         }
       }, bg)
     } catch (e: Throwable) {
+      if (retryOpen()) return
       fail("ERR_CAMERA_OPEN", e.message ?: e.javaClass.simpleName)
       finalizeAndStop("error")
     }
+  }
+
+  /** The photo camera of the same screen may still be letting go of the lens: try again before anything is recorded. */
+  private fun retryOpen(): Boolean {
+    if (index > 0 || openTries >= MAX_OPEN_TRIES) return false
+    bg.postDelayed({ openCamera() }, 400)
+    return true
   }
 
   private fun startSegment() {
@@ -182,7 +257,7 @@ class RecorderService : Service() {
       recorder = rec
       currentFile = file
       if (video) {
-        startVideoSession(rec.surface) { rec.start(); segmentStartMs = System.currentTimeMillis() }
+        startVideoSession(rec) { rec.start(); segmentStartMs = System.currentTimeMillis() }
       } else {
         rec.start()
         segmentStartMs = System.currentTimeMillis()
@@ -221,23 +296,93 @@ class RecorderService : Service() {
     return rec
   }
 
-  private fun startVideoSession(surface: android.view.Surface, onReady: () -> Unit) {
+  /** `onReady` null = the clip is already running and only its preview changes. */
+  private fun startVideoSession(rec: MediaRecorder, onReady: (() -> Unit)?) {
     val device = cameraDevice ?: run { fail("ERR_NO_DEVICE", "Camera not open"); finalizeAndStop("error"); return }
-    val request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply { addTarget(surface) }
+    val texture = wantedTexture
+    val preview = previewFor(texture)
+    sessionStarting = true
     val cb = object : CameraCaptureSession.StateCallback() {
       override fun onConfigured(session: CameraCaptureSession) {
+        sessionStarting = false
+        if (stopping || recorder !== rec) { runCatching { session.close() }; return }
         captureSession = session
         runCatching {
-          session.setRepeatingRequest(request.build(), null, bg)
-          onReady()
-        }.onFailure { fail("ERR_SESSION_START", it.message ?: "session start"); finalizeAndStop("error") }
+          repeat(session, rec.surface)
+          onReady?.invoke()
+        }.onFailure { fail("ERR_SESSION_START", it.message ?: "session start"); finalizeAndStop("error"); return }
+        if (wantedTexture !== texture) applyPreview() // the screen came or went while the session was being set up
       }
       override fun onConfigureFailed(session: CameraCaptureSession) {
+        sessionStarting = false
+        if (stopping || recorder !== rec) return
+        if (preview != null) { // never lose a recording to its preview: go on without the picture
+          if (wantedTexture === texture) wantedTexture = null
+          runCatching { startVideoSession(rec, onReady) }.onFailure { finalizeAndStop("error") }
+          return
+        }
         fail("ERR_SESSION", "Capture session failed"); finalizeAndStop("error")
       }
     }
     @Suppress("DEPRECATION")
-    device.createCaptureSession(listOf(surface), cb, bg)
+    device.createCaptureSession(listOfNotNull(rec.surface, preview), cb, bg)
+  }
+
+  /** (Re)send the repeating request: recorder + preview, with the torch as it is now. */
+  private fun repeat(session: CameraCaptureSession, recorderSurface: Surface) {
+    val request = session.device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
+      addTarget(recorderSurface)
+      previewSurface?.let { addTarget(it) }
+      set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+      set(CaptureRequest.FLASH_MODE, if (torch) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF)
+    }
+    session.setRepeatingRequest(request.build(), null, bg)
+  }
+
+  // ------------------------------------------------------------------ preview (all on the recorder thread)
+
+  private fun previewFor(texture: SurfaceTexture?): Surface? {
+    if (texture === previewTexture && previewSurface != null) return previewSurface
+    dropPreview()
+    if (texture == null) return null
+    return runCatching {
+      texture.setDefaultBufferSize(videoSize.width, videoSize.height)
+      Surface(texture).also { previewSurface = it; previewTexture = texture }
+    }.getOrNull()
+  }
+
+  private fun dropPreview() {
+    runCatching { previewSurface?.release() }
+    previewSurface = null
+    previewTexture = null
+  }
+
+  /** The preview came or went: rebuild the session around the running clip (a few frames are missed, the clip goes on). */
+  private fun applyPreview() {
+    if (!video || stopping || sessionStarting || wantedTexture === previewTexture) return
+    val rec = recorder ?: return
+    val session = captureSession ?: return
+    captureSession = null
+    runCatching { session.stopRepeating() }
+    runCatching { session.close() }
+    try {
+      startVideoSession(rec, null)
+    } catch (e: Throwable) {
+      fail("ERR_PREVIEW", e.message ?: e.javaClass.simpleName)
+      finalizeAndStop("error")
+    }
+  }
+
+  private fun applyTorch() {
+    val session = captureSession ?: return
+    val rec = recorder ?: return
+    if (!stopping) runCatching { repeat(session, rec.surface) }
+  }
+
+  private fun tellPreviewSize() {
+    val view = previewView?.get() ?: return
+    val size = videoSize
+    view.post { view.setContentSize(size.height, size.width) } // upright (the sensor is landscape)
   }
 
   /** Finish the current clip and start the next one (max-duration reached). */
@@ -267,18 +412,26 @@ class RecorderService : Service() {
     // not a usable part: deleted and not emitted, so the recording's parts stay 1..n.
     val duration = if (ok && file != null && file.exists() && file.length() > 0) mediaDurationMs(file) else null
     if (emit && ok && file != null && duration != null && duration > 0) {
-      ToyamRecorderModule.instance?.emitSegment(
-        mapOf(
-          "sessionId" to sessionId,
-          "index" to index,
-          "uri" to Uri.fromFile(file).toString(),
-          "mediaType" to if (video) "video" else "audio",
-          "startedAtMs" to segmentStartMs.toDouble(),
-          "durationMs" to duration.toDouble().coerceAtLeast(0.0),
-          "width" to if (video) videoSize.height else null, // upright width (sensor is landscape, 90 hint)
-          "height" to if (video) videoSize.width else null,
-        ),
+      part += 1
+      val segment = mapOf(
+        "sessionId" to sessionId,
+        "index" to index,
+        "uri" to Uri.fromFile(file).toString(),
+        "mediaType" to if (video) "video" else "audio",
+        "startedAtMs" to segmentStartMs.toDouble(),
+        "durationMs" to duration.toDouble().coerceAtLeast(0.0),
+        "width" to if (video) videoSize.height else null, // upright width (sensor is landscape, 90 hint)
+        "height" to if (video) videoSize.width else null,
       )
+      val t = target
+      if (t == null) {
+        ToyamRecorderModule.instance?.emitSegment(segment)
+      } else if (!RecorderShortcut.savePart(this, t, part, segment)) {
+        fail("ERR_SAVE_PART", "Part $part could not be written down")
+        part -= 1
+      }
+      RecorderShortcut.setWaiting(this, true)
+      RecorderShortcut.upload(this)
     } else if (file != null && (!ok || file.length() == 0L || duration == null || duration <= 0)) {
       runCatching { file.delete() } // unusable clip (too short / write failed / no readable duration)
     }
@@ -303,12 +456,21 @@ class RecorderService : Service() {
     finishSegment(emit = true)
     runCatching { cameraDevice?.close() }
     cameraDevice = null
-    recording = false
+    dropPreview()
+    torch = false
     runCatching { wakeLock?.let { if (it.isHeld) it.release() } }
     wakeLock = null
-    ToyamRecorderModule.instance?.emitStopped(sessionId, reason)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE) else @Suppress("DEPRECATION") stopForeground(true)
-    stopSelf()
+    // a start that arrives after `recording` is off has a newer id, keeps the service and reuses these fields
+    val lastId = lastStartId
+    val session = sessionId
+    val tellOperator = target != null && reason != "user"
+    val anyPart = part > 0
+    recording = false
+    ToyamRecorderModule.instance?.emitStopped(session, reason)
+    if (tellOperator) RecorderShortcut.stoppedByItself(this, anyPart)
+    RecorderShortcut.changed()
+    stopSelf(lastId)
   }
 
   private fun fail(code: String, message: String) {
@@ -316,7 +478,8 @@ class RecorderService : Service() {
   }
 
   override fun onDestroy() {
-    if (!stopping) bg.post { finalizeAndStop("destroyed") }
+    if (current === this) current = null
+    if (recording && !stopping) bg.post { finalizeAndStop("destroyed") }
     thread.quitSafely()
     super.onDestroy()
   }
@@ -350,7 +513,53 @@ class RecorderService : Service() {
     @Volatile
     var recording: Boolean = false
 
+    /** What is being recorded, while `recording` (module status(), duty notification). */
+    @Volatile var recordingVideo = false
+    @Volatile var recordingSession = ""
+    @Volatile var recordingShortcut = false
+    @Volatile var startedAtMs = 0L
+
+    private const val MAX_OPEN_TRIES = 5
+
+    @Volatile
+    private var current: RecorderService? = null
+
+    /** Light on while recording video; the camera screen sets it before start and while recording. */
+    @Volatile
+    private var torch = false
+
+    /** The texture of the preview on screen, if any, and its view. */
+    @Volatile
+    private var wantedTexture: SurfaceTexture? = null
+
+    @Volatile
+    private var previewView: WeakReference<RecorderPreviewView>? = null
+
+    fun switchTorch(on: Boolean) {
+      torch = on
+      current?.let { s -> s.bg.post { s.applyTorch() } }
+    }
+
+    fun attachPreview(view: RecorderPreviewView, texture: SurfaceTexture) {
+      previewView = WeakReference(view)
+      wantedTexture = texture
+      current?.let { s -> s.bg.post { s.tellPreviewSize(); s.applyPreview() } }
+    }
+
+    /** `release`: the view is gone, so the texture is freed here, after the camera has let go of it. */
+    fun detachPreview(texture: SurfaceTexture, release: Boolean) {
+      if (wantedTexture === texture) wantedTexture = null
+      val s = current
+      val posted = s != null && s.bg.post {
+        s.applyPreview()
+        if (release) runCatching { texture.release() }
+      }
+      if (!posted && release) runCatching { texture.release() }
+    }
+
     const val ACTION_START = "in.toyaminvestigation.field.REC_START"
+    const val ACTION_SHORTCUT_VIDEO = "in.toyaminvestigation.field.REC_SHORTCUT_VIDEO"
+    const val ACTION_SHORTCUT_AUDIO = "in.toyaminvestigation.field.REC_SHORTCUT_AUDIO"
     const val ACTION_STOP = "in.toyaminvestigation.field.REC_STOP"
     const val EXTRA_SESSION_ID = "sessionId"
     const val EXTRA_VIDEO = "video"

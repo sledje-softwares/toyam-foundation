@@ -2,7 +2,6 @@ import { Redirect, Stack, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, View } from 'react-native';
 import { AuthProvider, useAuth } from '../src/auth';
-import '../src/outbox/background'; // defines the background send task at module scope (5.7)
 import { colors } from '../src/theme';
 import { AppHeader } from '../src/ui/AppHeader';
 import { ConfirmProvider } from '../src/ui/Confirm';
@@ -49,6 +48,7 @@ function Gate() {
       <Stack.Screen name="deleted/[id]" options={{ title: 'Deleted by me' }} />
       <Stack.Screen name="share" options={{ title: 'Send to a case', animation: anim.modal }} />
       <Stack.Screen name="camera" options={{ headerShown: false, animation: anim.modal }} />
+      <Stack.Screen name="record-shortcut" options={{ title: 'Which case is this for?', animation: anim.modal }} />
       <Stack.Screen name="crop" options={{ title: 'Crop recording' }} />
       <Stack.Screen name="duty-start" options={{ title: 'Start duty', animation: anim.modal }} />
       <Stack.Screen name="duty-alert" options={{ headerShown: false }} />

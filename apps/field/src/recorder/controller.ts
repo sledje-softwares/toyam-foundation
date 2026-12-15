@@ -27,6 +27,15 @@ export interface StartOptions extends EncoderSettings {
   outputDir: string;
 }
 
+/** What the service is doing; `shortcut` = started from the "On duty" notification (D91). */
+export interface RecorderStatus {
+  recording: boolean;
+  video: boolean;
+  sessionId: string;
+  startedAtMs: number;
+  shortcut: boolean;
+}
+
 export interface RecorderEngine {
   start(opts: StartOptions): Promise<{ sessionId: string }>;
   stop(): Promise<void>;
@@ -36,6 +45,9 @@ export interface RecorderEngine {
   /** The service stopped (user, or on its own: low storage, camera lost, battery saver). */
   onStopped(cb: (e: { sessionId: string; reason: string }) => void): () => void;
   onError(cb: (e: { code: string; message: string }) => void): () => void;
+  status?(): RecorderStatus;
+  /** A recording was started from the notification. */
+  onStarted?(cb: (s: RecorderStatus) => void): () => void;
 }
 
 export interface RecorderDeps {
@@ -82,6 +94,9 @@ export class RecorderController {
       this.d.engine.onStopped((e) => this.onStopped(e)),
       this.d.engine.onError((e) => this.onError(e)),
     );
+    if (this.d.engine.onStarted) this.subs.push(this.d.engine.onStarted((s) => this.follow(s)));
+    const running = this.d.engine.status?.();
+    if (running) this.follow(running);
   }
 
   snapshot(): RecorderSnapshot {
@@ -118,6 +133,24 @@ export class RecorderController {
       this.d.log(`recorder start: ${e instanceof Error ? e.message : String(e)}`);
       throw e;
     }
+  }
+
+  /**
+   * Show (and let the app stop) a recording started from the notification. Its parts are not handled here: they wait on
+   * disk with their case and go to the outbox through ./shortcut.
+   */
+  private follow(s: RecorderStatus): void {
+    if (!s.recording || !s.shortcut || this.snap.recording) return;
+    this.ctx = null;
+    this.set({
+      recording: true, mode: s.video ? 'video' : 'audio', sessionId: s.sessionId, startedAtMs: s.startedAtMs,
+      queued: 0, dropped: 0, problem: null,
+    });
+  }
+
+  /** Parts of a notification recording reached the outbox. */
+  noteQueued(n: number): void {
+    this.set({ queued: this.snap.queued + n });
   }
 
   /** Stop the session. The current clip is finalised and arrives as a last `onSegment`. */

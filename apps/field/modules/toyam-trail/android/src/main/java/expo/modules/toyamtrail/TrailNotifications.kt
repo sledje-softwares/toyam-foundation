@@ -20,6 +20,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import expo.modules.toyamrecorder.RecorderShortcut
 
 internal object TrailNotifications {
   const val ONGOING_ID = 0x7a11
@@ -84,7 +85,13 @@ internal object TrailNotifications {
       .setShowWhen(false)
       .setCategory(Notification.CATEGORY_SERVICE)
     openApp(ctx, 1)?.let { b.setContentIntent(it) }
-    if (!ending) SosNotifications.addSosAction(ctx, b) // D90: red "SOS" first action (click 1 of 2)
+    if (!ending) {
+      SosNotifications.addSosAction(ctx, b) // D90: red "SOS" first action (click 1 of 2)
+      RecorderShortcut.addActions(ctx, b) // D91: "Video" and "Audio", or "Stop" while recording (3 actions = Android's limit)
+      RecorderShortcut.line(ctx)?.let {
+        b.setStyle(Notification.BigTextStyle().bigText("Sharing your location every 10 minutes\n$it"))
+      }
+    }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
     return b.build()
   }

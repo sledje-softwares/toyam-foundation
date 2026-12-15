@@ -10,6 +10,11 @@
 //   CAMERA) must already be granted — the JS screen asks first.
 // stop() -> null   Finalises the current clip and stops the service.
 // isRecording() -> Boolean
+// setTorch(on)     Light for a video recording; may be called before start, off again when the recording ends.
+// View (default)   RecorderPreviewView: live picture of the running video recording (black when there is none).
+// status() -> { recording, video, sessionId, startedAtMs, shortcut, caseId?, taskId?, label? } (the last three = the notification's case)
+// D91 (RecorderShortcut.kt): setShortcut(caseId?, taskId?, label?, openUrl?), shortcutParts() -> JSON notes,
+//   ackShortcutPart(name), clearShortcut(), uploadsDone(). Event onStarted (status()) for a start from the notification.
 // Events: onSegment { sessionId, index, uri, mediaType, startedAtMs, durationMs, width, height } for each finished
 //   clip; onStopped { sessionId, reason } ('user' = the operator stopped, anything else = the service gave up);
 //   onError { code, message }.
@@ -43,7 +48,7 @@ class ToyamRecorderModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("ToyamRecorder")
 
-    Events("onSegment", "onStopped", "onError", "onPlayerEnded")
+    Events("onSegment", "onStarted", "onStopped", "onError", "onPlayerEnded")
 
     OnCreate { instance = this@ToyamRecorderModule }
     OnDestroy {
@@ -110,6 +115,27 @@ class ToyamRecorderModule : Module() {
 
     Function("isRecording") { RecorderService.recording }
 
+    Function("setTorch") { on: Boolean -> RecorderService.switchTorch(on) }
+
+    View(RecorderPreviewView::class) {}
+
+    // ---- D91 recording from the "On duty" notification (RecorderShortcut) ----
+
+    Function("status") {
+      val t = context()?.let { RecorderShortcut.target(it) }
+      status() + mapOf("caseId" to t?.caseId, "taskId" to t?.taskId, "label" to t?.label)
+    }
+    AsyncFunction("setShortcut") { caseId: String?, taskId: String?, label: String?, openUrl: String? ->
+      context()?.let { ctx ->
+        val t = if (caseId != null && taskId != null) RecorderShortcut.Target(caseId, taskId, label ?: "") else null
+        RecorderShortcut.setTarget(ctx, t, openUrl)
+      }
+    }
+    AsyncFunction("shortcutParts") { context()?.let { RecorderShortcut.parts(it) } ?: emptyList<String>() }
+    AsyncFunction("ackShortcutPart") { name: String -> context()?.let { RecorderShortcut.ackPart(it, name) } }
+    AsyncFunction("clearShortcut") { context()?.let { RecorderShortcut.clear(it) } }
+    Function("uploadsDone") { context()?.let { RecorderShortcut.setWaiting(it, false) } }
+
     AsyncFunction("start") { options: Map<String, Any?>, promise: Promise ->
       val ctx = context()
       if (ctx == null) {
@@ -164,9 +190,18 @@ class ToyamRecorderModule : Module() {
     runCatching { mp.release() }
   }
 
+  private fun status(): Map<String, Any> = mapOf(
+    "recording" to RecorderService.recording,
+    "video" to RecorderService.recordingVideo,
+    "sessionId" to RecorderService.recordingSession,
+    "startedAtMs" to RecorderService.startedAtMs.toDouble(),
+    "shortcut" to RecorderService.recordingShortcut,
+  )
+
   // ---- called by RecorderService (any thread) to deliver events to JS on the main thread ----
 
   fun emitSegment(map: Map<String, Any?>) = main.post { runCatching { sendEvent("onSegment", map) } }
+  fun emitStarted() = main.post { runCatching { sendEvent("onStarted", status()) } }
   fun emitStopped(sessionId: String, reason: String) =
     main.post { runCatching { sendEvent("onStopped", mapOf("sessionId" to sessionId, "reason" to reason)) } }
   fun emitError(code: String, message: String) =

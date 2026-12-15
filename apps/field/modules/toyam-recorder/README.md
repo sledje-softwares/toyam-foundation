@@ -22,12 +22,21 @@ the module is missing (Expo Go, web, an older build), and the record screen then
 | `start(options)` → `{ sessionId }` | Starts `RecorderService` in the foreground. `options`: `{ video, audio, segmentMs, videoShortEdge, videoBitrate, videoFrameRate, audioBitrate, audioSampleRate, audioChannels, outputDir (file:// cache folder), notifTitle, notifBody }`. RECORD_AUDIO (and, for video, CAMERA) must already be granted — the JS screen asks first. |
 | `stop()` → `null` | Finalises the current clip and stops the service. |
 | `isRecording()` → `Boolean` | The service's live flag. |
+| `setTorch(on)` | Light for a video recording; may be set before `start`, off again when the recording ends. |
+| default view | `RecorderPreviewView` (JS: `src/recorder/RecorderPreview.tsx`): live picture of the running video recording, fitted, not cropped. Mount it only while recording (expo-camera must be unmounted: one user of the lens at a time). |
 
 Events: `onSegment { sessionId, index, uri, mediaType, startedAtMs, durationMs, width, height }` per finished clip
 (`durationMs` is the media duration read from the finished file with `MediaMetadataRetriever`, not the wall clock: D86
 lays parts end to end by it; a file whose duration cannot be read is deleted and not emitted);
 `onStopped { sessionId, reason }` (`'user'` = the operator stopped; anything else — `camera_lost`, `error`,
 `destroyed` — the service gave up); `onError { code, message }`.
+
+### From the "On duty" notification (D91, `RecorderShortcut.kt`)
+
+`toyam-trail` depends on this module: its notification calls `RecorderShortcut.addActions`. `status()` (also: what is
+being recorded and the notification's case), `setShortcut(caseId?, taskId?, label?, openUrl?)`, `shortcutParts()` (JSON
+notes of parts waiting on disk), `ackShortcutPart(name)`, `clearShortcut()` (sign-out), `uploadsDone()`; event
+`onStarted`. `RecorderUploadService` runs the JS task `ToyamRecorderUpload` after every part of any recording.
 
 ### Playback (D86, crop screen and recording bubbles)
 
@@ -47,8 +56,9 @@ Event `onPlayerEnded {}` when the loaded file played to its end.
 ## How a clip is made
 
 - **Audio:** `MediaRecorder` — AAC in MP4 (`.m4a`, `audio/mp4`), mono, 44.1 kHz, ~128 kbit/s.
-- **Video + audio:** `MediaRecorder` (H.264 + AAC MP4) fed by a Camera2 capture session (back camera, no preview surface
-  — background-capable). Short edge ≈ 720, ~2.5 Mbit/s, 30 fps, `setOrientationHint(90)`. At these settings the D74
+- **Video + audio:** `MediaRecorder` (H.264 + AAC MP4) fed by a Camera2 capture session (back camera; the preview
+  view is an optional second target, dropped when the app goes to the background, and the clip goes on without it;
+  opening the camera is retried up to 5 times before the first clip, while expo-camera lets go of it). Short edge ≈ 720, ~2.5 Mbit/s, 30 fps, `setOrientationHint(90)`. At these settings the D74
   `toyam-media` pipeline keeps the clip byte for byte (≤ 3 Mbit/s) and only adds a poster frame — no re-compression.
 - **Clip rotation:** `setMaxDuration(segmentMs)` → `MEDIA_RECORDER_INFO_MAX_DURATION_REACHED` → finalise, emit, start
   the next clip. There is a sub-second gap between clips (for video the capture session is rebuilt); acceptable for
@@ -68,6 +78,16 @@ Never compiled or run in this session (no Gradle build), like `toyam-media`. On 
 - **Video:** a hand-held portrait recording plays **upright** in the thread and on the office web, and its poster frame
   is upright (tune `setOrientationHint` per the result); clips are ≤ 720 short edge and kept byte for byte (no
   re-compression in `toyam-media`); the camera foreground-service type is accepted on Android 14+.
+- **Notification bar (D91):** on duty, SOS + Video + Audio all show (Samsung, Xiaomi; expanded notification). Video and
+  Audio start with the app open, in the background, swiped away from recents, and from the lock screen; the buttons turn
+  into Stop and back; parts of a 3-minute recording reach the thread with the app swiped away; airplane mode while
+  recording, then back online: all parts arrive; first tap without the microphone permission opens the app, asks and
+  starts; SOS still works while recording, and its "Send SOS?" question is not replaced when a recording starts or stops;
+  opening the camera screen during a notification video shows its picture; crop such a recording.
+- **Camera screen slider (2026-12-15):** Video starts within ~1 s of the tap and the picture is upright, not stretched;
+  lock the phone / switch apps while recording video and come back: the picture returns and the clip around the switch
+  plays; torch on before and during a recording; after Stop the photo preview comes back and photos work; 3+ minutes
+  (clip rotation) with the preview on.
 - **Permissions:** first start prompts for the microphone (and camera for video) and POST_NOTIFICATIONS on Android 13+;
   denying leaves a clean "cannot start" message and no stuck service.
 - **Lifecycle:** killing the app mid-recording stops the service and leaves the clips recorded so far queued (they are

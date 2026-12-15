@@ -10,10 +10,11 @@
 import { useCameraPermissions } from 'expo-camera';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Animated, PermissionsAndroid, Platform, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Animated, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCaptureContext } from '../src/capture/useCaptureContext';
 import { NO_TASK_TEXT } from '../src/capture/item';
+import { ensureMicrophone, ensureRecordingNotification } from '../src/recorder/permissions';
 import {
   clipsLine, estimateClipMb, formatElapsed, RECORDER_TEXT, type RecordMode,
 } from '../src/recorder/session';
@@ -70,27 +71,10 @@ export default function Record() {
     return () => loop.stop();
   }, [recording, reduced, pulse]);
 
-  async function ensureAudio(): Promise<boolean> {
-    try {
-      const res = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-      return res === PermissionsAndroid.RESULTS.GRANTED;
-    } catch {
-      return false;
-    }
-  }
-
   async function ensureCamera(): Promise<boolean> {
     if (perm?.granted) return true;
     const res = await requestPerm().catch(() => null);
     return res?.granted ?? false;
-  }
-
-  async function ensureNotifications(): Promise<void> {
-    // Android 13+: the ongoing recording notification needs POST_NOTIFICATIONS. The service runs either way; this only
-    // makes the notification visible. Best effort — never blocks recording.
-    if (Platform.OS === 'android' && typeof Platform.Version === 'number' && Platform.Version >= 33) {
-      await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS).catch(() => undefined);
-    }
   }
 
   async function start() {
@@ -99,7 +83,7 @@ export default function Record() {
     setStarting(true);
     setPermNote(null);
     try {
-      if (!(await ensureAudio())) {
+      if (!(await ensureMicrophone())) {
         setPermNote(RECORDER_TEXT.cannotStart);
         return;
       }
@@ -107,7 +91,7 @@ export default function Record() {
         setPermNote(RECORDER_TEXT.cannotStart);
         return;
       }
-      await ensureNotifications();
+      await ensureRecordingNotification();
       await controller.start(mode, { caseId: caseId!, taskId: openTaskId, categoryCode, checklistItemId: null });
       haptic.success();
     } catch {

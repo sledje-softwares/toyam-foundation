@@ -1,5 +1,5 @@
 // Local Expo module (autolinked from apps/field/modules): background audio / video recording with a foreground
-// service (MediaRecorder + Camera2). No extra dependencies — only the Android framework. The manifest entries
+// service (MediaRecorder + Camera2). The manifest entries
 // (the <service> and the recording permissions) are added by the config plugin plugins/with-recorder.js.
 plugins {
   id 'com.android.library'
@@ -15,4 +15,9 @@ android {
     versionCode 1
     versionName "0.1.0"
   }
+}
+
+dependencies {
+  // HeadlessJsTaskService (RecorderUploadService); the version is the app's React Native
+  implementation 'com.facebook.react:react-android'
 }

@@ -84,7 +84,9 @@ internal object SosSender {
   private var fixInFlight = false
   private var lastOwnFixTry = 0L
   private var looping = false
-  private var armed = false
+  @Volatile
+  var armed = false
+    private set
   private var lastNotifiedKey: String? = null
   private var netCallback: ConnectivityManager.NetworkCallback? = null
   private var wakeLock: PowerManager.WakeLock? = null

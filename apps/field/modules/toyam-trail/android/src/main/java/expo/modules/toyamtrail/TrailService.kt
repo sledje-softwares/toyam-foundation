@@ -64,6 +64,7 @@ import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import expo.modules.toyamrecorder.RecorderShortcut
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -92,6 +93,10 @@ class TrailService : Service() {
     sendExec = Executors.newSingleThreadExecutor()
     store = TrailStore.get(this)
     instance = this
+    // D91: the Video / Audio buttons follow the recorder; an open "Send SOS?" question is never replaced
+    RecorderShortcut.onChanged = {
+      bg.post { if (running && !ending && !SosSender.armed) TrailNotifications.updateOngoing(this, ending = false) }
+    }
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -134,7 +139,10 @@ class TrailService : Service() {
 
   override fun onDestroy() {
     running = false
-    if (instance === this) instance = null
+    if (instance === this) {
+      instance = null
+      RecorderShortcut.onChanged = null
+    }
     unregisterAll()
     cancelAlarm()
     releaseWake()
@@ -280,6 +288,7 @@ class TrailService : Service() {
     if (ending || !store.onDuty) return
     scheduleAlarm() // first, so a failed tick does not end the chain
     scheduleSosTick()
+    RecorderShortcut.uploadIfWaiting(this) // D91: another try every 10 minutes for parts not sent yet
     acquireWake()
     val now = System.currentTimeMillis()
     when {
@@ -436,7 +445,10 @@ class TrailService : Service() {
     val cm = getSystemService(ConnectivityManager::class.java) ?: return
     val cb = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) {
-        bg.post { if (store.queued() > 0) send { } }
+        bg.post {
+          if (store.queued() > 0) send { }
+          RecorderShortcut.uploadIfWaiting(this@TrailService) // D91: recorded parts waited for the network
+        }
       }
     }
     runCatching { cm.registerDefaultNetworkCallback(cb); netCallback = cb }

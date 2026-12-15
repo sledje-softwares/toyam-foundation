@@ -9,7 +9,7 @@ import {
   isUuid, usableSegment, type RawSegment,
 } from './session';
 import { buildSegmentFile, buildSegmentItem, partDurationMs, segmentSandboxName, type SegmentContext } from './segment';
-import { RecorderController, type RecorderEngine, type RecorderIo, type StartOptions } from './controller';
+import { RecorderController, type RecorderEngine, type RecorderIo, type RecorderStatus, type StartOptions } from './controller';
 
 const CTX: SegmentContext = { caseId: 'case-1', taskId: 'task-1', categoryCode: 'DMG', checklistItemId: null };
 
@@ -163,6 +163,18 @@ class FakeEngine implements RecorderEngine {
   onError(cb: (e: { code: string; message: string }) => void) {
     this.errCb.push(cb);
     return () => {};
+  }
+  state: RecorderStatus = { recording: false, video: false, sessionId: '', startedAtMs: 0, shortcut: false };
+  private startCb: ((s: RecorderStatus) => void)[] = [];
+  status() {
+    return this.state;
+  }
+  onStarted(cb: (s: RecorderStatus) => void) {
+    this.startCb.push(cb);
+    return () => {};
+  }
+  emitStarted(s: RecorderStatus) {
+    for (const cb of this.startCb) cb(s);
   }
   emit(s: RawSegment) {
     for (const cb of this.segCb) cb(s);
@@ -428,5 +440,33 @@ describe('controller: recording id and part numbers (D86)', () => {
     expect(partDurationMs(99_999_999)).toBe(3_600_000);
     expect(isUuid(UUID)).toBe(true);
     expect(isUuid('sess-1')).toBe(false);
+  });
+});
+
+describe('controller: recording started from the notification (D91)', () => {
+  const running: RecorderStatus = { recording: true, video: true, sessionId: 's', startedAtMs: 5000, shortcut: true };
+
+  it('shows it, counts its parts and lets the app stop it', async () => {
+    const engine = new FakeEngine();
+    const { controller, enqueued } = makeController(engine, makeIo().io);
+    engine.emitStarted(running);
+    expect(controller.snapshot()).toMatchObject({ recording: true, mode: 'video', startedAtMs: 5000 });
+    controller.noteQueued(2);
+    expect(controller.snapshot().queued).toBe(2);
+    engine.recording = true;
+    await controller.stop();
+    expect(engine.recording).toBe(false);
+    engine.emitStopped('user');
+    expect(controller.snapshot()).toMatchObject({ recording: false, problem: null });
+    expect(enqueued).toHaveLength(0); // its parts come through ./shortcut
+  });
+
+  it('is picked up when the app opens while it runs, and blocks a second start', async () => {
+    const engine = new FakeEngine();
+    engine.state = running;
+    const { controller } = makeController(engine, makeIo().io);
+    expect(controller.snapshot().recording).toBe(true);
+    await controller.start('audio', CTX);
+    expect(engine.started).toHaveLength(0);
   });
 });

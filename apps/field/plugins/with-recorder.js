@@ -5,7 +5,8 @@
 //   - RECORD_AUDIO (not in app.json's permissions; the app is otherwise mic-free), FOREGROUND_SERVICE and the
 //     microphone / camera foreground-service types (Android 14 requires a type per service), POST_NOTIFICATIONS (the
 //     ongoing recording notification on Android 13+), WAKE_LOCK (keep the CPU awake for audio while the screen is off);
-//   - the RecorderService declaration with foregroundServiceType="camera|microphone".
+//   - the RecorderService declaration with foregroundServiceType="camera|microphone";
+//   - RecorderUploadService (D91), the plain service that runs the JS upload task after each recorded part.
 // CAMERA is already granted via app.json.
 const { withAndroidManifest } = require('expo/config-plugins');
 
@@ -18,6 +19,7 @@ const PERMISSIONS = [
   'android.permission.WAKE_LOCK',
 ];
 const SERVICE_NAME = 'expo.modules.toyamrecorder.RecorderService';
+const UPLOAD_SERVICE_NAME = 'expo.modules.toyamrecorder.RecorderUploadService';
 
 module.exports = function withRecorder(config) {
   return withAndroidManifest(config, (cfg) => {
@@ -39,6 +41,9 @@ module.exports = function withRecorder(config) {
             'android:foregroundServiceType': 'camera|microphone',
           },
         });
+      }
+      if (!app.service.some((svc) => svc.$ && svc.$['android:name'] === UPLOAD_SERVICE_NAME)) {
+        app.service.push({ $: { 'android:name': UPLOAD_SERVICE_NAME, 'android:exported': 'false' } });
       }
     }
     return cfg;

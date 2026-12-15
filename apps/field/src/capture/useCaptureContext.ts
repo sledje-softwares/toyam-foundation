@@ -42,6 +42,11 @@ export async function cachedCategoryName(caseId: string, code: string | null): P
   }
 }
 
+/** The operator's open task on the case from the last good context (works offline); null if unknown. */
+export async function cachedOpenTaskId(caseId: string): Promise<string | null> {
+  return (await readCache())[caseId]?.taskId ?? null;
+}
+
 export function clearCaptureContext(): void {
   memory = {};
   try {

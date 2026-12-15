@@ -19,6 +19,8 @@ android {
 }
 
 dependencies {
+  // D91: the Video / Audio buttons of the "On duty" notification (RecorderShortcut)
+  implementation project(':toyam-recorder')
   // Fused location provider (getCurrentLocation with CurrentLocationRequest + Priority). 21.0.1 is the version
   // expo-location already pulls in (`api` dependency), so the app resolves one copy.
   implementation 'com.google.android.gms:play-services-location:21.0.1'

@@ -34,6 +34,7 @@ import { getDeleteQueue } from '../deletes/runtime';
 import { getPdfQueue } from '../pdfs/runtime';
 import { getCropQueue, getRetained } from '../recording/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
+import { clearShortcut, drainShortcut, noteOpenTasksForShortcut, settleRecorder } from '../recorder/shortcutRuntime';
 import { endDutyForSignOut } from '../trail/native';
 
 interface DrainState {
@@ -90,6 +91,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const [freeBytes, setFreeBytes] = useState<number | null>(null);
   const [banner, setBanner] = useState<NonNullable<ReturnType<typeof promptView>> | null>(null);
   const [names, setNames] = useState<Record<string, CaseName | undefined>>({});
+  const namesRef = useRef(names);
+  useEffect(() => { namesRef.current = names; }, [names]);
   const [syncedAt, setSynced] = useState<Record<string, string>>({});
   const [drainState, setDrain] = useState<DrainState | null>(null);
   const [cache, setCache] = useState<CaseCache | null>(null);
@@ -173,6 +176,14 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     return () => { live = false; };
   }, [userId, outbox]);
 
+  // D91: parts recorded from the notification, in case the upload task did not get to them
+  useEffect(() => {
+    if (!outbox) return;
+    void drainShortcut();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') void drainShortcut(); });
+    return () => sub.remove();
+  }, [outbox]);
+
   // outbox events: all_sent (6), auth_blocked / drain_closed / reactivated (10)
   useEffect(() => {
     if (!outbox) return;
@@ -215,6 +226,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
       const st = await server.status();
       if (st.state === 'active') { setDrain(null); return; }
       if (st.state === 'closed') return void (await closeDrain(o));
+      await settleRecorder(); // D91: a running recording ends here and its parts are sent like the rest
       o.useServer(server, 'drain');
       setDrain((p) => ({ phase: 'draining', startTotal: p?.startTotal ?? 0, closedSent: undefined }));
       void o.sendNow();
@@ -230,6 +242,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     await endDutyForSignOut(); // D89: duty ends first; the service still sends recorded points with its own credential copy
     const sent = Math.max(0, drainStartRef.current - left);
     try { await (await drainClient())?.finish(left); } catch { /* wipe anyway */ }
+    await settleRecorder();
+    await clearShortcut();
     await o.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {}); // file comments are not drained (D54)
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // nor file deletes (D80): the files stay in the case
@@ -283,6 +297,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
 
   const signOutNow = useCallback(async () => {
     await endDutyForSignOut(); // D89: sign-out ends duty first (records duty_end; queued points are still sent)
+    await clearShortcut();
     if (outbox) await outbox.wipe();
     await getCommentQueue().then((q) => q.wipe()).catch(() => {});
     await getDeleteQueue().then((q) => q.wipe()).catch(() => {}); // D80: unsent deletes are dropped (files stay in the case)
@@ -300,7 +315,8 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   }, [outbox, cache]);
 
   const requestSignOut = useCallback(async () => {
-    const v = signOutView(snapRef.current.items);
+    await settleRecorder(); // D91: what is being recorded counts as unsent
+    const v = signOutView(outbox?.snapshot().items ?? snapRef.current.items);
     if (!v.allowed) {
       Alert.alert(v.title, v.body, [
         { text: 'Send now', onPress: () => void outbox?.sendNow() },
@@ -328,6 +344,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
   const setActiveThread = useCallback((id: string | null) => { activeThread.current = id; }, []);
   const finishDrain = useCallback(() => { closing.current = false; setDrain(null); }, []);
   const applyOpenTasks = useCallback(async (open: OpenTask[]) => {
+    void noteOpenTasksForShortcut(open, (id) => namesRef.current[id]?.title ?? namesRef.current[id]?.case_ref ?? '');
     if (!outbox || !cache) return;
     const held = new Set(snapRef.current.items.filter((i) => i.state === 'held').map((i) => i.case_id));
     const known = await cache.getKnownTasks();

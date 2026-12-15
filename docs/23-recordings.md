@@ -58,6 +58,28 @@ one recording:
 - The recording timeline is the parts laid end to end: part *n* starts at the sum of the durations of parts 1…n-1.
   The sub-second gaps between parts are ignored.
 
+### From the notification bar (D91, 2026-12-15)
+
+> User: "the exact place where the sos is built to be activated in shortcut, we needed to have a video recording and a
+> audio recording switch to be present there"
+
+- The ongoing "On duty" notification (D89) carries **SOS**, **Video**, **Audio** (three buttons is Android's limit). A
+  tap starts recording without opening the app; while anything records, Video / Audio become one **Stop video** /
+  **Stop audio** button. The recorder's own notification (with Stop) and Android's microphone / camera dots show as
+  always: never hidden. Off duty there is no such notification, so no buttons (same as SOS).
+- **Which case:** the case opened last in the app while it has an open task, else the only case with an open task. The
+  expanded notification names it ("Video and audio go to Asha Verma"). Not clear, or microphone / camera not allowed
+  yet → the tap opens the app (`/record-shortcut`), which asks and then starts. Recordings from here have no checklist
+  category.
+- **Parts never depend on the app being open:** each finished part is saved in the app's private files with a note
+  (recording, part number, case, task) and stays until the outbox has its own copy. After every part a headless JS task
+  (`RecorderUploadService` → `src/recorder/uploadTask.ts`) puts it on the outbox and sends it, also with the app closed
+  or the screen off. No network → it waits; tried again when the network is back, every 10 minutes on duty, by the
+  15-minute background task and whenever the app opens. Cropping (§2) works as for any recording.
+- Signing out stops a running recording and counts its parts as unsent files (sign-out refuses until they are sent).
+- Code: `modules/toyam-recorder` `RecorderShortcut.kt`, `RecorderUploadService.kt`; `modules/toyam-trail`
+  `TrailNotifications.kt`; `src/recorder/shortcut.ts` (tested), `shortcutRuntime.ts`; app entry `apps/field/index.js`.
+
 ## 2. Cropping on the phone
 
 - Where: the operator's own recording in the case thread (one bubble per recording, parts grouped) → **Crop**.

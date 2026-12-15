@@ -1,4 +1,4 @@
-// Android background sending (thin, untested). Imported once at module scope (app/_layout.tsx):
+// Android background sending (thin, untested). Imported at module scope by the entry file (index.js):
 // TaskManager tasks must be defined before React mounts. expo-background-task schedules a
 // WorkManager job; each run drains what it can and returns.
 import * as BackgroundTask from 'expo-background-task';
@@ -7,12 +7,14 @@ import { getCommentQueue } from '../comments/runtime';
 import { getDeleteQueue } from '../deletes/runtime';
 import { getPdfQueue } from '../pdfs/runtime';
 import { getCropQueue } from '../recording/runtime';
+import { drainShortcut } from '../recorder/shortcutRuntime';
 import { getOutbox } from './runtime';
 
 export const OUTBOX_TASK = 'toyam-outbox-send';
 
 TaskManager.defineTask(OUTBOX_TASK, async () => {
   try {
+    await drainShortcut(); // D91: parts recorded from the notification while the app was closed
     const outbox = await getOutbox();
     await outbox.run();
     // file comments (D54) wait in their own queue; best effort, the outbox result decides
