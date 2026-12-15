@@ -2,7 +2,8 @@
 // user's evidence files. Contract: ./README.md.
 //
 //   POST /functions/v1/evidence-upload   Authorization: Bearer <signed-in user's access token>
-//   body { task_id, case_id, files: [{ sha256, size, mime, device_captured_at }] }
+//   body { task_id, case_id, files: [{ sha256, size, mime, device_captured_at }] }            field app
+//   body { scope: "case", case_id, files: [{ sha256, size, mime, copies }] }                  office web (D92)
 //
 // Every check runs with the caller's own JWT (can_upload_evidence_at, evidence_upload_target); no
 // service-role key is used. The R2 secret signs URLs only and is never returned or logged.

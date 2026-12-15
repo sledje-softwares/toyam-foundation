@@ -12,6 +12,7 @@ import { ocrDisplay } from "@/lib/ocr-display";
 import { toFileComments } from "@/lib/evidence-comments";
 import { aiTextFromLabels, compiledPages, isMissingColumn, parseVideoMedia, type EvidenceItem } from "@/lib/evidence-item";
 import { orderedCategories, parseFrom, parseShow, parseView, type CategoryRef } from "@/lib/evidence-groups";
+import { AddFirstFiles } from "@/components/evidence/add-files";
 import { EvidenceBoard } from "@/components/evidence/evidence-board";
 import { correctLabels, setRelevance } from "@/app/(app)/reports/[caseRef]/actions";
 import { DeletedByOperator, type DeletedFile } from "@/components/evidence/deleted-by-operator";
@@ -199,11 +200,13 @@ export default async function CaseEvidencePage({
 
   if (finalError) return <ErrorState what="The evidence list" />;
   const canEdit = canManageCase(me.role, c.office_owner_id, me.id);
+  const canAdd = canEdit && c.status !== "closed" && c.status !== "cancelled"; // D92, also checked by the database
   const deletedSection = <DeletedByOperator files={deleted} caseRef={c.case_ref} canRestore={canEdit} restore={restoreEvidenceAction} />;
   if (items.length === 0 && required.length === 0)
     return (
       <>
         <EmptyState title="No files yet" />
+        {canAdd && <AddFirstFiles caseId={c.id} caseRef={c.case_ref} categories={labelOptions} />}
         {deletedSection}
       </>
     );
@@ -215,8 +218,10 @@ export default async function CaseEvidencePage({
         order={order}
         required={required}
         initial={{ from: parseFrom(first(sp.from)), show: parseShow(first(sp.show)), view: parseView(first(sp.view)) }}
+        caseId={c.id}
         caseRef={c.case_ref}
         canEdit={canEdit}
+        canAdd={canAdd}
         labelOptions={labelOptions}
         actions={{ setRelevance, correctLabels }}
         locationFlags={locChecks.flags}

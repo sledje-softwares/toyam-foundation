@@ -72,7 +72,9 @@ export function ModalDialog({
       aria-describedby={description && !bare ? descId : undefined}
       data-dialog={center ? "center" : undefined}
       onKeyDown={onKeyDown}
-      onClose={() => {
+      onClose={(e) => {
+        // React passes the close of a dialog opened inside this one up to here: that one closed, not this.
+        if (e.target !== e.currentTarget) return;
         onClose();
         const el = returnTo.current;
         if (el && document.contains(el)) el.focus();

@@ -55,6 +55,7 @@ export function ReportWorkspace({
   initialKey,
   editable,
   filesEditable,
+  canAddFiles,
   files,
   sectionPanels,
   labelOptions,
@@ -71,6 +72,8 @@ export function ReportWorkspace({
   initialKey: string | null;
   editable: boolean;
   filesEditable: boolean;
+  /** D92: add files from the computer. */
+  canAddFiles: boolean;
   files: PanelFile[];
   sectionPanels: Record<string, SectionPanel>;
   labelOptions: { id: string; name: string }[];
@@ -273,8 +276,10 @@ export function ReportWorkspace({
       sectionTitle={section.title}
       categories={panelData?.categories ?? []}
       panel={panel}
+      caseId={caseId}
       caseRef={caseRef}
       editable={filesEditable}
+      canAdd={canAddFiles}
       labelOptions={labelOptions}
       actions={{ setRelevance: actions.setRelevance, correctLabels: actions.correctLabels }}
       locationFlags={locationFlags}

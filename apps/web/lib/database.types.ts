@@ -3417,6 +3417,12 @@ isOneToOne: false
 "ocr_wanted":
 { Args: { "p_evidence_id": string }; Returns: boolean
                            },
+"office_upload_target":
+{ Args: { "p_case_id": string,"p_sha256": (string)[] }; Returns: Json
+                           },
+"post_office_files":
+{ Args: { "p_case_id": string,"p_category_id"?: string,"p_client_message_id": string,"p_items": Json,"p_note"?: string,"p_visibility": string }; Returns: Json
+                           },
 "post_staff_note":
 { Args: { "p_body": string,"p_case_id": string,"p_client_message_id": string,"p_reply_to"?: string }; Returns: string
                            },

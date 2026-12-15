@@ -98,6 +98,26 @@ exactly like a photo's copy, as a `derivatives` entry with `width: 512` and the 
 is either a plain list of recorded widths (a photo; the answer before D74) or `{ "evidence_type": "photo" | "video",
 "widths": [...] }` (`copyRule` in `_shared/evidence-upload/logic.ts`; any other type or shape is `skipped`).
 
+## Files added by office staff (`scope: "case"`, D92)
+
+The office web app (server action, staff member's own JWT) adds files to a case without a task:
+
+```
+{ "scope": "case", "case_id": uuid,
+  "files": [ { "sha256": 64 hex, "size": bytes, "mime": "image/jpeg",
+               "copies": [ { "width": 512 | 1024, "sha256": 64 hex (of the copy), "size": bytes } ] } ] }   1–30 files
+```
+
+- `office_upload_target(case_id, sha256[])` decides with the caller's JWT: staff in scope (D44) and the case not closed
+  or cancelled, else 403 `forbidden` with a message for the person. It also names the files the case already holds.
+- Keys: `cases/{case_id}/files/{sha256}.{ext}`; copies `derived/{case_id}/{sha256}/w{width}-{copy_sha256}.jpg`. A photo
+  takes a 512 and a 1024 copy, a video its 512 poster frame, other types none.
+- Types: the table below plus `doc`, `docx`, `xls`, `xlsx` (25 MB; `OFFICE_MIME_EXT` in `_shared/evidence-upload/office.ts`,
+  same list in `private.office_file_type()`). They are download-only in `evidence-view`.
+- The answer lists per file `upload` (url, headers, `copies[]` each with url and headers) or `already_stored`.
+- After every PUT the app calls `post_office_files()`, which records files, copies, label and message in one step.
+- The browser PUTs to R2 directly: the bucket needs the CORS rule in `config/r2-cors.json`.
+
 ## Errors `{ok:false, error:{code, message, field?}}`
 
 | Status | `code` | Outbox class |

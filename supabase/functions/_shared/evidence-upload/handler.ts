@@ -4,7 +4,8 @@
 // may upload (can_upload_evidence_at, evidence_upload_target); this layer validates, maps errors and
 // presigns R2 PUTs bound to each file's SHA-256, size and type.
 import { copyRule, type DbErrorLike, type Failure, fail, mapDbError, parseRequest, type UploadRequest } from './logic.ts';
-import { derivativeKey, evidenceKey, presignEvidencePut, type R2Config } from '../r2/presign.ts';
+import { isOfficeRequest, type OfficeRequest, parseOfficeRequest } from './office.ts';
+import { caseFileKey, derivativeKey, evidenceKey, presignEvidencePut, type R2Config } from '../r2/presign.ts';
 
 export const MAX_BODY_CHARS = 64_000;
 
@@ -44,13 +45,19 @@ export async function handleEvidenceUpload(
   } catch {
     return err(fail(400, 'invalid_body', 'Send a JSON object.'));
   }
+  const notConfigured = (): Reply => {
+    gw.logError('R2 is not configured');
+    return err(fail(503, 'storage_not_configured', 'File storage is not available. Try again later.'));
+  };
+  if (isOfficeRequest(body)) {
+    const office = parseOfficeRequest(body);
+    if (!office.ok) return err(office.failure);
+    return r2 ? handleOffice(office.value, uid, gw, r2, now()) : notConfigured();
+  }
   const parsed = parseRequest(body);
   if (!parsed.ok) return err(parsed.failure);
   const req = parsed.value;
-  if (!r2) {
-    gw.logError('R2 is not configured');
-    return err(fail(503, 'storage_not_configured', 'File storage is not available. Try again later.'));
-  }
+  if (!r2) return notConfigured();
 
   const call = async (fn: string, args: Record<string, unknown>): Promise<{ data: unknown } | Reply> => {
     const { data, error } = await gw.rpc(fn, args);
@@ -147,4 +154,37 @@ async function handleDerivatives(
     derivatives.push({ ...base, status: 'upload', storage_path, method: 'PUT', ...put });
   }
   return { status: 200, body: { ok: true, case_id: req.case_id, files: [], derivatives } };
+}
+
+/**
+ * Files office staff add to a case from their computer (D92): no task and no capture window; office_upload_target()
+ * checks the caller's scope (D44) and the case's status. Files and their copies are signed together.
+ */
+async function handleOffice(req: OfficeRequest, uid: string, gw: Gateway, r2: R2Config, at: Date): Promise<Reply> {
+  const { data, error } = await gw.rpc('office_upload_target', { p_case_id: req.case_id, p_sha256: req.files.map((f) => f.sha256) });
+  if (error) {
+    // 55000: closed / cancelled case; the database's message is written for people
+    if (error.code === '55000' || error.code === '42501') return err(fail(403, 'forbidden', error.message ?? 'You cannot add files to this case.'));
+    const f = mapDbError(error);
+    if (f.status >= 500) gw.logError(`office_upload_target failed: ${error.code ?? 'unknown'} user ${uid} case ${req.case_id}`);
+    return err(f);
+  }
+  const row = data as { case_id?: unknown; stored_sha256?: unknown } | null;
+  if (!row || row.case_id !== req.case_id || !Array.isArray(row.stored_sha256)) {
+    gw.logError(`office_upload_target gave no answer: user ${uid} case ${req.case_id}`);
+    return err(fail(502, 'upstream_error', 'Something went wrong. Try again later.'));
+  }
+  const stored = new Set(row.stored_sha256 as string[]);
+  const files = await Promise.all(req.files.map(async (f) => {
+    const storage_path = caseFileKey(req.case_id, f.sha256, f.ext);
+    if (stored.has(f.sha256)) return { sha256: f.sha256, status: 'already_stored', storage_path };
+    const put = await presignEvidencePut(r2, storage_path, f.sha256, at, { contentLength: f.size, contentType: f.mime });
+    const copies = await Promise.all(f.copies.map(async (c) => {
+      const path = derivativeKey(req.case_id, f.sha256, c.width, c.sha256);
+      return { width: c.width, sha256: c.sha256, storage_path: path, method: 'PUT',
+        ...(await presignEvidencePut(r2, path, c.sha256, at, { contentLength: c.size, contentType: 'image/jpeg' })) };
+    }));
+    return { sha256: f.sha256, status: 'upload', storage_path, method: 'PUT', ...put, copies };
+  }));
+  return { status: 200, body: { ok: true, case_id: req.case_id, files } };
 }

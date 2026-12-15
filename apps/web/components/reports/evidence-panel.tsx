@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { ActionResult, PanelFile } from "@/lib/reports";
 import type { EvidenceItem } from "@/lib/evidence-item";
 import { panelEvidenceGroups } from "@/lib/evidence-groups";
+import { AddFilesButton, useAddFiles } from "@/components/evidence/add-files";
 import { EvidenceGroup, MissingSlots } from "@/components/evidence/evidence-tile";
 import { EvidenceViewer, useViewerList } from "@/components/evidence/evidence-viewer";
 import { TILE_BUTTON } from "@/components/evidence/icons";
@@ -27,8 +28,10 @@ export function EvidencePanel({
   sectionTitle,
   categories,
   panel,
+  caseId,
   caseRef,
   editable,
+  canAdd,
   labelOptions,
   actions,
   locationFlags = null,
@@ -36,8 +39,11 @@ export function EvidencePanel({
   sectionTitle: string | null;
   categories: { id: string; name: string }[];
   panel: { matched: PanelFile[]; unlabelled: PanelFile[]; notRelevant: PanelFile[] };
+  caseId: string;
   caseRef: string;
   editable: boolean;
+  /** D92: may add files from the computer (editors of a case that is not closed or cancelled). */
+  canAdd: boolean;
   labelOptions: { id: string; name: string }[];
   actions: Actions;
   /** D88: fake-location / network-far counts of the whole case (staff only). */
@@ -54,6 +60,9 @@ export function EvidencePanel({
   const all = useMemo(() => [...shownPanel.matched, ...shownPanel.unlabelled, ...shownPanel.notRelevant], [shownPanel]);
   const { groups, empty } = useMemo(() => panelEvidenceGroups(shownPanel, onlyFlagged ? [] : categories), [shownPanel, categories, onlyFlagged]);
   const viewer = useViewerList<EvidenceItem>(all);
+  // D92: files from the computer; the section's own categories lead the list.
+  const addCategories = useMemo(() => [...categories, ...labelOptions.filter((o) => !categories.some((c) => c.id === o.id))], [categories, labelOptions]);
+  const add = useAddFiles({ caseId, caseRef, categories: addCategories, enabled: canAdd });
   const count = shownPanel.matched.length + shownPanel.unlabelled.length;
   const asPanel = (f: EvidenceItem) => f as PanelFile;
 
@@ -77,16 +86,20 @@ export function EvidencePanel({
 
   return (
     <div className="dash-card space-y-4 p-3">
-      <h2 id="files-h" className="flex items-baseline gap-1.5 px-1 text-sm font-semibold">
-        <span className="min-w-0 truncate" title={sectionTitle ?? undefined}>
-          {sectionTitle ?? "Files"}
-        </span>
-        <span className="shrink-0 font-normal tabular-nums text-text-muted">
-          <span aria-hidden="true">· </span>
-          {count}
-          <span className="sr-only"> {count === 1 ? "file" : "files"}</span>
-        </span>
-      </h2>
+      <div className="flex items-center justify-between gap-2 pl-1">
+        <h2 id="files-h" className="flex min-w-0 items-baseline gap-1.5 text-sm font-semibold">
+          <span className="min-w-0 truncate" title={sectionTitle ?? undefined}>
+            {sectionTitle ?? "Files"}
+          </span>
+          <span className="shrink-0 font-normal tabular-nums text-text-muted">
+            <span aria-hidden="true">· </span>
+            {count}
+            <span className="sr-only"> {count === 1 ? "file" : "files"}</span>
+          </span>
+        </h2>
+        {canAdd && <AddFilesButton variant="ghost" className="shrink-0 px-3" onClick={() => add.open()} />}
+      </div>
+      {canAdd && add.element}
       <LocationFlagsSummary flags={locationFlags} active={onlyFlagged} onToggle={() => setOnlyFlagged((v) => !v)} />
       {groups.length === 0 && empty.length === 0 ? (
         <p className="rounded-md border border-dashed border-slate-300 px-3 py-6 text-center text-sm text-text-muted">
@@ -99,7 +112,7 @@ export function EvidencePanel({
             .map((g) => (
               <EvidenceGroup key={g.key} group={g} size="sm" onOpen={viewer.open} renderActions={tileActions} />
             ))}
-          <MissingSlots categories={empty} tone="quiet" size="sm" />
+          <MissingSlots categories={empty} tone="quiet" size="sm" onAdd={canAdd ? add.open : undefined} />
           {groups
             .filter((g) => g.folded)
             .map((g) => (

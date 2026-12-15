@@ -7,6 +7,11 @@ export function evidenceKey(caseId: string, taskId: string, sha256: string, ext:
   return `cases/${caseId}/tasks/${taskId}/${sha256}.${ext}`;
 }
 
+/** Key of a file without a task: added to the case by office staff (D92); same scheme as evidence_validate(). */
+export function caseFileKey(caseId: string, sha256: string, ext: string): string {
+  return `cases/${caseId}/files/${sha256}.${ext}`;
+}
+
 /**
  * Key of a shrunk copy the field app made (D51); the database enforces the same scheme
  * (private.derivative_path). Content-addressed by the copy's own hash: other bytes, other key.

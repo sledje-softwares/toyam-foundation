@@ -18,6 +18,7 @@ import {
   type ViewMode,
 } from "@/lib/evidence-groups";
 import { LabelEditButton, RelevanceButton } from "@/components/reports/evidence-actions";
+import { AddFilesButton, useAddFiles } from "./add-files";
 import { EvidenceGroup, MissingSlots } from "./evidence-tile";
 import { EvidenceViewer, useViewerList } from "./evidence-viewer";
 import { Icon, TILE_BUTTON } from "./icons";
@@ -65,8 +66,10 @@ export function EvidenceBoard({
   order,
   required,
   initial,
+  caseId,
   caseRef,
   canEdit,
+  canAdd,
   labelOptions,
   actions,
   locationFlags = null,
@@ -77,8 +80,11 @@ export function EvidenceBoard({
   /** Mandatory checklist categories. */
   required: CategoryRef[];
   initial: { from: FromFilter; show: ShowFilter; view: ViewMode };
+  caseId: string;
   caseRef: string;
   canEdit: boolean;
+  /** D92: may add files from the computer (editors of a case that is not closed or cancelled). */
+  canAdd: boolean;
   labelOptions: CategoryRef[];
   actions: { setRelevance: FormAction; correctLabels: FormAction };
   /** D88: counts of fake-location / network-far files (staff); null = none known. */
@@ -117,6 +123,7 @@ export function EvidenceBoard({
   // Missing evidence is about the case, not the filter: counted on every file, hidden only in the "Not relevant" view.
   const missing = useMemo(() => (show === "not_relevant" || onlyFlagged ? [] : missingCategories(items, required)), [items, required, show, onlyFlagged]);
   const viewer = useViewerList(items);
+  const add = useAddFiles({ caseId, caseRef, categories: labelOptions, enabled: canAdd });
 
   // The server actions revalidate the report pages; this tab refreshes itself after a change.
   const refreshing = (action: FormAction): FormAction => async (fd) => {
@@ -152,7 +159,7 @@ export function EvidenceBoard({
           options={(["all", "relevant", "not_relevant"] as const).map((s) => ({ value: s, label: SHOW_LABELS[s] }))}
           onChange={(v) => update({ show: v })}
         />
-        <span className="ml-auto">
+        <span className="ml-auto flex flex-wrap items-center gap-x-5 gap-y-2">
           <Segmented<ViewMode>
             label="View"
             value={view}
@@ -162,11 +169,12 @@ export function EvidenceBoard({
             ]}
             onChange={(v) => update({ view: v })}
           />
+          {canAdd && <AddFilesButton onClick={() => add.open()} />}
         </span>
       </div>
 
       <div className="space-y-6">
-        <MissingSlots categories={missing} />
+        <MissingSlots categories={missing} onAdd={canAdd ? add.open : undefined} />
         {groups.length === 0 ? (
           <p className="rounded-md border border-dashed border-slate-300 px-3 py-8 text-center text-sm text-text-muted">No files match these filters.</p>
         ) : view === "grid" ? (
@@ -183,6 +191,7 @@ export function EvidenceBoard({
         )}
       </div>
 
+      {canAdd && add.element}
       <EvidenceViewer
         items={viewer.items}
         openId={viewer.openId}

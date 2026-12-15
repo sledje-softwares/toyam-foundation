@@ -487,27 +487,55 @@ export function EvidenceGroup({
 
 /**
  * Categories with no file yet. `tone="required"` (checklist): amber, "none yet". `tone="quiet"` (section category in
- * the report panel): muted.
+ * the report panel): muted. With `onAdd` a slot is a button that adds files to that category (D92).
  */
-export function MissingSlots({ categories, tone = "required", size = "md" }: { categories: CategoryRef[]; tone?: "required" | "quiet"; size?: TileSize }) {
+export function MissingSlots({
+  categories,
+  tone = "required",
+  size = "md",
+  onAdd,
+}: {
+  categories: CategoryRef[];
+  tone?: "required" | "quiet";
+  size?: TileSize;
+  onAdd?: (categoryId: string) => void;
+}) {
   if (!categories.length) return null;
   const req = tone === "required";
+  const slot = `inline-flex items-center gap-1.5 rounded-md border border-dashed px-2.5 py-1 text-xs ${
+    req ? "border-amber-400 bg-warning-soft text-warning" : "border-slate-300 text-text-muted"
+  }`;
   return (
     <section aria-label={req ? "Required, no file yet" : "No file yet"}>
       <ul className={`flex flex-wrap ${size === "sm" ? "gap-1.5" : "gap-2"}`}>
-        {categories.map((c) => (
-          <li
-            key={c.id}
-            className={`inline-flex min-h-9 items-center gap-1.5 rounded-md border border-dashed px-2.5 py-1 text-xs ${
-              req ? "border-amber-400 bg-warning-soft text-warning" : "border-slate-300 text-text-muted"
-            }`}
-          >
-            {req && <span aria-hidden="true" className="font-bold">!</span>}
-            <span className="font-medium">{c.name}</span>
-            <span aria-hidden="true">—</span>
-            <span>none yet</span>
-          </li>
-        ))}
+        {categories.map((c) => {
+          const text = (
+            <>
+              {req && <span aria-hidden="true" className="font-bold">!</span>}
+              <span className="font-medium">{c.name}</span>
+              <span aria-hidden="true">—</span>
+              <span>none yet</span>
+            </>
+          );
+          return (
+            <li key={c.id} className="inline-flex">
+              {onAdd ? (
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  title={`Add files: ${c.name}`}
+                  onClick={() => onAdd(c.id)}
+                  className={`${slot} min-h-11 transition-colors duration-[var(--motion-fast)] hover:border-solid sm:min-h-9`}
+                >
+                  {text}
+                  <Icon name="upload" className="size-3.5" />
+                </button>
+              ) : (
+                <span className={`${slot} min-h-9`}>{text}</span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );

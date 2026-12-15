@@ -268,6 +268,7 @@ export default async function ReportWorkspacePage({
               initialKey={ws.focused?.key ?? null}
               editable={lock.editable}
               filesEditable={filesEditable}
+              canAddFiles={filesEditable && c.status !== "closed" && c.status !== "cancelled"}
               files={ws.files}
               sectionPanels={ws.sectionPanels}
               labelOptions={ws.labelOptions}
