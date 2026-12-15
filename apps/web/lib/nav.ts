@@ -2,7 +2,7 @@ import type { Enums } from "@/lib/database.types";
 
 type UserRole = Enums<"user_role">;
 
-export type NavBadge = "cases" | "reports" | "submissions" | "approvals" | "intake" | "failedMail";
+export type NavBadge = "cases" | "reports" | "submissions" | "approvals" | "intake" | "failedMail" | "agreements";
 
 /** Sidebar sections, in display order. */
 export const NAV_SECTIONS = ["Work", "Admin"] as const;
@@ -22,7 +22,8 @@ export type NavIcon =
   | "users"
   | "insurers"
   | "checklists"
-  | "audit";
+  | "audit"
+  | "agreements";
 
 export type NavItem = {
   href: string;
@@ -51,6 +52,9 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/intake", label: "Intake review", milestone: "M3", roles: ALL, group: "Work", icon: "intake", badge: "intake" },
   { href: "/intake/failed", label: "Failed mail", milestone: "M3", roles: ALL, group: "Work", icon: "failed", badge: "failedMail", badgeTone: "danger" },
   { href: "/sos", label: "SOS", milestone: "D90", roles: ALL, group: "Work", icon: "sos" },
+  // D85: admin + orchestrator review a new field executive's ID cards and joining agreement (outside /admin, whose
+  // layout is admin-only). Office employees see only the "Agreement not signed" badge where tasks are assigned.
+  { href: "/field-agreements", label: "FE agreements", milestone: "D85", roles: APPROVERS, group: "Admin", icon: "agreements", badge: "agreements" },
   { href: "/admin/users", label: "Users", milestone: "M2", roles: ["admin"], group: "Admin", icon: "users" },
   { href: "/admin/insurers", label: "Insurers", milestone: "M2", roles: ["admin"], group: "Admin", icon: "insurers" },
   { href: "/admin/checklists", label: "Checklists", milestone: "M2", roles: ["admin"], group: "Admin", icon: "checklists" },

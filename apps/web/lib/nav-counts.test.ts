@@ -63,10 +63,12 @@ describe("nav menu per role", () => {
   it("orchestrator adds Approvals", () => {
     expect(labels("orchestrator")).toContain("Approvals");
     expect(labels("orchestrator")).not.toContain("Users");
+    expect(labels("orchestrator")).toContain("FE agreements");
+    expect(labels("office")).not.toContain("FE agreements");
   });
   it("admin adds Approvals and the Admin group", () => {
     expect(labels("admin")).toEqual([
-      "Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "SOS", "Users", "Insurers", "Checklists", "Audit log",
+      "Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "SOS", "FE agreements", "Users", "Insurers", "Checklists", "Audit log",
     ]);
   });
   it("uses at most two groups", () => {

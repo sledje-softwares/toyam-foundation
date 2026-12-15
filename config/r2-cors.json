@@ -8,7 +8,12 @@
         ],
         "methods": [
           "GET",
-          "HEAD"
+          "HEAD",
+          "PUT"
+        ],
+        "headers": [
+          "content-type",
+          "x-amz-content-sha256"
         ]
       },
       "exposeHeaders": [

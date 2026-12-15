@@ -16,6 +16,8 @@ import { EXT_MIME, parseFeKey } from "@shared/fe-files/logic.ts";
 const plain = (status: number, message: string) => new NextResponse(message, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 
 export async function PUT(request: NextRequest) {
+  // Inlined at build time: a production bundle always answers 404 here. devStoreDir() also needs the local stack URL.
+  if (process.env.NODE_ENV !== "development") return plain(404, "Not found");
   const dir = devStoreDir();
   if (!dir) return plain(404, "Not found");
   const profile = await getCurrentProfile();

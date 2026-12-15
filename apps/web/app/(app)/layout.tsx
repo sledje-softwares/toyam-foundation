@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { navItemsFor, type NavBadge } from "@/lib/nav";
 import { navCounts, NAV_COUNTS_SELECT, type NavCountCase } from "@/lib/nav-counts";
 import { CLOSED_STATUS_LIST, ROW_CAP } from "@/lib/dashboard";
+import { countWaitingForReviewer } from "@/lib/fe-agreement/load";
 import { Toaster } from "@/components/ui/toaster";
 import { UxProvider } from "@/components/ui/ux-provider";
 import { FileCacheProvider } from "@/components/file-cache/provider";
@@ -24,7 +25,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const badges: Partial<Record<NavBadge, number>> = {};
   const supabase = await createClient();
   const canApprove = profile.role === "orchestrator" || profile.role === "admin";
-  const [intake, failedMail, work] = await Promise.all([
+  const [intake, failedMail, work, agreements] = await Promise.all([
     items.some((i) => i.badge === "intake")
       ? supabase.from("intake_extractions").select("id", { count: "exact", head: true }).eq("status", "pending_review")
       : null,
@@ -33,11 +34,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       : null,
     // One read for the "waiting for me" counts: open cases (RLS-scoped) with tasks and approvals embedded.
     supabase.from("cases").select(NAV_COUNTS_SELECT).not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
+    // D85: FEs whose ID cards, agreement or signed copy wait for an admin / orchestrator (one head count).
+    items.some((i) => i.badge === "agreements") ? countWaitingForReviewer(supabase) : 0,
   ]);
   // A failed read leaves the counts out; the menu never blocks the page.
   Object.assign(badges, navCounts({ me: profile.id, canApprove, cases: (work.data ?? []) as unknown as NavCountCase[] }));
   if (intake?.count) badges.intake = intake.count;
   if (failedMail?.count) badges.failedMail = failedMail.count;
+  if (agreements) badges.agreements = agreements;
 
   return (
     <UxProvider>

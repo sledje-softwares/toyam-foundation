@@ -342,7 +342,15 @@ export function showNextStepCard(step: NextStep, actions: readonly NextAction[],
 // ---------------------------------------------------------------------
 // Default field operator (assign form)
 // ---------------------------------------------------------------------
-export type OperatorChoice = { id: string; full_name: string; region: string | null; open_tasks: number; availability: string | null };
+export type OperatorChoice = {
+  id: string;
+  full_name: string;
+  region: string | null;
+  open_tasks: number;
+  availability: string | null;
+  /** D85: true when the joining agreement is not signed yet (a warning only, never a block). */
+  agreement_unsigned?: boolean;
+};
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

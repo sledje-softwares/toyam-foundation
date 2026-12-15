@@ -5,6 +5,7 @@ import { TextInput } from "@/components/ui";
 import { plural } from "@/lib/tasks";
 import { searchOperators, splitByPlace, type OperatorChoice } from "@/lib/case-flow";
 import { statesInText } from "@/lib/india-states";
+import { AgreementNotSigned } from "./agreement-badge";
 
 /** Above this many operators the picker shows a search box and scrolls its list (always when some wait under "Show more"). */
 export const OPERATOR_SEARCH_FROM = 7;
@@ -128,6 +129,7 @@ export function OperatorPicker({
             {suggested === o.id && (
               <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-white">{suggestedNote ?? "Suggested"}</span>
             )}
+            {o.agreement_unsigned && <AgreementNotSigned />}
           </span>
           <span className="mt-0.5 flex flex-wrap gap-x-2 text-xs text-text-muted">
             <span>{o.region || "No state"}</span>

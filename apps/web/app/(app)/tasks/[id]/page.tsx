@@ -32,6 +32,7 @@ import { SharedFilesPanel } from "@/components/tasks/shared-files-panel";
 import { shareTaskFilesAction, unshareTaskFileAction } from "./share-actions";
 import { Badge, ButtonLink, ErrorState, PageHeader, StatusBadge } from "@/components/ui";
 import { taskRouteHref } from "@/lib/location-trail";
+import { AgreementNotSigned } from "@/components/tasks/agreement-badge";
 
 export const metadata = { title: "Task" };
 
@@ -126,6 +127,12 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
   const canComplete = manage && canCompleteOnCase(c.status);
   const [operators, casePlace] = canReassign ? await Promise.all([loadOperators(supabase, now), loadCasePlace(supabase, c.id)]) : [null, ""];
   const otherOperators = (operators ?? []).filter((o) => o.id !== t.assignee?.id);
+  // D85: warn (never block) when the operator has not signed the joining agreement. Any staff role reads the status.
+  const { data: onboarding } =
+    t.assignee?.role === "field"
+      ? await supabase.from("v_fe_onboarding_status").select("agreement_signed").eq("user_id", t.assignee.id).maybeSingle()
+      : { data: null };
+  const assigneeUnsigned = onboarding ? onboarding.agreement_signed !== true : false;
 
   // D57: checklist editing on open tasks the user manages (the database re-checks all of it).
   const canEditItems = manage && canReassignOnCase(c.status);
@@ -263,7 +270,7 @@ export default async function TaskDetailPage({ params }: { params: Promise<{ id:
               <Row label="Operator">
                 {t.assignee ? (
                   <>
-                    {t.assignee.full_name} {!t.assignee.is_active && <Badge>Inactive</Badge>}
+                    {t.assignee.full_name} {!t.assignee.is_active && <Badge>Inactive</Badge>} {assigneeUnsigned && <AgreementNotSigned />}
                     <span className="block text-text-muted">
                       {[t.assignee.phone ? formatPhone(t.assignee.phone) : null, t.assignee.region].filter(Boolean).join(" · ") || "—"}
                     </span>

@@ -14,11 +14,33 @@ import { feFilesMessage } from "./errors";
 export type UploadLink = { ok: true; url: string; headers: Record<string, string> } | { ok: false; code: string; message: string };
 export type ViewLink = { ok: true; url: string } | { ok: false; code: string; message: string };
 
-/** The local development store folder, or null (always null outside `next dev`). */
+/** True when the Supabase URL points at the local stack (loopback only). */
+export function isLocalSupabaseUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const h = new URL(url).hostname;
+    return h === "127.0.0.1" || h === "localhost" || h === "[::1]" || h === "::1";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The local development store folder, or null. All three must hold: a development build (`next dev`; a production
+ * build inlines NODE_ENV = "production"), the Supabase URL is the local stack on this machine, and FE_FILES_DEV_DIR is
+ * an absolute path. Anything else → null, and the dev-upload route answers 404.
+ */
+export function devStoreDirFrom(env: Record<string, string | undefined>): string | null {
+  if (env.NODE_ENV !== "development") return null;
+  if (!isLocalSupabaseUrl(env.NEXT_PUBLIC_SUPABASE_URL)) return null;
+  const dir = env.FE_FILES_DEV_DIR;
+  return dir && dir.startsWith("/") && !dir.split("/").includes("..") ? dir : null;
+}
+
 export function devStoreDir(): string | null {
+  // The literal `process.env.NODE_ENV` is replaced at build time: in a production bundle this line is `return null`.
   if (process.env.NODE_ENV !== "development") return null;
-  const dir = process.env.FE_FILES_DEV_DIR;
-  return dir && dir.startsWith("/") ? dir : null;
+  return devStoreDirFrom(process.env);
 }
 
 type Reply = { ok?: boolean; url?: unknown; headers?: unknown; error?: { code?: unknown; message?: unknown } };

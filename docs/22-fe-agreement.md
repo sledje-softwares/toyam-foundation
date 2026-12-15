@@ -272,8 +272,9 @@ plus `mime` / `size_bytes` beside every `r2_key`. Read: admin + orchestrator all
 `user_id, full_name (profile), status, agreement_signed boolean, current_agreement_id, updated_at` for every
 profile with role `field`. Status, first match wins: `active` (a copy accepted on a not-withdrawn agreement) →
 `signed_review` (a copy finished and not reviewed) → `awaiting_signed_copy` (a released, not withdrawn agreement) →
-`details_needed` (all three kinds have an accepted current photo) → `cards_review` (all three kinds have a current
-photo, some not reviewed) → `cards_needed`. Readers: all staff; the FE their own row.
+`details_needed` (all three kinds have an accepted current photo) → `cards_review` (any current photo waits for
+review; changed by `20261215100000_fe_status_cards_review`, before: all three sent and some unreviewed) →
+`cards_needed`. Readers: all staff; the FE their own row.
 
 **Functions (public, security definer, `set search_path = ''`):**
 
@@ -458,3 +459,186 @@ Built 2026-12-14 by an agent; not committed and not pushed to hosted.
   one assertion per table with policies.
 - The full suite passes: 3716 assertions in 71 files.
 - `apps/web/lib/database.types.ts` was regenerated.
+
+## Field app (piece D, built)
+
+Built 2026-12-14 (committed with the rest of D85 in edc5311, finished after it). Not run on a phone, not deployed.
+**Hidden while the server lacks D85:** when `v_fe_onboarding_status` / `fe_*` cannot be read (migration not pushed,
+offline), the app shows no joining card and no menu entry; cases are never blocked.
+
+**Screens and how they are reached** (brief: person = a new joiner in the first days, at the office, at home or at
+a print shop, phone in one hand, maybe weak signal; one question and one primary action per screen):
+
+| Screen | Question / primary action | Reached from |
+|---|---|---|
+| Card on the case list (under the SOS banner, above the duty card) | "What is the next step?" Title "Complete your joining documents" (or "Sign your new agreement" for a new version after `active`) + one sentence; a button only when the FE must act (Add photos / Send again / Open agreement), amber when the office asked for something again; no card once signed | case list (`app/index.tsx`) |
+| `app/joining/cards.tsx` "Aadhaar and PAN" | "Which card photos does the office still need?" Consent line on top, three slots (preview, name, Not sent yet / Sent / Checking / Accepted / "Send again: \<reason\>" in amber); Take photo (primary on the next card: a "send again" first) / From gallery | card, while cards are needed or checked |
+| `app/joining/agreement.tsx` "Joining agreement" | Step 1 of 2 "Your agreement is ready": Download PDF + "Print all N pages, sign at the bottom of every page, then send it back here."; step 2 of 2 "Send the signed agreement": Photograph pages / Choose scanned PDF (office's reason first when it asked again); while sending only "Sending page k of N" + progress; after: "Sent, waiting for the office to check" | card, from `awaiting_signed_copy` on |
+| `app/joining/documents.tsx` "My documents" | "Is my agreement signed, can I get my copy?" "Agreement signed on \<date\>", Download my copy (404 → "not ready yet") | case list ⋮ → My documents (only once signed) |
+| Camera modal (`src/ui/joining/JoiningCamera.tsx`) | card mode: card-shaped frame, shot shown with Use photo / Retake ("Can you read every line…?"); page mode: A4 frame, "Page k of N" above the shutter, numbered thumbnail strip in page order, tap a page to retake it (amber "Retake page k of N"), Remove last, Send N pages; fewer → "You took 5 of 6 pages. Send anyway?" | Take photo / Photograph pages |
+
+**Code.** Pure (tested): `src/joining/view.ts` (slots, phase, case-list card, route, agreement step, consent line),
+`pages.ts` (page mode), `files.ts` (keys, guards, JPEG plan, page budget, footer code), `errors.ts` (fe-files codes
+and HINT codes → message + retry kind), `flow.ts` (send flows + retry). Thin: `api.ts` (reads under RLS, `fe-files`,
+PUT, rpc), `native.ts` (image manipulator, hash, ML Kit, document picker copy, downloaded flags), `useJoining.ts`.
+Other files touched (additive): `app/_layout.tsx` (3 routes), `app/index.tsx` (card + ⋮ entry + pull-to-refresh
+reload), `src/ui-logic/caseListMenu.ts` (+ test: optional `documents` entry).
+
+**How it sends** (online only, never the case outbox; tried again 2 / 5 / 10 / 20 / 30 s while the screen is open):
+- Card: camera or gallery → JPEG, long edge ≤ 2048 px (quality 0.85 → 0.7 → 1600 px until ≤ 3 MB) → app folder
+  `documents/joining/cards/` → SHA-256 of those bytes → device OCR → `fe-files` upload → PUT → `record_fe_id_photo`
+  (new `client_photo_id` per photo, kept across retries; `p_consent` true with every photo, the server records it on
+  the first) → `record_fe_id_ocr` (text, line boxes, source long edge; a refusal is ignored, it is advice).
+- Pages: each page prepared while the FE goes on: JPEG ≤ 2048 px stepped down to a share of 23 MB (0.35–2 MB per
+  page; ≤ 12 MB for the compile job), footer OCR → `p_code_read` (best effort); total ≤ 23 MB checked before
+  sending; `start_fe_signed_copy` (copy id = client copy id) → per page upload + `record_fe_signed_page` →
+  `finish_fe_signed_copy`. Every step resumes after a dropped signal without a second row.
+- Scan: `expo-document-picker` (already installed; PDF only, ≤ 25 MB) → hash → `start_fe_signed_copy('scanned_pdf')`
+  → upload → `finish_fe_signed_copy` with the PDF.
+- Leaving the agreement screen while sending asks "Stop sending?". Photos live in `documents/joining/…` only while
+  their screen is open (cleared on open and close).
+
+**Deviations.**
+1. **Download PDF opens the presigned link (`download: true`) with the phone's browser**, which saves it to Downloads
+   and offers Open / Share; `expo-sharing` and `expo-intent-launcher` are not installed (no new packages), and RN's
+   `Linking` cannot hand a `content://` file to a viewer. The same way as the D81 PDFs on the case screen. The
+   agreement screen remembers per agreement that it was downloaded on this phone (`joining-downloads.json`) and then
+   opens on step 2; "I have printed and signed it" skips step 1.
+2. The camera is a new modal on the app's own `expo-camera` + access screen (`cameraAccess.ts`) rather than
+   `app/camera.tsx`, which is bound to the case outbox and drafts.
+3. Card photos are always re-encoded to JPEG (a PNG / HEIC from the gallery too).
+4. "Sent" = this card is in but others are missing; "Checking" = all three are in and not reviewed.
+5. A new released version after `active` shows the card again ("Sign your new agreement"); My documents keeps the
+   signed version.
+6. Not done: "Something is wrong" (Q29); clearing a joining folder on sign-out (it is cleared the next time the
+   screen opens); no notification handling for the `fe_*` notification rows (no bell in the app).
+
+**Tests.** `src/joining/joining.test.ts` (48): slots from photo rows, status → phase / card / route, agreement step,
+page mode (order, retake in place, late result of a replaced page, fewer-pages confirm, failed page, cap 60), keys
+checked against the server's `parseFeKey`, size / type guards, page budget, JPEG plan, footer code, error mapping,
+the three flows with a fake server incl. resume after a dropped reply, retry stop rules; `caseListMenu.test.ts` +1.
+Field suite 816 passing (62 files); `npx tsc --noEmit` clean; `npx expo export --platform android` clean (4.8 MB
+bundle). `npx expo lint` not run: it crashes on every file under ESLint 10 (known, not D85). No screenshots: the
+field app has no web renderer and no phone was connected.
+
+**Phone checklist** (needs migration `20261214100000_fe_agreement` and `fe-files` on the server, a field user and an
+admin / orchestrator on the web):
+1. Before D85 is on the server: no card, no My documents, cases as before.
+2. New FE: the card "Complete your joining documents · Photograph your Aadhaar (front and back) and your PAN card."
+   above the duty card; tap Add photos.
+3. Cards screen at 360 dp and with large font: consent line readable, three slots, only the first Take photo is
+   blue; From gallery reachable with one thumb.
+4. Card camera: permission screen on first open (deny → Open settings), frame shape on a 20:9 phone, torch, Use
+   photo / Retake, Android Back from the preview returns to the camera, Back from the camera closes it.
+5. Send each card in airplane mode, then reconnect: "No signal. Trying again…" then "Photo sent"; one row per card
+   on the server (no duplicate after retries); `consent_at` on the first; OCR text and boxes recorded (Aadhaar
+   number read, boxes upright on a portrait photo).
+6. Gallery pick of a PNG / HEIC / 12 MP photo: sent as JPEG ≤ 2048 px.
+7. Office asks again with a reason: amber card on the list, "Send again: \<reason\>" on the slot; a new photo is
+   accepted; the old one stays on the server.
+8. All accepted: "The office is preparing your agreement."; after release: "Open agreement".
+9. Download PDF: the browser downloads `agreement-v1.pdf`; opens in a PDF viewer; Share → WhatsApp works; coming
+   back to the app shows step 2.
+10. Page camera with a 6-page print: "Page k of N", strip in order, retake page 3 in place, Remove last, Send with 5
+    → "You took 5 of 6 pages. Send anyway?"; pages upright; footer code read (check `fe_signed_pages.code_read`);
+    each page ≤ 2 MB; compiled PDF appears for the reviewer.
+11. Switch off data while sending page 3: retries, then completes; leaving asks "Stop sending?".
+12. Choose scanned PDF (≤ 25 MB, and a 30 MB file refused with the message).
+13. After sending: "Sent, waiting for the office to check"; office asks again → amber "Send the signed agreement
+    again: \<reason\>" and the send step opens.
+14. Accepted: card gone; ⋮ → My documents → "Agreement signed on \<date\>" → Download my copy (before the compile job
+    finishes: "not ready yet").
+15. Photos removed from `documents/joining/` after leaving the screens; nothing in the gallery.
+
+## Web (piece C, built)
+
+Built 2026-12-14/15 (library, file routes, template and loader committed in edc5311; screens, actions, badges, tests
+and this note after it, not committed). Not deployed; nothing run against hosted.
+
+**Brief** (ui-design-method): the reviewer is the owner or an orchestrator at a desk, a few times a month, checking
+one new joiner's papers. List: "whose papers need me?" → open the person. Detail: one step open at a time under a
+4-step bar (ID cards · Details · Agreement · Signed copy), one primary action per step, every file under a collapsed
+"All files" at the bottom.
+
+**Route and access.** `/field-agreements` and `/field-agreements/[userId]`, **outside `/admin`** because the `/admin`
+layout is admin-only and stays so. Pages and actions call `requireRole(["admin", "orchestrator"])`; office staff are
+sent to `/forbidden` (checked in a browser), and RLS returns them nothing anyway. Sidebar "FE agreements" in the Admin
+group for admin + orchestrator, badge = FEs whose status is `cards_review`, `details_needed` or `signed_review` (one
+head-count read of `v_fe_onboarding_status` in the app layout).
+
+**Screens** (`app/(app)/field-agreements/`, `components/fe-agreement/`):
+| Step | Question / primary action | Notes |
+|---|---|---|
+| List | "Whose papers need me?" | Groups: Waiting for you (Cards to check, Agreement to make, Signed copy to check; oldest first) → Waiting for the field executive → Signed. |
+| 1 ID cards | "Can I read every card clearly?" Accept / Ask again per card | Three large photos (zoom: fit / actual size / download / close), "Text read from the card", earlier photos collapsed with their reasons; Ask again needs a reason (3–300). |
+| 2 Details | "Are these the details on the cards?" Confirm details | Pre-filled by rules from the accepted cards' OCR (`lib/fe-agreement/prefill.ts`: PAN regex with O/0, I/1, S/5, B/8 fixes; Aadhaar last 4; labelled DOB; name above the DOB line / PAN labels; father's name from PAN or S/O·W/O·D/O·C/O; address from "Address" to the PIN). Each field says "Read from Aadhaar front / back / PAN card", "Typed" once changed, or "Not read from the cards: type it". Cards stay beside the form. **No field accepts a full Aadhaar number** (12 digits or 4+4+4, any script): refused as you type, before submit and again by the database. |
+| 3 Agreement | "Is the agreement right? Send it." Generate agreement → Release to \<FE\> | Built in the browser (`lib/fe-agreement/build.ts`): card bytes through fe-files links, SHA-256 checked, Aadhaar masked with the report painter from `fe_id_photos.ocr_blocks`; no number box → stops with "Mask the Aadhaar number" and a box editor (drag over the digits; boxes in the photo's pixels, added to the automatic ones; "Cover more on the Aadhaar" reopens it). Preview in an iframe, nothing stored until Release: presigned PUT from fe-files → `create_fe_agreement` → `release_fe_agreement`. An agreement made but not released shows with its own Release. |
+| 4 Signed copy | Waiting: Upload signed copy (paper handed in). Review: "Is every page there and signed?" Accept signed copy / Ask again | Generated page k beside signed page k (photos, or the scan's page k), "Code read, matches / Code not read / Different code" per page photo (advice), "k of N pages sent" warning, PAN signature as a crop of the PAN photo, "Not ready yet" while the compile job runs (Accept disabled), compile failure shown with Ask again. |
+| Done | — | "Agreement signed on \<date\>", download signed copy / agreement. |
+
+**Page code** (`lib/fe-agreement/code.ts`): `A-<first 6 hex of the user id>-v<n>-<first 8 hex of SHA-256 of the
+canonical JSON of {template key + version, user, version, every bound value except the code, SHA-256 of each annexure
+image as placed}>`, printed as "Toyam · Agreement \<code\> · page k of N"; `page_count` is read from the PDF's page
+tree. `n` = highest existing version + 1; if `create_fe_agreement` gives another number (two reviewers at once) the
+new row is withdrawn and the reviewer generates again.
+
+**Badges.** "Agreement not signed" (`components/tasks/agreement-badge.tsx`, warning only) on the operator cards of
+`/tasks/new` and Reassign (`loadOperators` reads `v_fe_onboarding_status` once) and next to the operator on
+`/tasks/[id]`; seen as office staff too.
+
+**Files.** `/files/people/{id_photo|agreement|signed_copy|signed_page}/{id}[?download=1]` (admin + orchestrator only)
+asks fe-files for a 5-minute link and redirects. The app's own pages refuse framing, so stored PDFs are fetched and
+shown from `blob:` URLs (`use-pdf-blob.tsx`). **Development only:** with `FE_FILES_DEV_DIR` set, files go to that local
+folder instead of R2 (PUT `/files/people/dev-upload`). It answers 404 unless all hold: `process.env.NODE_ENV ===
+"development"` (inlined at build time, so a production bundle always returns 404 there), `NEXT_PUBLIC_SUPABASE_URL`
+is the local stack (127.0.0.1 / localhost / ::1), and the folder is an absolute path without `..`. It still needs a
+reviewer session, `fe_upload_allowed` with the user's JWT, the exact key layout, type and SHA-256. No service-role key
+is used anywhere in the web.
+
+**Template.** `config/agreements/fe-joining.yaml` v1 (DRAFT text, Q27; seal on the firm's side; signature line and
+page code in every footer; annexure Aadhaar front + back side by side, PAN below; 3 pages with sample data), loader
+`npm run agreements:load -w services/intake` (`agreements:check` = dry run; `src/agreement-config.ts` validates fields,
+annexure sections, footer code / page numbers / signature line, seal; assets from `config/templates/layouts/assets/`),
+seeded through `seed:templates` (block GENERATED AGREEMENTS; `seed:check` passes).
+
+**Deploy steps (need approval):** apply `config/r2-cors.json` to the bucket (now GET / HEAD / **PUT** with headers
+`content-type`, `x-amz-content-sha256`: the browser PUTs the agreement PDF and office scans straight to R2; without
+it Release fails with "The PDF could not be stored"), push the migration, deploy `fe-files`, run
+`agreements:load` on hosted, then the web.
+
+**Deviations / gaps.**
+1. Route `/field-agreements` instead of `/admin/field-agreements` (see above).
+2. DB gap: `v_fe_onboarding_status` says `cards_needed` while one card is asked again even if the other two still
+   wait for review, so the list shows that FE under "Waiting for the field executive" (the detail page still offers
+   Accept / Ask again on them). Proposed: `cards_review` whenever a current photo is unreviewed.
+3. The box editor shows the original photo; the automatic boxes are applied but not drawn in it (the preview shows the
+   result).
+4. Not built: withdrawing an agreement without making a new version (a new version withdraws the old one); a sticky
+   action bar on phones for the signed-copy review (Accept / Ask again sit after the pages).
+
+**Tests.** `apps/web/lib/fe-agreement/fe-agreement.test.ts` (26: OCR pre-fill rules, the no-full-Aadhaar guard and
+form checks, page code / canonical JSON / code check / page count, keys against `parseFeKey`, status → list group and
+step, card slots, signed-copy state, HINT and fe-files error mapping, mask verdict and drag-to-box, the dev-store
+guard); `nav-counts.test.ts` updated; `services/intake/test/agreement-config.test.ts` (6, incl. a real render with
+the pdfmake browser build). Web: tsc clean, eslint 0 errors (1 warning in another session's file), vitest 1135 + 1
+todo (83 files).
+
+**Seen in headless Chrome** on the local stack with demo rows (fictional cards drawn with real OCR boxes, files in
+the dev store), `screenshots/fe-agreement/` (git-excluded): list (1440, 390), cards + zoom + ask again + accept,
+details pre-filled (1440, 390) and the full-Aadhaar refusal, generate → preview → release (agreement PDF built in the
+browser, Aadhaar masked automatically, page codes in the footers: `generated-pdf-pages.png`), the box editor and its
+result (`generated-annexure-manual-boxes.png`), waiting for the signed copy, office upload of a scan → review side by
+side → accept → done, page-photo review with code checks and "Not ready yet", the badge on `/tasks/new`, `/tasks/[id]`
+and Reassign as office staff, office refused on `/field-agreements`. Fixed from them: Release was below a 75vh preview
+(moved above it), stored PDFs did not show in frames (X-Frame-Options; now `blob:`), the zoom dialog had no Close, the
+box editor's buttons were below the photo, synthetic pointer events broke the drag (pointer capture now optional).
+**Not verified:** R2 (presigned PUT / GET, CORS) and the `fe-files` function itself (dev store instead), Chrome's PDF
+viewer on other browsers, a real phone's OCR blocks, a compiled page-photo PDF (job not run), "Correct the details and
+make a new version" after release, the race path of the version check.
+
+## Status fix (2026-12-15)
+
+`20261215100000_fe_status_cards_review.sql` redefines `private.fe_status`: `cards_review` whenever a current card photo
+(newest not-asked-again photo of a kind) waits for review, so an FE with one card asked again and two unreviewed shows
+under the reviewer's "Cards to check" instead of "Waiting for the field executive" (gap found by piece C). pgTAP 71
+[28] and [42] updated; all 72 files pass (3768 assertions).

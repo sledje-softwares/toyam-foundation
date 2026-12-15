@@ -162,7 +162,7 @@ select is(pg_temp.err(format($$select public.record_fe_id_photo('pan', %L, %L, 1
           pg_temp.idkey(pg_temp.u('f1'), 'pan', 3), pg_temp.sha(3), pg_temp.cid(90))), 'bad_mime',
     '[26] a PDF is not a card photo');
 select lives_ok($$select pg_temp.put('f1_back1', pg_temp.photo('aadhaar_back', 2, 2))$$, '[27] f1 sends Aadhaar back');
-select is(pg_temp.status(pg_temp.u('f1')), 'cards_needed', '[28] two of three cards: still cards_needed (FE reads own row)');
+select is(pg_temp.status(pg_temp.u('f1')), 'cards_review', '[28] two of three cards sent: cards_review, the reviewer can start (FE reads own row)');
 select lives_ok($$select pg_temp.put('f1_pan', pg_temp.photo('pan', 3, 3))$$, '[29] f1 sends PAN');
 select is(pg_temp.status(pg_temp.u('f1')), 'cards_review', '[30] all three sent: cards_review');
 select lives_ok($$select public.record_fe_id_ocr(pg_temp.id('f1_front'), 'GOVERNMENT OF INDIA 1234 5678 9012',
@@ -198,7 +198,7 @@ select lives_ok($$select public.review_fe_id_photo(pg_temp.id('f1_back1'), 'ask_
     '[40] orchestrator asks again for the Aadhaar back');
 select is(pg_temp.err($$select public.review_fe_id_photo(pg_temp.id('f1_back1'), 'accepted', null)$$), 'already_reviewed',
     '[41] a review is final');
-select is(pg_temp.status(pg_temp.u('f1')), 'cards_needed', '[42] asked again: cards_needed');
+select is(pg_temp.status(pg_temp.u('f1')), 'cards_review', '[42] one asked again, two still unreviewed: cards_review (20261215100000)');
 reset role;
 select is((select title from public.notifications where user_id = pg_temp.u('f1')::uuid and kind = 'fe_card_ask_again'),
     'Please send your Aadhaar again: back side blurred', '[43] the FE is told why');

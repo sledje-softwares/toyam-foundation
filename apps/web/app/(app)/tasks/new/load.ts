@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { Enums } from "@/lib/database.types";
 import { workloadMaps } from "@/lib/workload";
+import { loadUnsignedFeIds } from "@/lib/fe-agreement/load";
 import type { CategoryOption, ChecklistItemOption } from "@/lib/task-items";
 import { availabilityNote, sortChecklistOptions, type ChecklistOption, type TaskKind, type TaskStatus } from "@/lib/tasks";
 
@@ -30,6 +31,8 @@ export type Operator = {
   region: string | null;
   open_tasks: number;
   availability: string | null;
+  /** D85: joining agreement not signed yet (warning badge; never blocks the assignment). */
+  agreement_unsigned?: boolean;
 };
 
 export type CaseTask = {
@@ -72,7 +75,9 @@ export async function loadOperators(supabase: Supabase, now: Date): Promise<Oper
     .order("full_name")
     .limit(500);
   if (error) return null;
-  const { data: open } = data?.length ? await supabase.rpc("staff_workload") : { data: [] };
+  const [{ data: open }, unsigned] = data?.length
+    ? await Promise.all([supabase.rpc("staff_workload"), loadUnsignedFeIds(supabase)])
+    : [{ data: [] }, null];
   const load = workloadMaps(open ?? []).openTasks;
   return (data ?? []).map((p) => ({
     id: p.id,
@@ -80,6 +85,8 @@ export async function loadOperators(supabase: Supabase, now: Date): Promise<Oper
     region: p.region,
     open_tasks: load.get(p.id) ?? 0,
     availability: availabilityNote(p.availability, p.availability_until, now),
+    // A failed read of the status view leaves the badge out (the warning never blocks).
+    agreement_unsigned: unsigned ? unsigned.has(p.id) : undefined,
   }));
 }
 
