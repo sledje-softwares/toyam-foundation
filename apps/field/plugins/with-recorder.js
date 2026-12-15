@@ -8,6 +8,8 @@
 //   - the RecorderService declaration with foregroundServiceType="camera|microphone";
 //   - RecorderUploadService (D91), the plain service that runs the JS upload task after each recorded part.
 // CAMERA is already granted via app.json.
+// No other plugin may block RECORD_AUDIO: expo-image-picker's `microphonePermission: false` removes it from the whole
+// app, whatever is added here (checked by src/recorder/manifest.test.ts).
 const { withAndroidManifest } = require('expo/config-plugins');
 
 const PERMISSIONS = [

@@ -45,7 +45,7 @@
         {
           "photosPermission": "Toyam Field lets you choose photos from your gallery to send for a case. Only the photos you choose are sent.",
           "cameraPermission": "Toyam Field uses the camera to take photos for your cases.",
-          "microphonePermission": false
+          "microphonePermission": "Toyam Field uses the microphone when you record audio or video for a case."
         }
       ],
       "expo-document-picker",
