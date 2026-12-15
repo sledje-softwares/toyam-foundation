@@ -601,7 +601,7 @@ page code in every footer; annexure Aadhaar front + back side by side, PAN below
 annexure sections, footer code / page numbers / signature line, seal; assets from `config/templates/layouts/assets/`),
 seeded through `seed:templates` (block GENERATED AGREEMENTS; `seed:check` passes).
 
-**Deploy steps (need approval):** apply `config/r2-cors.json` to the bucket (now GET / HEAD / **PUT** with headers
+**Deploy steps (all done on hosted 2026-12-16):** apply `config/r2-cors.json` to the bucket (now GET / HEAD / **PUT** with headers
 `content-type`, `x-amz-content-sha256`: the browser PUTs the agreement PDF and office scans straight to R2; without
 it Release fails with "The PDF could not be stored"), push the migration, deploy `fe-files`, run
 `agreements:load` on hosted, then the web.
