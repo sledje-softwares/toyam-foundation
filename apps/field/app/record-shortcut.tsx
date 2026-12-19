@@ -9,7 +9,7 @@ import { fetchCaseList } from '../src/cache/fetch';
 import { cachedOpenTaskId } from '../src/capture/useCaptureContext';
 import { fetchTaskInfo } from '../src/lib/caseTasks';
 import type { CaseRow } from '../src/lib/cases';
-import { setShortcutTarget, shortcutTarget } from '../src/recorder/shortcutRuntime';
+import { shortcutTarget } from '../src/recorder/shortcutRuntime';
 import type { ShortcutTarget } from '../src/recorder/shortcut';
 import { shareCaseChoices } from '../src/share/intent';
 import { colors, space } from '../src/theme';
@@ -58,9 +58,8 @@ export default function RecordShortcut() {
       snackbar.show({ message: 'Connect to the internet once to record for this case.', kind: 'error' });
       return;
     }
-    const t = { caseId: c.case_id, taskId, label: c.title ?? c.case_ref };
-    await setShortcutTarget(t); // the next tap on the notification records for this case at once
-    record(t);
+    // not remembered: with two or more open cases every tap asks (Q41)
+    record({ caseId: c.case_id, taskId, label: c.title ?? c.case_ref });
   }
 
   if (known) return <View style={{ flex: 1, backgroundColor: '#000' }} />;

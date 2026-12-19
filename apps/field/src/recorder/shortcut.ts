@@ -15,18 +15,19 @@ export interface ShortcutTarget {
 interface OpenTaskLike { task_id: string; case_id: string; created_at?: string }
 
 /**
- * The case a tap on Video / Audio records for: the case opened last while it has an open task, else the only case with
- * an open task. Null = not clear: the tap opens the app, which asks. Never a guess between several cases: a file in the
- * wrong case cannot be moved.
+ * The case a tap on Video / Audio records for: the operator's only case with an open task (user 2026-12-19, Q41).
+ * With two or more such cases there is no default: the tap opens the app, which asks every time. Never a guess between
+ * several cases: a file in the wrong case cannot be moved. Within the case, the task kept from before while it is still
+ * open, else the newest open task.
  */
 export function pickTarget(
   open: readonly OpenTaskLike[], current: ShortcutTarget | null, label: (caseId: string) => string,
 ): ShortcutTarget | null {
   const caseIds = new Set(open.map((t) => t.case_id));
-  const caseId = current && caseIds.has(current.caseId) ? current.caseId : caseIds.size === 1 ? [...caseIds][0]! : null;
-  if (!caseId) return null;
+  if (caseIds.size !== 1) return null;
+  const caseId = [...caseIds][0]!;
   const tasks = open.filter((t) => t.case_id === caseId).sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
-  const same = tasks.some((t) => t.task_id === current?.taskId);
+  const same = current?.caseId === caseId && tasks.some((t) => t.task_id === current.taskId);
   return {
     caseId, taskId: same ? current!.taskId : tasks[0]!.task_id,
     label: label(caseId) || (current?.caseId === caseId ? current.label : ''),

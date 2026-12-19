@@ -8,19 +8,25 @@ const label = (id: string) => ({ a: 'Asha', b: 'Bala' })[id] ?? '';
 const task = (task_id: string, case_id: string, created_at = '2026-12-01') => ({ task_id, case_id, created_at });
 
 describe('pickTarget', () => {
-  it('keeps the case opened last while it has an open task', () => {
-    const cur = { caseId: 'a', taskId: 't1', label: 'Asha' };
-    expect(pickTarget([task('t1', 'a'), task('t2', 'b')], cur, label)).toEqual(cur);
-  });
-  it('moves to the newest open task of that case when its task closed', () => {
-    const cur = { caseId: 'a', taskId: 'old', label: 'Asha' };
-    expect(pickTarget([task('t1', 'a', '2026-12-01'), task('t3', 'a', '2026-12-05')], cur, label)?.taskId).toBe('t3');
-  });
-  it('takes the only open case, and never guesses between several', () => {
+  it('takes the only case with an open task', () => {
     expect(pickTarget([task('t2', 'b')], null, label)).toEqual({ caseId: 'b', taskId: 't2', label: 'Bala' });
+    expect(pickTarget([task('t1', 'a'), task('t3', 'a', '2026-12-05')], null, label)?.taskId).toBe('t3');
+  });
+  it('keeps the task of that case while it is open, else moves to its newest open task', () => {
+    const cur = { caseId: 'a', taskId: 't1', label: 'Asha' };
+    expect(pickTarget([task('t1', 'a', '2026-12-01'), task('t3', 'a', '2026-12-05')], cur, label)?.taskId).toBe('t1');
+    expect(pickTarget([task('t1', 'a', '2026-12-01'), task('t3', 'a', '2026-12-05')], { ...cur, taskId: 'old' }, label)?.taskId).toBe('t3');
+  });
+  it('has no default once two cases are open, not even the case opened last', () => {
+    const cur = { caseId: 'a', taskId: 't1', label: 'Asha' };
+    expect(pickTarget([task('t1', 'a'), task('t2', 'b')], cur, label)).toBeNull();
     expect(pickTarget([task('t1', 'a'), task('t2', 'b')], null, label)).toBeNull();
-    expect(pickTarget([task('t1', 'a'), task('t2', 'b')], { caseId: 'gone', taskId: 'x', label: '' }, label)).toBeNull();
+  });
+  it('has none without an open task', () => {
     expect(pickTarget([], { caseId: 'a', taskId: 't1', label: 'Asha' }, label)).toBeNull();
+  });
+  it('drops a target from another case when a different case is the only one open', () => {
+    expect(pickTarget([task('t2', 'b')], { caseId: 'a', taskId: 't1', label: 'Asha' }, label)).toEqual({ caseId: 'b', taskId: 't2', label: 'Bala' });
   });
 });
 

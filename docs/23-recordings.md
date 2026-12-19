@@ -67,9 +67,11 @@ one recording:
   tap starts recording without opening the app; while anything records, Video / Audio become one **Stop video** /
   **Stop audio** button. The recorder's own notification (with Stop) and Android's microphone / camera dots show as
   always: never hidden. Off duty there is no such notification, so no buttons (same as SOS).
-- **Which case:** the case opened last in the app while it has an open task, else the only case with an open task. The
-  expanded notification names it ("Video and audio go to Asha Verma"). Not clear, or microphone / camera not allowed
-  yet → the tap opens the app (`/record-shortcut`), which asks and then starts. Recordings from here have no checklist
+- **Which case:** the operator's only case with an open task (user 2026-12-19, Q41). The expanded notification names it
+  ("Video and audio go to Asha Verma"). Two or more cases with an open task → no default, not even the case opened
+  last: every tap opens the app (`/record-shortcut`), which asks and then starts; the answer is not remembered. The
+  default comes back by itself when only one case is open again (checked whenever the app reads the open tasks).
+  Microphone / camera not allowed yet → the tap also opens the app. Recordings from here have no checklist
   category.
 - **Parts never depend on the app being open:** each finished part is saved in the app's private files with a note
   (recording, part number, case, task) and stays until the outbox has its own copy. After every part a headless JS task
