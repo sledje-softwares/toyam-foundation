@@ -101,4 +101,32 @@ describe('sequence player', () => {
     expect(player.snapshot().owner).toBeNull();
     expect(engine.log).toContain('release');
   });
+
+  it('a single video of unknown length takes the length of the loaded file (timeline and position work)', async () => {
+    const { engine, player } = setup();
+    engine.load = async (uri: string) => { engine.log.push(`load ${uri}`); engine.pos = 0; return { duration_ms: 42_000 }; };
+    await player.play('file:v', [{ part: 1, duration_ms: 0, local: 'file:///v.mp4', evidence_id: null }], 0);
+    expect(player.snapshot()).toMatchObject({ playing: true, total_ms: 42_000 });
+    player.pause();
+    await player.seek(30_000);
+    expect(player.snapshot().position_ms).toBe(30_000);
+    await player.resume();
+    expect(engine.log.slice(-2)).toEqual(['seek 30000', 'play']);
+  });
+
+  it('moving: false at Play, a seek and a pause; true once the position advanced (the video picture is live)', async () => {
+    const { engine, player, tick } = setup();
+    await player.play('rec:a', parts, 1_000);
+    expect(player.snapshot()).toMatchObject({ playing: true, moving: false });
+    engine.pos = 1_050;
+    tick();
+    expect(player.snapshot().moving).toBe(false);
+    engine.pos = 1_300;
+    tick();
+    expect(player.snapshot().moving).toBe(true);
+    await player.seek(20_000);
+    expect(player.snapshot()).toMatchObject({ playing: true, moving: false, position_ms: 20_000 });
+    player.pause();
+    expect(player.snapshot().moving).toBe(false);
+  });
 });

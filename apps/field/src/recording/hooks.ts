@@ -7,7 +7,7 @@ import { getCropQueue, getPlayer, getRetained } from './runtime';
 
 const EMPTY_CROPS: CropSnapshot = { saves: [], online: false, paused: false, next_retry_at: null };
 const EMPTY_PATHS: ReadonlyMap<string, string> = new Map();
-const IDLE: PlayerSnapshot = { owner: null, playing: false, loading: false, position_ms: 0, total_ms: 0, range: null, problem: null };
+const IDLE: PlayerSnapshot = { owner: null, playing: false, moving: false, loading: false, position_ms: 0, total_ms: 0, range: null, problem: null };
 const noop = () => () => {};
 
 /** `{ queue, snapshot }`; `queue` is null until the store has loaded. */

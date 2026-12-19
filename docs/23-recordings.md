@@ -12,8 +12,9 @@ real R2.** Spike report and piece C notes: `docs/23-recordings-spike.md`.
 | E office web | `apps/web/lib/recordings*.ts`, `components/evidence/recording-player.tsx`, thread / Evidence / viewer / report panel; screenshots `screenshots/recordings/` | web 1029 |
 
 Choices made while building: crops snap back to a keyframe and the extra ≤ 1 s of video plays **silent** (Q34);
-no drag handles on the phone (Start here / End here + ±1 s); the phone's crop screen plays a video's sound only
-(no video player in the app); a crop is saved only once parts 1..n are all on the server; a crop needing a part the
+no drag handles on the phone (Start here / End here + ±1 s); a video recording shows its picture on the
+phone's crop screen (live while playing, the exact frame at the playhead when stopped, first / last frame of an open crop
+beside Start / End; added 2026-12-19, see `modules/toyam-recorder/README.md` "Picture"); a crop is saved only once parts 1..n are all on the server; a crop needing a part the
 operator deleted fails the job (`source_removed`, nothing erased, orchestrator notified).
 
 **Deploy order:** migrations `20261210100000`…`20261210120000` → `pipeline-run`, `evidence-view`, `report-assist` →

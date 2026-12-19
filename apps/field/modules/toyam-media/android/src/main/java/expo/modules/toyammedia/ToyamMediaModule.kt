@@ -10,8 +10,9 @@
 //   input's rotation and writes upright output (portrait may be encoded landscape plus a rotation flag, which
 //   every player and MediaMetadataRetriever apply). One export at a time per id; progress(id) is 0..1, -1 when
 //   unknown; cancel(id) rejects the pending call with ERR_CANCELLED.
-// frame(uri, outputUri, { atMs, maxEdge, quality }) -> { uri, width, height }
-//   One JPEG frame (nearest sync frame), upright, long edge <= maxEdge, pixels only (no metadata).
+// frame(uri, outputUri, { atMs, maxEdge, quality, exact }) -> { uri, width, height }
+//   One JPEG frame (nearest sync frame; with exact: true the frame at atMs, used by the player picture and the crop
+//   screen), upright, long edge <= maxEdge, pixels only (no metadata). uri may be file:// or https.
 package expo.modules.toyammedia
 
 import android.content.Context
@@ -107,9 +108,10 @@ class ToyamMediaModule : Module() {
         val atMs = (options["atMs"] as? Number)?.toLong() ?: 0L
         val maxEdge = (options["maxEdge"] as? Number)?.toInt() ?: 512
         val quality = (options["quality"] as? Number)?.toInt() ?: 80
+        val exact = options["exact"] as? Boolean ?: false
         executor.execute {
           try {
-            promise.resolve(frame(ctx, uri, atMs, maxEdge, output, quality))
+            promise.resolve(frame(ctx, uri, atMs, maxEdge, output, quality, exact))
           } catch (e: Throwable) {
             promise.reject("ERR_MEDIA_FRAME", e.message ?: e.javaClass.simpleName, e)
           }
@@ -245,7 +247,7 @@ class ToyamMediaModule : Module() {
 
   // ------------------------------------------------------------------ poster frame
 
-  private fun frame(ctx: Context, uri: String, atMs: Long, maxEdge: Int, output: String, quality: Int): Map<String, Any?> {
+  private fun frame(ctx: Context, uri: String, atMs: Long, maxEdge: Int, output: String, quality: Int, exact: Boolean = false): Map<String, Any?> {
     val r = MediaMetadataRetriever()
     var streamW = 0
     var streamH = 0
@@ -255,7 +257,8 @@ class ToyamMediaModule : Module() {
       streamW = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0
       streamH = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0
       rotation = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
-      r.getFrameAtTime(atMs.coerceAtLeast(0L) * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      val option = if (exact) MediaMetadataRetriever.OPTION_CLOSEST else MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+      r.getFrameAtTime(atMs.coerceAtLeast(0L) * 1000L, option)
         ?: r.frameAtTime
         ?: throw IllegalStateException("No frame in this video")
     } finally {

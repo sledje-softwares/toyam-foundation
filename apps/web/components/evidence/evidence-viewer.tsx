@@ -35,7 +35,7 @@ import { LocationCheckBlock } from "./location-check-block";
 import { OcrText } from "./ocr-text";
 import { OperatorComments } from "./operator-comments";
 import { IntentionAnswer } from "./intention-answer";
-import { RecordingNotes, RecordingPlayer } from "./recording-player";
+import { RecordingNotes, RecordingPlayer, VideoClipPlayer } from "./recording-player";
 
 const NAV_BTN =
   "inline-flex size-11 items-center justify-center rounded-md text-text-muted hover:bg-slate-100 hover:text-text disabled:cursor-not-allowed disabled:opacity-40 sm:size-9";
@@ -518,6 +518,8 @@ export function EvidenceViewer({
             <div className="h-[45dvh] sm:h-[55vh] lg:h-full">
               {f.recording ? (
                 <RecordingPlayer key={f.id} f={f} />
+              ) : f.type === "video" ? (
+                <VideoClipPlayer key={f.id} f={f} />
               ) : (
                 <Stage key={f.id} f={f} zoomed={zoomed} setZoomed={setZoomed} ready={shownReady} onReady={(r) => setReady({ id: f.id, r })} />
               )}

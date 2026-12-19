@@ -13,11 +13,16 @@ interface PlayerNative {
   playerSeek(ms: number): Promise<null>;
   playerPosition(): number;
   playerRelease(): void;
+  /** Present when this build has the PlayerVideoView (the picture of a playing video). */
+  playerPicture?(): boolean;
   addListener(event: 'onPlayerEnded', cb: () => void): Subscription;
 }
 
 const native = requireOptionalNativeModule<PlayerNative>('ToyamRecorder');
 const hasPlayer = !!native && typeof native.playerLoad === 'function';
+
+/** This build can show the picture of a playing video (else a video plays its sound under a still frame). */
+export const pictureAvailable = hasPlayer && typeof native!.playerPicture === 'function';
 
 export const playerEngine: PlayerEngine | null = hasPlayer
   ? {

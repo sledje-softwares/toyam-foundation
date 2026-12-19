@@ -110,7 +110,7 @@ export default function DeletedFiles() {
         <Viewer key={viewer.n} images={images} start={viewer.start} online={online} onClose={() => setViewer(null)} info={info} actions={READ_ONLY} />
       ) : null}
       {sheet ? (
-        <FileInfoSheet key={sheet.key} file={sheet} view={info(sheet)} actions={READ_ONLY} onClose={() => setSheet(null)} maxHeight={Math.round(height * 0.45)} />
+        <FileInfoSheet key={sheet.key} file={sheet} view={info(sheet)} actions={READ_ONLY} onClose={() => setSheet(null)} maxHeight={Math.round(height * 0.45)} playVideo={false} />
       ) : null}
     </View>
   );

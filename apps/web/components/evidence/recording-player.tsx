@@ -165,3 +165,35 @@ export function RecordingNotes({ f, caseRef }: { f: EvidenceItem; caseRef: strin
     </div>
   );
 }
+
+/**
+ * Plays one video file in the viewer (a clip from the operator's gallery / another app, an office upload, a crop's cut
+ * file). Until now the viewer showed such a video as its poster frame only. A file the browser cannot play (MOV / 3GP
+ * kept as picked on an old app) or one erased after a crop says so instead of a broken player.
+ */
+export function VideoClipPlayer({ f }: { f: EvidenceItem }) {
+  const [problem, setProblem] = useState<"gone" | "failed" | null>(null);
+  const onError = async () => {
+    try {
+      const r = await fetch(fileHref("evidence", f.id), { method: "HEAD", redirect: "manual" });
+      if (r.status === 410) return setProblem("gone");
+    } catch {
+      // fall through
+    }
+    setProblem("failed");
+  };
+  return (
+    <div className="flex h-full min-h-56 flex-col items-center justify-center gap-3 bg-slate-950 p-3">
+      {problem ? (
+        <p role="alert" className="max-w-md rounded-md bg-slate-800 px-4 py-3 text-center text-sm text-slate-100">
+          {problem === "gone" ? GONE_TEXT : "This video does not play in the browser. Download the original to watch it."}
+        </p>
+      ) : (
+        <video
+          key={f.id} src={fileHref("evidence", f.id)} controls playsInline preload="metadata"
+          className="max-h-full max-w-full" aria-label={f.name} onError={onError}
+        />
+      )}
+    </div>
+  );
+}

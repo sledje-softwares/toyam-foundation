@@ -28,6 +28,8 @@ export interface PlayerSnapshot {
   /** Who is playing (e.g. "rec:<id>" for a bubble, "crop" for the crop screen); null = nothing loaded. */
   owner: string | null;
   playing: boolean;
+  /** Playing and the position has advanced since the last start / seek / part switch: a video's picture is live. */
+  moving: boolean;
   /** Loading a part (local open or link fetch). */
   loading: boolean;
   position_ms: number;
@@ -51,7 +53,7 @@ export interface SequencePlayerDeps {
   every?: (ms: number, fn: () => void) => () => void;
 }
 
-const IDLE: PlayerSnapshot = { owner: null, playing: false, loading: false, position_ms: 0, total_ms: 0, range: null, problem: null };
+const IDLE: PlayerSnapshot = { owner: null, playing: false, moving: false, loading: false, position_ms: 0, total_ms: 0, range: null, problem: null };
 
 export class SequencePlayer {
   private d: Required<SequencePlayerDeps>;
@@ -62,6 +64,8 @@ export class SequencePlayer {
   private cancelPoll: (() => void) | null = null;
   private offEnded: (() => void) | null = null;
   private snap: PlayerSnapshot = IDLE;
+  /** Timeline position the engine last started playing from (for `moving`). */
+  private playFrom = 0;
   private listeners = new Set<() => void>();
 
   constructor(deps: SequencePlayerDeps) {
@@ -99,7 +103,7 @@ export class SequencePlayer {
     this.parts = placed;
     this.index = -1;
     const range = untilMs !== null ? { start_ms: Math.max(0, fromMs), end_ms: Math.min(total, untilMs) } : null;
-    this.set({ owner, playing: false, loading: true, position_ms: Math.max(0, fromMs), total_ms: total, range, problem: null });
+    this.set({ owner, playing: false, moving: false, loading: true, position_ms: Math.max(0, fromMs), total_ms: total, range, problem: null });
     await this.goTo(Math.max(0, fromMs), true);
   }
 
@@ -121,7 +125,7 @@ export class SequencePlayer {
     } catch {
       // nothing to pause
     }
-    this.set({ playing: false, loading: false, position_ms: this.readPosition() });
+    this.set({ playing: false, moving: false, loading: false, position_ms: this.readPosition() });
   }
 
   /** Jump to `ms` on the timeline (keeps playing when playing, else just moves the playhead). */
@@ -129,7 +133,7 @@ export class SequencePlayer {
     if (this.snap.owner === null) return;
     const t = Math.max(0, Math.min(this.snap.total_ms, ms));
     if (this.snap.playing) {
-      this.set({ loading: true });
+      this.set({ loading: true, moving: false });
       await this.goTo(t, true);
     } else {
       this.gen++;
@@ -163,7 +167,7 @@ export class SequencePlayer {
   private async goTo(ms: number, andPlay: boolean): Promise<void> {
     const gen = ++this.gen;
     this.stopPoll();
-    const at = locate(this.parts, ms);
+    let at = locate(this.parts, ms);
     if (!at) {
       this.set({ loading: false, playing: false });
       return;
@@ -181,8 +185,9 @@ export class SequencePlayer {
         this.set({ loading: false, playing: false, position_ms: ms, problem: PLAYER_TEXT.needsConnection });
         return;
       }
+      let loaded: { duration_ms: number };
       try {
-        await this.d.engine.load(uri);
+        loaded = await this.d.engine.load(uri);
       } catch {
         if (gen !== this.gen) return;
         this.index = -1;
@@ -191,6 +196,11 @@ export class SequencePlayer {
       }
       if (gen !== this.gen) return;
       this.index = at.index;
+      // a file whose length was not known (a video picked before D74 kept its length): take the loaded file's
+      if (part.duration_ms <= 0 && loaded.duration_ms > 0) {
+        this.learnDuration(at.index, loaded.duration_ms);
+        at = { index: at.index, offset_ms: Math.max(0, Math.min(loaded.duration_ms, ms - part.start_ms)) };
+      }
     }
     try {
       await this.d.engine.seek(at.offset_ms);
@@ -200,7 +210,8 @@ export class SequencePlayer {
     if (gen !== this.gen) return;
     if (andPlay) {
       this.d.engine.play();
-      this.set({ playing: true, loading: false, position_ms: ms });
+      this.playFrom = ms;
+      this.set({ playing: true, moving: false, loading: false, position_ms: ms });
       this.cancelPoll = this.d.every(250, () => this.poll());
     } else {
       this.set({ loading: false, position_ms: ms });
@@ -228,7 +239,8 @@ export class SequencePlayer {
       this.set({ position_ms: end });
       return;
     }
-    if (pos !== this.snap.position_ms) this.set({ position_ms: pos });
+    const moving = this.snap.moving || Math.abs(pos - this.playFrom) >= 100;
+    if (pos !== this.snap.position_ms || moving !== this.snap.moving) this.set({ position_ms: pos, moving });
   }
 
   /** The engine reached the end of the current part: the next one, or the end of the recording. */
@@ -241,11 +253,21 @@ export class SequencePlayer {
     if (this.index >= this.parts.length - 1 || next >= end) {
       this.gen++;
       this.stopPoll();
-      this.set({ playing: false, loading: false, position_ms: Math.min(end, next) });
+      this.set({ playing: false, moving: false, loading: false, position_ms: Math.min(end, next) });
       return;
     }
-    this.set({ loading: true, position_ms: next });
+    this.set({ loading: true, moving: false, position_ms: next });
     await this.goTo(next, true);
+  }
+
+  private learnDuration(index: number, durationMs: number): void {
+    let start = 0;
+    this.parts = this.parts.map((p, i) => {
+      const next = { ...p, start_ms: start, duration_ms: i === index ? durationMs : p.duration_ms };
+      start += Math.max(0, next.duration_ms);
+      return next;
+    });
+    this.set({ total_ms: start });
   }
 
   private stopPoll(): void {

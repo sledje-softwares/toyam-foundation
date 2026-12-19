@@ -18,7 +18,7 @@ interface ToyamMediaNative {
   /** 0..1 while compressing, -1 when unknown. */
   progress(id: string): number;
   cancel(id: string): void;
-  frame(uri: string, output: string, options: { atMs: number; maxEdge: number; quality: number }): Promise<{ uri: string; width: number; height: number }>;
+  frame(uri: string, output: string, options: { atMs: number; maxEdge: number; quality: number; exact?: boolean }): Promise<{ uri: string; width: number; height: number }>;
 }
 
 const native = requireOptionalNativeModule<ToyamMediaNative>('ToyamMedia');
@@ -37,6 +37,24 @@ function removeOwn(uri: string): void {
   } catch {
     // cleaned by the system / the next wipe
   }
+}
+
+/** Folder of the player's still frames (src/recording/stills.ts); wiped with the cache. */
+const STILLS_DIR = 'toyam-stills';
+
+/**
+ * The frame at exactly `atMs` (not the nearest keyframe) as a JPEG, for the player picture and the crop edges.
+ * Null when this build has no media module. An app built before this option gets the nearest keyframe instead.
+ */
+export const grabStill: ((uri: string, atMs: number, maxEdge: number) => Promise<{ uri: string; width: number; height: number }>) | null = native
+  ? (uri, atMs, maxEdge) => {
+      const out = new File(Paths.cache, STILLS_DIR, `still-${Date.now()}-${++seq}.jpg`).uri;
+      return native.frame(uri, out, { atMs: Math.max(0, Math.round(atMs)), maxEdge, quality: 80, exact: true });
+    }
+  : null;
+
+export function removeStill(uri: string): void {
+  removeOwn(uri);
 }
 
 export const videoEngine: VideoEngine | null = native

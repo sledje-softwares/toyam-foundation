@@ -40,8 +40,8 @@ notes of parts waiting on disk), `ackShortcutPart(name)`, `clearShortcut()` (sig
 
 ### Playback (D86, crop screen and recording bubbles)
 
-One `android.media.MediaPlayer` for the app, sound only (a video part plays its sound). Sequencing across parts and crop
-ranges is pure TypeScript (`src/recording/player.ts`); the adapter is `src/recording/playerNative.ts`.
+One `android.media.MediaPlayer` for the app. Sequencing across parts and crop ranges is pure TypeScript
+(`src/recording/player.ts`); the adapter is `src/recording/playerNative.ts`.
 
 | Call | Does |
 |---|---|
@@ -50,6 +50,22 @@ ranges is pure TypeScript (`src/recording/player.ts`); the adapter is `src/recor
 | `playerSeek(ms)` → `null` | Seek in the loaded file. |
 | `playerPosition()` → ms | Position in the loaded file. |
 | `playerRelease()` | Release the player. |
+| `playerPicture()` → `true` | This build has `PlayerVideoView` (older builds: a video plays its sound only). |
+| view `PlayerVideoView` `{ active }` | The picture of the playing video. The player draws into the newest mounted view whose `active` is true (JS: the view of whoever owns the player); the frame is letterboxed, never cropped. |
+
+`playerSeek` asks for the exact frame (`SEEK_CLOSEST`, Android 8+), so crops are marked to the frame.
+
+### Picture (2026-12-19)
+
+Where a video shows its picture on the phone: the crop screen (above the timeline, `stills="always"`), the video
+recording bubble once played from it, and the file sheet of a video file (gallery / shared clip, a crop's cut file;
+`src/ui/recording/VideoFilePlayer.tsx`). `src/ui/recording/VideoPicture.tsx` layers the native view, then a **still
+frame** of the exact moment at the playhead whenever the video is not moving (toyam-media `frame` with `exact: true`,
+`MediaMetadataRetriever.OPTION_CLOSEST`; logic in `src/recording/stills.ts`: part + offset, short evidence-view link for
+server parts, 24 frames cached in `cache/toyam-stills`, wiped at sign-out), then the thread's poster before the place
+was ever played. Stills are used rather than the paused MediaPlayer surface because phones differ in whether a seek
+while paused (or before the first `start()`) draws a frame. An open crop shows its first and last frame beside Start /
+End, made again after each ±1 s.
 
 Event `onPlayerEnded {}` when the loaded file played to its end.
 
@@ -65,6 +81,13 @@ Event `onPlayerEnded {}` when the loaded file played to its end.
   evidence clips. A clip too short to be valid, or whose write failed, is deleted and not emitted.
 
 ## Not verified yet (needs the APK on a phone)
+
+- **Picture (2026-12-19):** a portrait recording plays upright and letterboxed on the crop screen, in its bubble and in
+  the file sheet (no stretch); the still at the playhead matches the frame the live picture stops on; Start here, a tap
+  on the timeline and ±1 s update the picture within ~0.5 s with local parts, and with a streamed part (kept parts
+  gone); the first / last frame of an open crop; switching from a bubble to the crop screen moves the picture (the
+  bubble folds); a gallery video still on the phone (outbox) and one only on the server play in the file sheet; a video
+  whose length was unknown gets its timeline after Play; closing the sheet stops the sound.
 
 - **D86:** `durationMs` from `MediaMetadataRetriever` matches the part's real length (±50 ms) for audio and video parts;
   a part cut short by a kill is never emitted; `playerLoad` plays a local part and an evidence-view https link, the

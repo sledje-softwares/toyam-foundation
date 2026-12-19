@@ -15,6 +15,7 @@ import { DELETE_ACTION_LABEL } from '../../ui-logic/fileDelete';
 import { BottomSheet, haptic, PressableScale } from '../ux';
 import { Icon } from '../Icon';
 import { SheetNoteView, useSheetNote } from './fx';
+import { VideoFilePlayer } from '../recording/VideoFilePlayer';
 import { LocationLine } from './LocationLine';
 
 const AMBER = '#8a5a00';
@@ -236,11 +237,17 @@ export function FileInfoPanel({ file, view, dark, draft, onDraft, actions, maxHe
   );
 }
 
-/** PDFs, documents, audio and video: tap the chip → this sheet with the same info and comments (Back closes it). */
-export function FileInfoSheet({ file, view, actions, onClose, maxHeight }: {
+/**
+ * PDFs, documents, audio and video: tap the chip → this sheet with the same info and comments (Back closes it).
+ * A video gets its player on top (`online` = it may stream from the server); `playVideo` false leaves it out.
+ */
+export function FileInfoSheet({ file, view, actions, onClose, maxHeight, online = true, playVideo = true }: {
   file: ThreadFile | null; view: FileInfoView | null; actions: CommentActions; onClose: () => void; maxHeight: number;
+  online?: boolean; playVideo?: boolean;
 }) {
   const [draft, setDraft] = useState('');
+  const video = !!file && file.kind === 'video' && playVideo;
+  const pictureH = Math.round(Math.max(160, Math.min(220, maxHeight * 0.6)));
   return (
     <BottomSheet visible={file !== null && view !== null} onClose={onClose} scroll={false} contentStyle={{ paddingHorizontal: 0, paddingTop: 0 }}>
       {file && view ? (
@@ -252,7 +259,8 @@ export function FileInfoSheet({ file, view, actions, onClose, maxHeight }: {
               <Text style={{ fontSize: 26, color: colors.text }}>×</Text>
             </Pressable>
           </View>
-          <FileInfoPanel file={file} view={view} dark={false} draft={draft} onDraft={setDraft} actions={actions} maxHeight={maxHeight} />
+          {video ? <VideoFilePlayer file={file} online={online} height={pictureH} /> : null}
+          <FileInfoPanel file={file} view={view} dark={false} draft={draft} onDraft={setDraft} actions={actions} maxHeight={video ? Math.max(160, maxHeight - pictureH + 40) : maxHeight} />
         </View>
       ) : null}
     </BottomSheet>

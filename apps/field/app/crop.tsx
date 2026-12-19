@@ -10,13 +10,14 @@
 //   - Footer: what saving means (each crop becomes its own file; the rest is erased 2 days after saving), the first
 //     problem if the list cannot be saved, and Save N crops.
 // Drag handles were left out on purpose: on a 360 dp timeline a thumb cannot place an edge to the second; ±1 s
-// buttons and Start / End at the playhead can. A video plays its sound here (no picture): the operator crops by
-// what was said.
+// buttons and Start / End at the playhead can. A video recording shows its picture above the timeline (live while
+// playing, the exact frame at the playhead whenever stopped, so a tap on the timeline or Start here shows where it
+// is), and an open crop shows its first and last frame beside Start / End, updated with every ±1 s.
 // States: recording unknown on this phone, crops final, task no longer open, parts not all known (Save waits),
 // no player in this build (marking still works by tapping the timeline), playback needing a connection.
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, ScrollView, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { BackHandler, ScrollView, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import type { ThreadFiles } from '../src/cache/caseCache';
 import type { ChecklistRow } from '../src/ui-logic/offline';
 import type { TaskDetails } from '../src/ui-logic/caseScreen';
@@ -33,6 +34,9 @@ import {
 import { colors, radius, s, space, tones, typo } from '../src/theme';
 import { playerParts } from '../src/ui/recording/RecordingBubble';
 import { PlayButton, TimelineBar } from '../src/ui/recording/PlayerBits';
+import { MomentFrame, VideoPicture } from '../src/ui/recording/VideoPicture';
+import type { PlayerPart } from '../src/recording/player';
+import { END_INSET_MS } from '../src/recording/stills';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -51,6 +55,7 @@ export default function CropScreen() {
   const { queue, snapshot: cropSnap } = useCrops();
   const { paths } = useRetained();
   const { player, snapshot: play } = usePlayer();
+  const { height: screenH } = useWindowDimensions();
 
   // what the case screen last saved for this case (works offline)
   const [files, setFiles] = useState<ThreadFiles | null>(null);
@@ -144,6 +149,7 @@ export default function CropScreen() {
   }
 
   const parts = playerParts(view);
+  const video = view.kind === 'video';
   const togglePlay = () => {
     if (!player) return;
     if (mine && play.playing) { player.pause(); setCursor(play.position_ms); return; }
@@ -217,6 +223,12 @@ export default function CropScreen() {
 
       {/* player */}
       <Card style={{ gap: space.md }}>
+        {video ? (
+          <VideoPicture
+            parts={parts} owner={OWNER} positionMs={position} stills="always" height={Math.round(Math.min(screenH * 0.32, 280))}
+            poster={view.parts[0]?.file ?? null} online={outboxSnap.online} label={`Video at ${clock(position)}`}
+          />
+        ) : null}
         <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' }}>
           <Text style={typo.secondary}>{recordingTitle(view)}</Text>
           <Text style={[typo.screenTitle, { fontVariant: ['tabular-nums'] }]} accessibilityLabel={`At ${clock(position)} of ${clock(total)}`}>
@@ -265,6 +277,7 @@ export default function CropScreen() {
               onPlay={() => playCrop(c)}
               onRemove={() => { setCrops(removeCrop(list, i)); setOpen(null); }}
               canPlay={!!player}
+              frames={video ? parts : null}
             />
           ))}
         </View>
@@ -278,8 +291,10 @@ function sameList(a: readonly Crop[], b: readonly Crop[]): boolean {
   return JSON.stringify(sortCrops(a)) === JSON.stringify(sortCrops(b));
 }
 
-function CropRow({ crop, index, open, items, playing, canPlay, onToggle, onNudge, onRename, onItem, onPlay, onRemove }: {
+function CropRow({ crop, index, open, items, playing, canPlay, frames, onToggle, onNudge, onRename, onItem, onPlay, onRemove }: {
   crop: Crop; index: number; open: boolean; items: { id: string; text: string }[]; playing: boolean; canPlay: boolean;
+  /** A video recording's parts: the start / end rows show that moment's frame. */
+  frames: readonly PlayerPart[] | null;
   onToggle: () => void; onNudge: (edge: 'start' | 'end', delta: number) => void; onRename: (name: string) => void;
   onItem: (id: string | null) => void; onPlay: () => void; onRemove: () => void;
 }) {
@@ -304,8 +319,10 @@ function CropRow({ crop, index, open, items, playing, canPlay, onToggle, onNudge
             value={crop.name ?? ''} onChangeText={onRename} maxLength={CROP_NAME_MAX} placeholder="Name (optional), e.g. Driver statement"
             placeholderTextColor={colors.text3} accessibilityLabel="Crop name" style={s.input} returnKeyType="done"
           />
-          <EdgeRow label="Start" ms={crop.start_ms} onMinus={() => onNudge('start', -1_000)} onPlus={() => onNudge('start', 1_000)} />
-          <EdgeRow label="End" ms={crop.end_ms} onMinus={() => onNudge('end', -1_000)} onPlus={() => onNudge('end', 1_000)} />
+          <EdgeRow label="Start" ms={crop.start_ms} onMinus={() => onNudge('start', -1_000)} onPlus={() => onNudge('start', 1_000)}
+            frame={frames ? <MomentFrame parts={frames} ms={crop.start_ms} label={`First frame of the crop, at ${clock(crop.start_ms)}`} /> : null} />
+          <EdgeRow label="End" ms={crop.end_ms} onMinus={() => onNudge('end', -1_000)} onPlus={() => onNudge('end', 1_000)}
+            frame={frames ? <MomentFrame parts={frames} ms={Math.max(crop.start_ms, crop.end_ms - END_INSET_MS)} label={`Last frame of the crop, at ${clock(crop.end_ms)}`} /> : null} />
           {items.length > 0 ? (
             <View style={{ gap: space.xs }}>
               <Text style={typo.label}>Checklist item</Text>
@@ -338,9 +355,10 @@ function CropRow({ crop, index, open, items, playing, canPlay, onToggle, onNudge
   );
 }
 
-function EdgeRow({ label, ms, onMinus, onPlus }: { label: string; ms: number; onMinus: () => void; onPlus: () => void }) {
+function EdgeRow({ label, ms, onMinus, onPlus, frame }: { label: string; ms: number; onMinus: () => void; onPlus: () => void; frame?: ReactNode }) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+      {frame}
       <Text style={[typo.body, { flex: 1 }]}>
         {label} <Text style={[typo.bodyStrong, { fontVariant: ['tabular-nums'] }]}>{clock(ms)}</Text>
       </Text>

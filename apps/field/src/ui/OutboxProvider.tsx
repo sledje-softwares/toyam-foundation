@@ -32,7 +32,7 @@ import { confirmDelivery, emptyDelivery, restoreDelivery, trackDelivery, type De
 import { getCommentQueue } from '../comments/runtime';
 import { getDeleteQueue } from '../deletes/runtime';
 import { getPdfQueue } from '../pdfs/runtime';
-import { getCropQueue, getRetained } from '../recording/runtime';
+import { getCropQueue, getRetained, getStills } from '../recording/runtime';
 import { commentSignOutView } from '../ui-logic/fileInfo';
 import { clearShortcut, drainShortcut, noteOpenTasksForShortcut, settleRecorder } from '../recorder/shortcutRuntime';
 import { endDutyForSignOut } from '../trail/native';
@@ -254,6 +254,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent
     await clearFileStore(); // thread thumbnails / viewer copies
+    getStills()?.clear(); // video still frames (player picture, crop edges)
     setDelivery(emptyDelivery());
     await forgetDevice(secretStore);
     await unregisterOutboxBackgroundTask().catch(() => {});
@@ -308,6 +309,7 @@ export function OutboxProvider({ children }: { children: ReactNode }) {
     clearCaptureContext();
     await clearInbox().catch(() => {}); // files shared to the app but never sent to a case
     await clearFileStore(); // thread thumbnails / viewer copies
+    getStills()?.clear(); // video still frames (player picture, crop edges)
     setDelivery(emptyDelivery());
     await forgetDevice(secretStore).catch(() => {});
     await unregisterOutboxBackgroundTask().catch(() => {});

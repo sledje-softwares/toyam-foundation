@@ -8,16 +8,19 @@ import { supabase } from '../lib/supabase';
 import { currentlyOnline, watchConnectivity } from '../outbox/netinfo';
 import { getOutbox, newUuid } from '../outbox/runtime';
 import { isPending } from '../outbox/types';
+import { grabStill, removeStill } from '../media/native';
 import { SequencePlayer } from './player';
 import { playerEngine } from './playerNative';
 import { CropQueue } from './queue';
 import { cropServer } from './server';
 import { openSqliteCropStore } from './sqliteStore';
+import { StillFrames } from './stills';
 
 export { getRetained } from './retainedRuntime';
 
 let crops: Promise<CropQueue> | null = null;
 let player: SequencePlayer | null = null;
+let stills: StillFrames | null = null;
 
 export function getCropQueue(): Promise<CropQueue> {
   if (!crops) {
@@ -44,4 +47,11 @@ export function getPlayer(): SequencePlayer | null {
   if (!playerEngine) return null;
   if (!player) player = new SequencePlayer({ engine: playerEngine, link: fetchFileLink });
   return player;
+}
+
+/** Still frames of videos (player picture, crop edges); null when this build cannot make frames. */
+export function getStills(): StillFrames | null {
+  if (!grabStill) return null;
+  if (!stills) stills = new StillFrames({ grab: grabStill, link: fetchFileLink, remove: removeStill });
+  return stills;
 }

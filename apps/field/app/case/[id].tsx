@@ -899,7 +899,7 @@ export default function CaseScreen() {
       ) : null}
       {fileSheet ? (
         <FileInfoSheet key={fileSheet.file.key} file={sheetFile} view={sheetFile ? infoFor(sheetFile) : null} actions={commentActions}
-          onClose={() => setFileSheet(null)} maxHeight={Math.round(height * 0.45)} />
+          onClose={() => setFileSheet(null)} maxHeight={Math.round(height * 0.45)} online={online} />
       ) : null}
     </KeyboardAwareScreen>
   );

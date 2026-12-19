@@ -19,11 +19,13 @@
 //   clip; onStopped { sessionId, reason } ('user' = the operator stopped, anything else = the service gave up);
 //   onError { code, message }.
 //
-// D86 playback (crop screen and recording bubbles; JS: src/recording/playerNative.ts, sequencing in
-// src/recording/player.ts). One android.media.MediaPlayer for the app, sound only (a video part plays its sound; the
-// crop screen shows the part's poster frame). No extra dependency.
+// D86 playback (crop screen, recording bubbles, video file sheet; JS: src/recording/playerNative.ts, sequencing in
+// src/recording/player.ts). One android.media.MediaPlayer for the app. No extra dependency.
 //   playerLoad(uri) -> { durationMs }   file:// or https (an evidence-view link); replaces what was loaded
-//   playerPlay() / playerPause()        playerSeek(ms) -> null      playerPosition() -> ms      playerRelease()
+//   playerPlay() / playerPause()        playerSeek(ms) -> null (exact frame on Android 8+)
+//   playerPosition() -> ms              playerRelease()
+//   playerPicture() -> true             this build has the PlayerVideoView below (older builds: sound only)
+//   View PlayerVideoView { active }     the picture of a playing video (PlayerVideoView.kt)
 //   Event onPlayerEnded {} when the loaded file played to its end.
 package expo.modules.toyamrecorder
 
@@ -50,7 +52,10 @@ class ToyamRecorderModule : Module() {
 
     Events("onSegment", "onStarted", "onStopped", "onError", "onPlayerEnded")
 
-    OnCreate { instance = this@ToyamRecorderModule }
+    OnCreate {
+      instance = this@ToyamRecorderModule
+      PlayerVideoView.onSurface = { s -> runCatching { player?.setSurface(s) } }
+    }
     OnDestroy {
       if (instance === this@ToyamRecorderModule) instance = null
       main.post { releasePlayer() }
@@ -68,6 +73,7 @@ class ToyamRecorderModule : Module() {
         releasePlayer()
         val mp = MediaPlayer()
         player = mp
+        PlayerVideoView.videoSize(0, 0)
         var settled = false
         try {
           mp.setAudioAttributes(
@@ -77,6 +83,8 @@ class ToyamRecorderModule : Module() {
               .build()
           )
           mp.setDataSource(ctx, Uri.parse(uri))
+          PlayerVideoView.surface()?.let { mp.setSurface(it) }
+          mp.setOnVideoSizeChangedListener { _, w, h -> PlayerVideoView.videoSize(w, h) }
           mp.setOnPreparedListener {
             if (!settled) {
               settled = true
@@ -106,18 +114,26 @@ class ToyamRecorderModule : Module() {
     Function("playerPause") { main.post { runCatching { if (player?.isPlaying == true) player?.pause() } } }
     AsyncFunction("playerSeek") { ms: Int, promise: Promise ->
       main.post {
-        runCatching { player?.seekTo(ms.coerceAtLeast(0)) }
+        runCatching {
+          val at = ms.coerceAtLeast(0)
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) player?.seekTo(at.toLong(), MediaPlayer.SEEK_CLOSEST) else player?.seekTo(at)
+        }
         promise.resolve(null)
       }
     }
     Function("playerPosition") { runCatching { player?.currentPosition ?: 0 }.getOrDefault(0) }
     Function("playerRelease") { main.post { releasePlayer() } }
+    Function("playerPicture") { true }
 
     Function("isRecording") { RecorderService.recording }
 
     Function("setTorch") { on: Boolean -> RecorderService.switchTorch(on) }
 
-    View(RecorderPreviewView::class) {}
+    View(RecorderPreviewView::class) {} // first view = the module's default (src/recorder/RecorderPreview.tsx)
+
+    View(PlayerVideoView::class) {
+      Prop("active") { view: PlayerVideoView, active: Boolean -> view.setActive(active) }
+    }
 
     // ---- D91 recording from the "On duty" notification (RecorderShortcut) ----
 
@@ -187,6 +203,8 @@ class ToyamRecorderModule : Module() {
     val mp = player ?: return
     player = null
     runCatching { mp.setOnCompletionListener(null) }
+    runCatching { mp.setOnVideoSizeChangedListener(null) }
+    runCatching { mp.setSurface(null) }
     runCatching { mp.release() }
   }
 

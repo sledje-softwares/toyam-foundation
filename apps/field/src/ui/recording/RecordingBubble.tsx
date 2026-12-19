@@ -7,6 +7,8 @@
 //   ▶ Driver statement            1:27     one row per crop (plays that crop) once cropped
 //   Rest erased on 12/12 14:05             crop status (info / needs / late)
 //   [Crop]                                  only while the task is open and the crops are not final
+// A video recording shows its picture above the title once it is played from this bubble (whole or a crop), and keeps
+// it while paused there; another bubble or screen taking the player folds it away (the thread stays compact).
 //   21:18 · Sending 3 of 8 parts 🕓          meta line like every own message
 // Long-press: Delete recording (D80, every part), once all parts are on the server.
 import { memo } from 'react';
@@ -21,6 +23,7 @@ import { cropStatusLine, positionText, recordingMeta, recordingTitle } from '../
 import { colors, radius, space, tones, typo } from '../../theme';
 import { Button, PressableScale } from '../ux';
 import { PlayButton, PlayGlyph, TimelineBar } from './PlayerBits';
+import { VideoPicture } from './VideoPicture';
 
 export const playerParts = (v: RecordingView): PlayerPart[] =>
   v.parts.map((p) => ({ part: p.part, duration_ms: p.duration_ms, local: p.local, evidence_id: p.evidence_id }));
@@ -64,6 +67,12 @@ export const RecordingBubble = memo(function RecordingBubble({ row, view, now, o
       alignSelf: 'flex-end', width: '84%', marginHorizontal: space.md, marginTop: space.sm, padding: space.md, gap: space.sm,
       backgroundColor: colors.card, borderRadius: radius.card, borderWidth: 1, borderColor: colors.border, borderBottomRightRadius: 4,
     }}>
+      {view.kind === 'video' && mine ? (
+        <VideoPicture
+          parts={playerParts(view)} owner={owner} positionMs={snapshot.position_ms} height={200} online={online}
+          label={`Video of the recording at ${clock(snapshot.position_ms)}`}
+        />
+      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
         {player && crops.length === 0 ? (
           <PlayButton
