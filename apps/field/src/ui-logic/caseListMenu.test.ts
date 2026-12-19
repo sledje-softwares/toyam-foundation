@@ -14,19 +14,24 @@ const item = (id: string, files: OutboxFile[]): OutboxItem => ({
 });
 
 describe('case list ⋮ menu', () => {
-  it('Outbox first, then Sign out, also when nothing is waiting', () => {
+  it('Outbox first, then Payments, then Sign out, also when nothing is waiting', () => {
     expect(caseListMenuItems([])).toEqual([
       { key: 'outbox', label: 'Outbox' },
+      { key: 'payments', label: 'Payments' },
       { key: 'sign_out', label: 'Sign out' },
     ]);
+  });
+
+  it('Payments (D93) shows how many payments wait for an answer', () => {
+    expect(caseListMenuItems([], { paymentsToCheck: 1 })[1]).toEqual({ key: 'payments', label: 'Payments (1 to check)' });
   });
 
   it('Outbox shows the count of files still on the phone', () => {
     expect(caseListMenuItems([item('a', [file('1'), file('2')])])[0]).toEqual({ key: 'outbox', label: 'Outbox (2)' });
   });
 
-  it('My documents (D85) between Outbox and Sign out once the agreement is signed', () => {
-    expect(caseListMenuItems([], { documents: true }).map((m) => m.key)).toEqual(['outbox', 'documents', 'sign_out']);
-    expect(caseListMenuItems([], { documents: false }).map((m) => m.key)).toEqual(['outbox', 'sign_out']);
+  it('My documents (D85) before Sign out once the agreement is signed', () => {
+    expect(caseListMenuItems([], { documents: true }).map((m) => m.key)).toEqual(['outbox', 'payments', 'documents', 'sign_out']);
+    expect(caseListMenuItems([], { documents: false }).map((m) => m.key)).toEqual(['outbox', 'payments', 'sign_out']);
   });
 });

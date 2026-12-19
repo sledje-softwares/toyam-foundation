@@ -1,12 +1,14 @@
 // D81 Case info: what is this case and what did the insurer send? (docs/11 "Case info"; spec docs/21 C).
 // Opened from the case header title or the menu. Essentials the operator may already read, their tasks, then the
 // files the office shared from the insurer's mail (images in the viewer, PDFs and large images via a link).
+// D93: a "Payment" row when the operator has a payment or an agreed fee on the case (opens the payment).
 import { Linking, Text, View } from 'react-native';
 import type { ThreadFile } from '../../thread/model';
 import { colors, space, typo } from '../../theme';
 import { SHARED_TITLE, type CaseInfoView } from '../../ui-logic/caseInfo';
+import type { CasePaymentView } from '../../ui-logic/payments';
 import { BottomSheet } from '../BottomSheet';
-import { PressableScale } from '../ux';
+import { Chip, Icon, PressableScale } from '../ux';
 import { FileChips, ImageGrid } from '../thread/Attachments';
 
 function Heading({ children }: { children: string }) {
@@ -22,7 +24,7 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
-export function CaseInfoSheet({ visible, title, view, online, width, onClose, onOpenImage, onOpenFile }: {
+export function CaseInfoSheet({ visible, title, view, online, width, onClose, onOpenImage, onOpenFile, payment, onOpenPayment }: {
   visible: boolean;
   title: string;
   view: CaseInfoView;
@@ -32,6 +34,9 @@ export function CaseInfoSheet({ visible, title, view, online, width, onClose, on
   onClose: () => void;
   onOpenImage: (images: ThreadFile[], index: number) => void;
   onOpenFile: (f: ThreadFile) => void;
+  /** D93: own payment / fee on this case (null: none, or not loaded) */
+  payment?: CasePaymentView | null;
+  onOpenPayment?: (paymentId: string) => void;
 }) {
   const shared = view.tiles.length + view.rows.length;
   return (
@@ -77,6 +82,25 @@ export function CaseInfoSheet({ visible, title, view, online, width, onClose, on
           ))}
         </>
       ) : null}
+      {payment ? (
+        <>
+          <Heading>Payment</Heading>
+          {payment.paymentId && onOpenPayment ? (
+            <PressableScale
+              onPress={() => onOpenPayment(payment.paymentId!)} scaleTo={1} accessibilityRole="button"
+              accessibilityLabel={[payment.text, payment.chip?.label].filter(Boolean).join(', ')} accessibilityHint="Opens the payment"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingVertical: space.xs }}
+            >
+              <Text style={[typo.body, { flex: 1 }]}>{payment.text}</Text>
+              {payment.chip ? <Chip label={payment.chip.label} tone={payment.chip.tone} /> : null}
+              <Icon name="chevron-right" size={20} color={colors.text3} />
+            </PressableScale>
+          ) : (
+            <Text style={[typo.body, { paddingVertical: space.xs }]}>{payment.text}</Text>
+          )}
+        </>
+      ) : null}
+
       {shared > 0 ? (
         <>
           <Text accessibilityRole="header" style={[typo.label, { marginTop: space.section, marginBottom: space.xs }]}>{`${SHARED_TITLE} (${shared})`}</Text>

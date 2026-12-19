@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 
 export type CaseTab = { href: string; label: string; count?: number };
@@ -9,8 +10,18 @@ export type CaseTab = { href: string; label: string; count?: number };
 export function CaseTabs({ tabs }: { tabs: CaseTab[] }) {
   const pathname = usePathname();
   const root = tabs[0]?.href;
+  const nav = useRef<HTMLElement>(null);
+  // On a phone the later tabs (History, Money) sit past the right edge: keep the open one in view.
+  useEffect(() => {
+    const el = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const box = nav.current;
+    if (!el || !box) return;
+    const r = el.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (r.right > b.right || r.left < b.left) box.scrollLeft += r.left - b.left - 16;
+  }, [pathname]);
   return (
-    <nav aria-label="Case sections" className="no-scrollbar -mx-4 mb-6 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-4 sm:mx-0 sm:px-0">
+    <nav ref={nav} aria-label="Case sections" className="no-scrollbar -mx-4 mb-6 overflow-x-auto overflow-y-hidden border-b border-slate-200 px-4 sm:mx-0 sm:px-0">
       <ul className="flex gap-1">
         {tabs.map((t) => {
           const active = t.href === root ? pathname === root : pathname === t.href || pathname.startsWith(t.href + "/");

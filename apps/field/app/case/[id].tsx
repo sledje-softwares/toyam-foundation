@@ -23,6 +23,8 @@ import {
 import { Icon } from '../../src/ui/Icon';
 import { caseInfoMenuLabel, caseInfoView, LINK_FAILED, LINK_OFFLINE, openWith, sharedFileInfo } from '../../src/ui-logic/caseInfo';
 import { CaseInfoSheet } from '../../src/ui/case/CaseInfoSheet';
+import { usePayments } from '../../src/payments/usePayments';
+import { casePayment } from '../../src/ui-logic/payments';
 import { colors, space, typo } from '../../src/theme';
 import {
   anyChecking, defaultTab, doneIsPrimary, dueChip, groupChecklist, isOpenTask, itemsLeftNotice, rowsForTask, stepTask, switchDots,
@@ -108,6 +110,10 @@ export default function CaseScreen() {
   const sharedRef = useRef<ServerFile[]>([]);
   useEffect(() => { sharedRef.current = shared; }, [shared]);
   const [infoOpen, setInfoOpen] = useState(false);
+  // D93: own payment / agreed fee on this case, a row in Case info (online only)
+  const pay = usePayments({ caseId: id, withFees: true });
+  const payRow = useMemo(() => casePayment(id, pay.payments, pay.fees), [id, pay.payments, pay.fees]);
+  const reloadPay = pay.reload;
   const [menuOpen, setMenuOpen] = useState(false);
   const [rows, setRows] = useState<ChecklistRow[]>([]);
   const [checkLoaded, setCheckLoaded] = useState(false);
@@ -585,8 +591,8 @@ export default function CaseScreen() {
   const openCaseInfo = useCallback(() => {
     setMenuOpen(false);
     setInfoOpen(true);
-    if (snapshot.online) void loadShared();
-  }, [snapshot.online, loadShared]);
+    if (snapshot.online) { void loadShared(); void reloadPay(); }
+  }, [snapshot.online, loadShared, reloadPay]);
   /** D81: a shared image opens in the viewer; a PDF (or an image too large for the app) through a short link. */
   async function openShared(f: ThreadFile) {
     if (openWith(f) === 'viewer') {
@@ -886,6 +892,8 @@ export default function CaseScreen() {
         onClose={() => setInfoOpen(false)}
         onOpenImage={(imgs, i) => { setInfoOpen(false); openThumbs(imgs, i); }}
         onOpenFile={(f) => { void openShared(f); }}
+        payment={payRow}
+        onOpenPayment={(pid) => { setInfoOpen(false); router.push({ pathname: '/payment/[id]', params: { id: pid } }); }}
       />
       <PdfSheet
         visible={pdfSheet && pdfSel !== null} selected={pdfSel ?? []} files={pdfFiles} online={online}

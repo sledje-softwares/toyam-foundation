@@ -8,6 +8,8 @@ import { EscalationsCard, LoadError, PartialNote, type Escalation } from "./comm
 
 export type { Escalation };
 import { StageStrip } from "./office-dashboard";
+import { MoneyBand } from "@/components/accounts/money-ui";
+import type { MoneyBand as MoneyBandData } from "@/lib/accounts/summary";
 
 export type SystemHealth = { failedMail: number | null; stuckRetries: number; lastEmailAt: string | null; activeUsers: { staff: number; field: number } };
 
@@ -17,6 +19,7 @@ export type SystemHealth = { failedMail: number | null; stuckRetries: number; la
  */
 export function FirmDashboard({
   data,
+  money,
   escalations,
   turnaround,
   system,
@@ -25,6 +28,8 @@ export function FirmDashboard({
   partial = false,
 }: {
   data: FirmDashboardData;
+  /** D93 Money band (orchestrator + admin); "error" = could not be loaded; omitted = not shown. */
+  money?: MoneyBandData | "error";
   /** null = could not be loaded. */
   escalations: Escalation[] | null;
   /** null = could not be loaded. */
@@ -62,6 +67,13 @@ export function FirmDashboard({
         </p>
       </header>
 
+      {money === "error" ? (
+        <p role="alert" className="dash-card px-5 py-4 text-sm text-danger">
+          Money figures could not be loaded.
+        </p>
+      ) : money ? (
+        <MoneyBand band={money} linked now={now} />
+      ) : null}
       {partial && <PartialNote />}
       <AttentionRow items={data.attention} />
       <StageStrip stages={data.stages} openCount={data.openCount} />

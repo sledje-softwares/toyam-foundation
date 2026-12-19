@@ -65,10 +65,12 @@ describe("nav menu per role", () => {
     expect(labels("orchestrator")).not.toContain("Users");
     expect(labels("orchestrator")).toContain("FE agreements");
     expect(labels("office")).not.toContain("FE agreements");
+    expect(labels("orchestrator")).toContain("Accounts");
+    expect(labels("office")).not.toContain("Accounts"); // D93: office employees never see money
   });
   it("admin adds Approvals and the Admin group", () => {
     expect(labels("admin")).toEqual([
-      "Dashboard", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "SOS", "FE agreements", "Users", "Insurers", "Checklists", "Audit log",
+      "Dashboard", "Accounts", "Cases", "Tasks", "FE tracks", "Reports", "Approvals", "Submissions", "Intake review", "Failed mail", "SOS", "FE agreements", "Users", "Insurers", "Checklists", "Audit log",
     ]);
   });
   it("uses at most two groups", () => {

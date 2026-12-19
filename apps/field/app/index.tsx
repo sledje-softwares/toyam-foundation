@@ -11,6 +11,8 @@ import { s } from '../src/theme';
 import { emptyListView, taskByCase, type TaskInfo } from '../src/ui-logic/caseCards';
 import { caseCard, greeting, overdueCount, pendingFileCount, sortCases, summaryLine, type CardExtras } from '../src/ui-logic/caseList';
 import { caseListMenuItems, type CaseListMenuKey } from '../src/ui-logic/caseListMenu';
+import { awaitingChips, awaitingCount } from '../src/ui-logic/payments';
+import { usePayments } from '../src/payments/usePayments';
 import { signOutWarning } from '../src/ui-logic/outboxRows';
 import { Banner, Sheet } from '../src/ui/components';
 import { DutyCard } from '../src/ui/DutyCard';
@@ -22,7 +24,7 @@ import { useShareInbox } from '../src/ui/ShareIntake';
 import { inboxBanner } from '../src/share/intent';
 import { useOffline } from '../src/ui/OutboxProvider';
 import { statusLine, syncCard } from '../src/ui-logic/statusLine';
-import { Avatar, Card, Chip, EmptyState, Icon, ProgressBar, Segmented, SkeletonList, StatusLine, ThemedRefreshControl, ink, tones, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
+import { Avatar, Card, Chip, EmptyState, Icon, PressableScale, ProgressBar, Segmented, SkeletonList, StatusLine, ThemedRefreshControl, ink, tones, useConfirm, useRefresh, useSnackbar } from '../src/ui/ux';
 
 export default function Cases() {
   const router = useRouter();
@@ -44,7 +46,10 @@ export default function Cases() {
   const joining = useJoining(false);
   const joiningView = joining.view;
   const joiningNext = joiningView ? joiningCard(joiningView) : null;
-  const menuItems = caseListMenuItems(snapshot.items, { documents: !!joiningView?.signed });
+  // D93: payments from the office (online only; loaded on focus and when the app comes back to the foreground)
+  const pay = usePayments();
+  const payChips = useMemo(() => awaitingChips(pay.payments), [pay.payments]);
+  const menuItems = caseListMenuItems(snapshot.items, { documents: !!joiningView?.signed, paymentsToCheck: awaitingCount(pay.payments) });
   const [fade] = useState(() => new Animated.Value(1));
 
   const pendingFiles = pendingFileCount(snapshot.items);
@@ -54,6 +59,7 @@ export default function Cases() {
     setMenuOpen(false);
     if (key === 'outbox') { router.push('/outbox'); return; }
     if (key === 'documents') { router.push('/joining/documents'); return; }
+    if (key === 'payments') { router.push('/payments'); return; }
     if (pendingFiles > 0) {
       const w = signOutWarning(pendingFiles);
       if (await confirm({ title: w.title, body: w.body, confirmLabel: 'Open Outbox', cancelLabel: 'Stay signed in', tone: 'warning' })) router.push('/outbox');
@@ -99,6 +105,7 @@ export default function Cases() {
 
   const refresh = useRefresh(async () => {
     void joining.reload();
+    void pay.reload();
     const ok = await load();
     if (!ok) snackbar.show({ message: 'Could not refresh. Check the signal.', kind: 'error', action: { label: 'Retry', onPress: () => void load() } });
   });
@@ -195,10 +202,11 @@ export default function Cases() {
             }
             renderItem={({ item }) => {
               const v = caseCard(item, taskMap[item.case_id], extras[item.case_id], now, tab === 'completed');
+              const payChip = payChips[item.case_id];
               return (
                 <View style={{ paddingHorizontal: 16 }}>
                   <Card
-                    accessibilityLabel={v.a11y}
+                    accessibilityLabel={payChip ? `${v.a11y}. ${payChip.text.replace(' — ', ' to ')}` : v.a11y}
                     onPress={() => router.push({ pathname: '/case/[id]', params: { id: item.case_id } })}
                   >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -218,6 +226,19 @@ export default function Cases() {
                           <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: ink.action }} />
                           <Text style={{ fontSize: 15, fontWeight: '600', color: ink.action }}>New message</Text>
                         </View>
+                      ) : null}
+                      {payChip ? (
+                        <PressableScale
+                          onPress={() => router.push(payChip.paymentId ? { pathname: '/payment/[id]', params: { id: payChip.paymentId } } : '/payments')}
+                          scaleTo={1} haptic="light" accessibilityLabel={payChip.a11y} hitSlop={{ top: 4, bottom: 4 }}
+                          style={{
+                            flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, minHeight: 40, marginTop: 10,
+                            paddingHorizontal: 12, borderRadius: 8, backgroundColor: tones.needs.bg, borderWidth: 1, borderColor: tones.needs.border,
+                          }}
+                        >
+                          <Text style={{ fontSize: 15, fontWeight: '600', color: tones.needs.fg, fontVariant: ['tabular-nums'] }} numberOfLines={1}>{payChip.text}</Text>
+                          <Icon name="chevron-right" size={16} color={tones.needs.fg} />
+                        </PressableScale>
                       ) : null}
                   </Card>
                 </View>

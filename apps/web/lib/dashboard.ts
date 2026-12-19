@@ -10,7 +10,7 @@ export const CLOSED_STATUSES = ["submitted", "closed", "cancelled"] as const;
 /** PostgREST `in` list for "not open". */
 export const CLOSED_STATUS_LIST = `(${CLOSED_STATUSES.join(",")})`;
 
-export const ESCALATION_KINDS = ["case_unassigned", "no_field_task", "intake_retry_stuck"] as const;
+export const ESCALATION_KINDS = ["case_unassigned", "no_field_task", "intake_retry_stuck", "fe_payment_disputed"] as const;
 
 /** Rows read per block; reaching it means the numbers are partial. */
 export const ROW_CAP = 5000;

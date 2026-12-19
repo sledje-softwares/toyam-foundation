@@ -127,7 +127,9 @@ select ok(pg_get_functiondef('private.wake_pipeline()'::regprocedure) ~ 'fe_sign
 select ok(exists (select 1 from cron.job where jobname = 'pipeline-sweep' and command ~ 'wake_pipeline'),
     '[12] the 5-minute pipeline sweep calls wake_pipeline');
 select is((select count(*)::int from pg_trigger t join pg_class c on c.oid = t.tgrelid
-            where c.relname like 'fe\_%' and t.tgname like '%no_truncate'), 7, '[13] every fe_ table refuses TRUNCATE');
+            where c.relname like 'fe\_%' and t.tgname like '%no_truncate'
+              and c.relname not in ('fe_fees', 'fe_payments', 'fe_payment_events')),  -- D93 accounting tables: test 74
+          7, '[13] every fe_ table refuses TRUNCATE');
 select is((select count(*)::int from public.fe_agreement_templates where key = 'fe-joining' and active), 1,
     '[14] template loaded and active');
 

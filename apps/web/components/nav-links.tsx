@@ -88,6 +88,13 @@ const ICONS: Record<NavIcon, React.ReactNode> = {
       <path d="M9 3.5h6v2.5H9zM8.5 11l1.5 1.5 3-3M8.5 16h7" />
     </>
   ),
+  accounts: (
+    <>
+      <rect x="3.5" y="6" width="17" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6.5 9v.01M17.5 15v.01" />
+    </>
+  ),
   agreements: (
     <>
       <path d="M6.5 3.5h8l3 3v14h-11z" />

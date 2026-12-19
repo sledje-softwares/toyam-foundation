@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { requireRole, STAFF_ROLES } from "@/lib/auth";
+import { isAccountsRole, requireRole, STAFF_ROLES } from "@/lib/auth";
 import { withCroppedOutFilter } from "@/lib/recordings-load";
 import { createClient } from "@/lib/supabase/server";
 import { caseHref, dueState } from "@/lib/cases";
@@ -111,6 +111,8 @@ export default async function CaseLayout({ children, params }: { children: React
           { href: caseHref(c.case_ref, "thread"), label: "Thread", count: messages.count ?? undefined },
           { href: caseHref(c.case_ref, "evidence"), label: "Evidence", count: files.count ?? undefined },
           { href: caseHref(c.case_ref, "history"), label: "History" },
+          // D93: money is for orchestrators and admins only; office users never get the tab in their markup.
+          ...(isAccountsRole(me.role) ? [{ href: caseHref(c.case_ref, "money"), label: "Money" }] : []),
         ]}
       />
       {children}

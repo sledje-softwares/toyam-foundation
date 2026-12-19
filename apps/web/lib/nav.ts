@@ -23,7 +23,8 @@ export type NavIcon =
   | "insurers"
   | "checklists"
   | "audit"
-  | "agreements";
+  | "agreements"
+  | "accounts";
 
 export type NavItem = {
   href: string;
@@ -43,6 +44,8 @@ const APPROVERS: UserRole[] = ["admin", "orchestrator"];
 
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", milestone: "M8", roles: ALL, group: "Work", icon: "dashboard" },
+  // D93: money (bills, FE fees and payments, insurer transfers) is for orchestrators and admins only.
+  { href: "/accounts", label: "Accounts", milestone: "D93", roles: APPROVERS, group: "Work", icon: "accounts" },
   { href: "/cases", label: "Cases", milestone: "M4", roles: ALL, group: "Work", icon: "cases", badge: "cases" },
   { href: "/tasks", label: "Tasks", milestone: "M4", roles: ALL, group: "Work", icon: "tasks" },
   { href: "/tracks", label: "FE tracks", milestone: "D89", roles: ALL, group: "Work", icon: "tracks" },

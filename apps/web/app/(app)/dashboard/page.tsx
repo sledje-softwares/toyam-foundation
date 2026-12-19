@@ -6,6 +6,8 @@ import { FirmDashboard, type SystemHealth } from "@/components/dashboard/firm-da
 import type { Escalation } from "@/components/dashboard/common";
 import { createClient } from "@/lib/supabase/server";
 import { casesLink, CLOSED_STATUS_LIST, ESCALATION_KINDS, ROW_CAP, stageTurnaround } from "@/lib/dashboard";
+import { loadMoneyBand } from "@/lib/accounts/load";
+import { disputedNotificationHref } from "@/lib/accounts/summary";
 
 export const metadata = { title: "Dashboard" };
 // Numbers must be current; the page reads per request under the user's session.
@@ -19,13 +21,13 @@ type Client = Awaited<ReturnType<typeof createClient>>;
 function escalationsQuery(supabase: Client) {
   return supabase
     .from("notifications")
-    .select("id, kind, title, created_at, read_at, cases(case_ref)")
+    .select("id, kind, title, created_at, read_at, dedupe_key, cases(case_ref)")
     .in("kind", [...ESCALATION_KINDS])
     .order("created_at", { ascending: false })
     .limit(6);
 }
 
-type EscalationRow = { id: number; kind: string; title: string; created_at: string; read_at: string | null; cases: { case_ref: string } | null };
+type EscalationRow = { id: number; kind: string; title: string; created_at: string; read_at: string | null; dedupe_key: string | null; cases: { case_ref: string } | null };
 
 function toEscalations(rows: EscalationRow[]): Escalation[] {
   return rows.map((n) => {
@@ -33,7 +35,10 @@ function toEscalations(rows: EscalationRow[]): Escalation[] {
     return {
       id: String(n.id),
       title: n.title,
-      href: ref ? `/cases/${encodeURIComponent(ref)}` : n.kind === "intake_retry_stuck" ? "/intake/failed" : casesLink(),
+      // D93: a disputed FE payment opens that field operator's account (orchestrators / admins only get these).
+      href:
+        (n.kind === "fe_payment_disputed" ? disputedNotificationHref(n.dedupe_key) : null) ??
+        (ref ? `/cases/${encodeURIComponent(ref)}` : n.kind === "intake_retry_stuck" ? "/intake/failed" : casesLink()),
       createdAt: n.created_at,
       unread: !n.read_at,
     };
@@ -84,7 +89,9 @@ async function FirmDashboardView({ me }: { me: CurrentProfile }) {
   const head = { count: "exact", head: true } as const;
   const admin = me.role === "admin";
 
-  const [cases, tasks, approvals, office, field, insurers, submitted, intake, failedMail, history, escalations, lastEmail, staffCount] = await Promise.all([
+  const [money, cases, tasks, approvals, office, field, insurers, submitted, intake, failedMail, history, escalations, lastEmail, staffCount] = await Promise.all([
+    // D93: orchestrators and admins only (this view is theirs); office employees never see money.
+    loadMoneyBand(supabase, now),
     supabase.from("cases").select("id, case_ref, insurer_claim_no, status, due_at, office_owner_id, insurer_id").not("status", "in", CLOSED_STATUS_LIST).limit(ROW_CAP),
     supabase.from("tasks").select("case_id, assignee_id, status").in("status", ["pending", "in_progress", "completed"]).limit(ROW_CAP),
     supabase.from("report_approvals").select("case_id, decision, requested_at").limit(ROW_CAP),
@@ -128,6 +135,7 @@ async function FirmDashboardView({ me }: { me: CurrentProfile }) {
   return (
     <FirmDashboard
       data={data}
+      money={money}
       escalations={escalations.error ? null : esc}
       turnaround={history.error ? null : stageTurnaround(history.data ?? [])}
       system={system}

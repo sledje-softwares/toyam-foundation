@@ -39,7 +39,7 @@ export function isCaseRef(v: string | null | undefined): v is string {
   return !!v && /^[A-Za-z0-9._-]{1,64}$/.test(v);
 }
 
-export function caseHref(ref: string, tab?: "thread" | "evidence" | "history"): string {
+export function caseHref(ref: string, tab?: "thread" | "evidence" | "history" | "money"): string {
   const base = `/cases/${encodeURIComponent(ref)}`;
   return tab ? `${base}/${tab}` : base;
 }

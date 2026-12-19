@@ -78,8 +78,8 @@ values ('email-raw', 'emails/60000000-0000-4000-8000-000000000001/message.eml', 
        ('reports',   'cases/30000000-0000-4000-8000-000000000001/report-v1.docx', '10000000-0000-4000-8000-0000000000a3');
 
 select results_eq($$select id, public from storage.buckets order by id$$,
-    $$values ('email-raw'::text, false), ('report-templates', false), ('reports', false)$$,
-    'only the private email-raw, report-templates and reports buckets exist (evidence files live in R2)');
+    $$values ('email-raw'::text, false), ('payment-proofs', false), ('report-templates', false), ('reports', false)$$,
+    'only the private email-raw, payment-proofs (D93), report-templates and reports buckets exist (evidence files live in R2)');
 select ok((select 'application/pdf' = any(allowed_mime_types) and not 'text/html' = any(allowed_mime_types)
              from storage.buckets where id = 'reports'), 'reports MIME allow-list');
 

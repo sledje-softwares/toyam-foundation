@@ -41,6 +41,12 @@ export type Database = {
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "alert_devices_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"app_settings": {
@@ -76,6 +82,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "assignment_rule_members_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "assignment_rule_members_rule_id_fkey"
       columns: ["rule_id"]
 isOneToOne: false
@@ -101,6 +113,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "insurers"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assignment_rules_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
     }
                   ]
                 },"assist_limit_config": {
@@ -121,6 +139,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assist_limit_config_loaded_by_fkey"
+      columns: ["loaded_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"assist_limits": {
@@ -141,6 +165,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "assist_limits_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"audit_log": {
@@ -176,11 +206,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "case_assignments_assigned_by_fkey"
+      columns: ["assigned_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "case_assignments_assignee_id_fkey"
       columns: ["assignee_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_assignments_assignee_id_fkey"
+      columns: ["assignee_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "case_assignments_case_id_fkey"
       columns: ["case_id"]
@@ -197,8 +239,76 @@ isOneToOne: false
       foreignKeyName: "case_assignments_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_assignments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
+    }
+                  ]
+                },"case_bills": {
+                  Row: {
+                    "amount_paise": number,"case_id": string,"created_at": string,"created_by": string,"id": string,"invoice_date": string | null,"invoice_no": string | null,"note": string | null,"updated_at": string,"updated_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"case_id": string,"created_at"?: string,"created_by": string,"id"?: string,"invoice_date"?: string | null,"invoice_no"?: string | null,"note"?: string | null,"updated_at"?: string,"updated_by": string
+                  }
+                  Update: {
+                    "amount_paise"?: number,"case_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"invoice_date"?: string | null,"invoice_no"?: string | null,"note"?: string | null,"updated_at"?: string,"updated_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "case_bills_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: true
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_bills_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: true
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_bills_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: true
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_bills_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: true
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_bills_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_bills_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "case_bills_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_bills_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"case_entities": {
@@ -225,6 +335,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_entities_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "case_entities_case_id_fkey"
       columns: ["case_id"]
@@ -267,6 +383,12 @@ isOneToOne: false
       foreignKeyName: "case_field_values_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_field_values_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -299,6 +421,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_field_values_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"case_judgements": {
@@ -329,6 +457,12 @@ isOneToOne: false
       foreignKeyName: "case_judgements_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_judgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -337,6 +471,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_judgements_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "case_judgements_template_id_fkey"
       columns: ["template_id"]
@@ -373,6 +513,12 @@ isOneToOne: false
       foreignKeyName: "case_messages_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_messages_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -388,6 +534,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "case_messages_sender_id_fkey"
+      columns: ["sender_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "case_messages_task_id_fkey"
       columns: ["task_id"]
 isOneToOne: false
@@ -399,6 +551,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_messages_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"case_status_history": {
@@ -429,6 +587,12 @@ isOneToOne: false
       foreignKeyName: "case_status_history_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_status_history_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -437,6 +601,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_status_history_changed_by_fkey"
+      columns: ["changed_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"case_template_category_fields": {
@@ -588,11 +758,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "case_templates_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "case_templates_insurer_id_fkey"
       columns: ["insurer_id"]
 isOneToOne: false
       referencedRelation: "insurers"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_templates_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
     }
                   ]
                 },"case_thread_reads": {
@@ -623,6 +805,12 @@ isOneToOne: false
       foreignKeyName: "case_thread_reads_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "case_thread_reads_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -631,6 +819,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "case_thread_reads_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"cases": {
@@ -652,11 +846,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "cases_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "cases_insurer_id_fkey"
       columns: ["insurer_id"]
 isOneToOne: false
       referencedRelation: "insurers"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cases_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
     },{
       foreignKeyName: "cases_office_owner_id_fkey"
       columns: ["office_owner_id"]
@@ -664,11 +870,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "cases_office_owner_id_fkey"
+      columns: ["office_owner_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "cases_orchestrator_id_fkey"
       columns: ["orchestrator_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cases_orchestrator_id_fkey"
+      columns: ["orchestrator_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "cases_template_id_fkey"
       columns: ["template_id"]
@@ -721,6 +939,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "insurers"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "checklist_templates_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
     }
                   ]
                 },"compiled_pdf_jobs": {
@@ -747,6 +971,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "compiled_pdf_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "compiled_pdf_jobs_case_id_fkey"
       columns: ["case_id"]
@@ -784,6 +1014,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "compiled_pdf_jobs_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "compiled_pdf_jobs_task_id_fkey"
       columns: ["task_id"]
 isOneToOne: false
@@ -819,6 +1055,12 @@ isOneToOne: false
       foreignKeyName: "crosscheck_acknowledgements_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "crosscheck_acknowledgements_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -827,6 +1069,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "crosscheck_acknowledgements_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"device_outbox_status": {
@@ -853,6 +1101,12 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "device_outbox_status_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"device_tokens": {
@@ -873,6 +1127,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "device_tokens_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"email_analysis_jobs": {
@@ -899,6 +1159,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "email_analysis_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "email_analysis_jobs_case_id_fkey"
       columns: ["case_id"]
@@ -961,6 +1227,12 @@ isOneToOne: false
       foreignKeyName: "emails_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "emails_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -970,11 +1242,23 @@ isOneToOne: false
       referencedRelation: "insurers"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "emails_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
+    },{
       foreignKeyName: "emails_retry_requested_by_fkey"
       columns: ["retry_requested_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "emails_retry_requested_by_fkey"
+      columns: ["retry_requested_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "emails_template_id_fkey"
       columns: ["template_id"]
@@ -1016,6 +1300,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_captured_by_fkey"
+      columns: ["captured_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -1027,6 +1317,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "evidence_case_id_fkey"
       columns: ["case_id"]
@@ -1052,6 +1348,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_deleted_by_fkey"
+      columns: ["deleted_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_email_attachment_id_fkey"
       columns: ["email_attachment_id"]
 isOneToOne: false
@@ -1070,6 +1372,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_relevance_by_fkey"
+      columns: ["relevance_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_task_id_fkey"
       columns: ["task_id"]
 isOneToOne: false
@@ -1081,6 +1389,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"evidence_categories": {
@@ -1116,6 +1430,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_comments_author_id_fkey"
+      columns: ["author_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_comments_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -1127,6 +1447,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_comments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "evidence_comments_case_id_fkey"
       columns: ["case_id"]
@@ -1254,6 +1580,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_labels_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_labels_evidence_id_fkey"
       columns: ["evidence_id"]
 isOneToOne: false
@@ -1301,6 +1633,12 @@ isOneToOne: false
       foreignKeyName: "evidence_location_checks_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "evidence_location_checks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -1342,6 +1680,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_ocr_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_ocr_evidence_id_fkey"
       columns: ["evidence_id"]
 isOneToOne: false
@@ -1380,6 +1724,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "evidence_removals_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "evidence_removals_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -1391,6 +1741,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_removals_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "evidence_removals_case_id_fkey"
       columns: ["case_id"]
@@ -1441,6 +1797,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "evidence_sources_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "evidence_sources_case_id_fkey"
       columns: ["case_id"]
@@ -1504,11 +1866,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "fe_agreement_details_confirmed_by_fkey"
+      columns: ["confirmed_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "fe_agreement_details_user_id_fkey"
       columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreement_details_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"fe_agreement_templates": {
@@ -1550,11 +1924,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "fe_agreements_generated_by_fkey"
+      columns: ["generated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "fe_agreements_released_by_fkey"
       columns: ["released_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_released_by_fkey"
+      columns: ["released_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "fe_agreements_template_key_template_version_fkey"
       columns: ["template_key","template_version"]
@@ -1568,11 +1954,97 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "fe_agreements_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "fe_agreements_withdrawn_by_fkey"
       columns: ["withdrawn_by"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_agreements_withdrawn_by_fkey"
+      columns: ["withdrawn_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    }
+                  ]
+                },"fe_fees": {
+                  Row: {
+                    "amount_paise": number,"case_id": string,"created_at": string,"created_by": string,"fe_user_id": string,"id": string,"note": string | null,"updated_at": string,"updated_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"case_id": string,"created_at"?: string,"created_by": string,"fe_user_id": string,"id"?: string,"note"?: string | null,"updated_at"?: string,"updated_by": string
+                  }
+                  Update: {
+                    "amount_paise"?: number,"case_id"?: string,"created_at"?: string,"created_by"?: string,"fe_user_id"?: string,"id"?: string,"note"?: string | null,"updated_at"?: string,"updated_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_fees_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_fees_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_fees_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "fe_fees_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "fe_fees_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_fees_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_fees_fe_user_id_fkey"
+      columns: ["fe_user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_fees_fe_user_id_fkey"
+      columns: ["fe_user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_fees_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_fees_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"fe_id_photos": {
@@ -1594,11 +2066,129 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "fe_id_photos_reviewed_by_fkey"
+      columns: ["reviewed_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "fe_id_photos_user_id_fkey"
       columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_id_photos_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    }
+                  ]
+                },"fe_payment_events": {
+                  Row: {
+                    "at": string,"by": string,"id": number,"kind": Database["public"]['Enums']["fe_payment_event_kind"],"note": string | null,"payment_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "at"?: string,"by": string,"id"?: never,"kind": Database["public"]['Enums']["fe_payment_event_kind"],"note"?: string | null,"payment_id": string
+                  }
+                  Update: {
+                    "at"?: string,"by"?: string,"id"?: never,"kind"?: Database["public"]['Enums']["fe_payment_event_kind"],"note"?: string | null,"payment_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_payment_events_by_fkey"
+      columns: ["by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payment_events_by_fkey"
+      columns: ["by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_payment_events_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: false
+      referencedRelation: "fe_payments"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"fe_payments": {
+                  Row: {
+                    "amount_paise": number,"case_id": string,"client_request_id": string,"created_at": string,"created_by": string,"fe_user_id": string,"id": string,"method": Database["public"]['Enums']["fe_payment_method"],"note": string | null,"paid_on": string,"proof_path": string | null,"status": Database["public"]['Enums']["fe_payment_status"],"transaction_ref": string | null,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"case_id": string,"client_request_id": string,"created_at"?: string,"created_by": string,"fe_user_id": string,"id": string,"method": Database["public"]['Enums']["fe_payment_method"],"note"?: string | null,"paid_on": string,"proof_path"?: string | null,"status"?: Database["public"]['Enums']["fe_payment_status"],"transaction_ref"?: string | null,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "amount_paise"?: number,"case_id"?: string,"client_request_id"?: string,"created_at"?: string,"created_by"?: string,"fe_user_id"?: string,"id"?: string,"method"?: Database["public"]['Enums']["fe_payment_method"],"note"?: string | null,"paid_on"?: string,"proof_path"?: string | null,"status"?: Database["public"]['Enums']["fe_payment_status"],"transaction_ref"?: string | null,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "fe_payments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "fe_payments_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "fe_payments_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payments_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_payments_fe_user_id_fkey"
+      columns: ["fe_user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payments_fe_user_id_fkey"
+      columns: ["fe_user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_payments_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_payments_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"fe_signed_copies": {
@@ -1626,8 +2216,26 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "fe_signed_copies_reviewed_by_fkey"
+      columns: ["reviewed_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "fe_signed_copies_uploaded_by_fkey"
       columns: ["uploaded_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copies_uploaded_by_fkey"
+      columns: ["uploaded_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "fe_signed_copies_user_id_fkey"
+      columns: ["user_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
@@ -1635,8 +2243,8 @@ isOneToOne: false
       foreignKeyName: "fe_signed_copies_user_id_fkey"
       columns: ["user_id"]
 isOneToOne: false
-      referencedRelation: "profiles"
-      referencedColumns: ["id"]
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"fe_signed_copy_jobs": {
@@ -1663,6 +2271,12 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_copy_jobs_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"fe_signed_pages": {
@@ -1689,6 +2303,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "fe_signed_pages_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"field_devices": {
@@ -1709,6 +2329,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "field_devices_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"field_suggestions": {
@@ -1729,6 +2355,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "field_suggestions_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "field_suggestions_evidence_id_fkey"
       columns: ["evidence_id"]
@@ -1759,6 +2391,130 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "evidence_ocr"
       referencedColumns: ["id"]
+    }
+                  ]
+                },"insurer_receipt_allocations": {
+                  Row: {
+                    "amount_paise": number,"case_id": string,"created_at": string,"created_by": string,"id": string,"receipt_id": string,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"case_id": string,"created_at"?: string,"created_by": string,"id"?: string,"receipt_id": string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "amount_paise"?: number,"case_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"receipt_id"?: string,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insurer_receipt_allocations_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "cases"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_dashboard"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_report_progress"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_receipt_id_fkey"
+      columns: ["receipt_id"]
+isOneToOne: false
+      referencedRelation: "insurer_receipts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_receipt_id_fkey"
+      columns: ["receipt_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_receipts"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipt_allocations_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    }
+                  ]
+                },"insurer_receipts": {
+                  Row: {
+                    "amount_paise": number,"client_request_id": string,"created_at": string,"created_by": string,"id": string,"insurer_id": string,"method": Database["public"]['Enums']["fe_payment_method"],"note": string | null,"proof_path": string | null,"received_on": string,"tds_paise": number,"transaction_ref": string | null,"void_reason": string | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_paise": number,"client_request_id": string,"created_at"?: string,"created_by": string,"id": string,"insurer_id": string,"method": Database["public"]['Enums']["fe_payment_method"],"note"?: string | null,"proof_path"?: string | null,"received_on": string,"tds_paise"?: number,"transaction_ref"?: string | null,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Update: {
+                    "amount_paise"?: number,"client_request_id"?: string,"created_at"?: string,"created_by"?: string,"id"?: string,"insurer_id"?: string,"method"?: Database["public"]['Enums']["fe_payment_method"],"note"?: string | null,"proof_path"?: string | null,"received_on"?: string,"tds_paise"?: number,"transaction_ref"?: string | null,"void_reason"?: string | null,"voided_at"?: string | null,"voided_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "insurer_receipts_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "insurer_receipts_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
+    },{
+      foreignKeyName: "insurer_receipts_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"insurers": {
@@ -1803,6 +2559,12 @@ isOneToOne: false
       foreignKeyName: "intake_extractions_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "intake_extractions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -1817,6 +2579,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "intake_extractions_reviewed_by_fkey"
+      columns: ["reviewed_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "intake_extractions_template_id_fkey"
       columns: ["template_id"]
@@ -1843,6 +2611,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "location_points_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"mail_field_suggestions": {
@@ -1873,6 +2647,12 @@ isOneToOne: false
       foreignKeyName: "mail_field_suggestions_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -1887,6 +2667,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "mail_field_suggestions_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "mail_field_suggestions_duplicate_of_item_id_fkey"
       columns: ["duplicate_of_item_id"]
@@ -1941,6 +2727,12 @@ isOneToOne: false
       foreignKeyName: "model_calls_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "model_calls_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -1949,6 +2741,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "model_calls_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"name_match_verdicts": {
@@ -1975,6 +2773,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "name_match_verdicts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "name_match_verdicts_case_id_fkey"
       columns: ["case_id"]
@@ -2011,6 +2815,12 @@ isOneToOne: false
       foreignKeyName: "notifications_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "notifications_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2019,6 +2829,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "notifications_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"parties": {
@@ -2045,6 +2861,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "parties_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "parties_case_id_fkey"
       columns: ["case_id"]
@@ -2118,6 +2940,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "recording_crops_actor_id_fkey"
+      columns: ["actor_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "recording_crops_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -2129,6 +2957,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_case_dashboard"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_crops_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
     },{
       foreignKeyName: "recording_crops_case_id_fkey"
       columns: ["case_id"]
@@ -2171,6 +3005,12 @@ isOneToOne: false
       foreignKeyName: "recording_cut_jobs_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2185,6 +3025,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "recording_cut_jobs_operator_id_fkey"
+      columns: ["operator_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "recording_cut_jobs_task_id_fkey"
       columns: ["task_id"]
@@ -2259,6 +3105,12 @@ isOneToOne: false
       foreignKeyName: "report_approvals_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_approvals_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2267,6 +3119,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_approvals_decided_by_fkey"
+      columns: ["decided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "report_approvals_report_id_fkey"
       columns: ["report_id"]
@@ -2279,6 +3137,12 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_approvals_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"report_drafts": {
@@ -2309,6 +3173,12 @@ isOneToOne: false
       foreignKeyName: "report_drafts_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_drafts_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2329,6 +3199,12 @@ isOneToOne: true
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_drafts_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "report_drafts_template_id_fkey"
       columns: ["template_id"]
@@ -2385,6 +3261,12 @@ isOneToOne: false
       foreignKeyName: "report_photo_choices_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_photo_choices_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2393,6 +3275,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_photo_choices_chosen_by_fkey"
+      columns: ["chosen_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "report_photo_choices_draft_id_fkey"
       columns: ["draft_id"]
@@ -2447,6 +3335,12 @@ isOneToOne: false
       foreignKeyName: "report_sends_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "report_sends_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2461,6 +3355,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "report_sends_requested_by_fkey"
+      columns: ["requested_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "report_sends_source_email_id_fkey"
       columns: ["source_email_id"]
@@ -2503,6 +3403,12 @@ isOneToOne: false
       foreignKeyName: "reports_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "reports_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2517,6 +3423,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "reports_uploaded_by_fkey"
+      columns: ["uploaded_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"sos_alerts": {
@@ -2538,11 +3450,23 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "sos_alerts_acknowledged_by_fkey"
+      columns: ["acknowledged_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "sos_alerts_profile_id_fkey"
       columns: ["profile_id"]
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sos_alerts_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"sos_locations": {
@@ -2584,6 +3508,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "sos_sms_messages_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "sos_sms_messages_sos_id_fkey"
       columns: ["sos_id"]
 isOneToOne: false
@@ -2609,6 +3539,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "sos_sms_numbers_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"submissions": {
@@ -2630,6 +3566,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "submissions_acknowledged_by_fkey"
+      columns: ["acknowledged_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "submissions_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -2645,6 +3587,12 @@ isOneToOne: false
       foreignKeyName: "submissions_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "submissions_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2653,6 +3601,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "submissions_reopened_by_fkey"
+      columns: ["reopened_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "submissions_report_id_fkey"
       columns: ["report_id"]
@@ -2665,6 +3619,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "submissions_submitted_by_fkey"
+      columns: ["submitted_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"task_checklist_items": {
@@ -2685,6 +3645,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_checklist_items_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "task_checklist_items_category_id_fkey"
       columns: ["category_id"]
@@ -2724,6 +3690,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "task_holds_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "task_holds_task_id_fkey"
       columns: ["task_id"]
 isOneToOne: false
@@ -2759,6 +3731,12 @@ isOneToOne: false
       foreignKeyName: "task_shared_files_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "task_shared_files_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2786,6 +3764,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "task_shared_files_shared_by_fkey"
+      columns: ["shared_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "task_shared_files_task_id_fkey"
       columns: ["task_id"]
 isOneToOne: false
@@ -2797,6 +3781,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_shared_files_unshared_by_fkey"
+      columns: ["unshared_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"tasks": {
@@ -2818,6 +3808,12 @@ isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
     },{
+      foreignKeyName: "tasks_assignee_id_fkey"
+      columns: ["assignee_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
       foreignKeyName: "tasks_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
@@ -2833,6 +3829,12 @@ isOneToOne: false
       foreignKeyName: "tasks_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "tasks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     },{
@@ -2841,6 +3843,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "tasks_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "tasks_parent_task_id_fkey"
       columns: ["parent_task_id"]
@@ -2864,6 +3872,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "profiles"
       referencedColumns: ["id"]
+    },{
+      foreignKeyName: "task_checklist_items_added_by_fkey"
+      columns: ["added_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     },{
       foreignKeyName: "task_checklist_items_category_id_fkey"
       columns: ["category_id"]
@@ -2892,6 +3906,12 @@ isOneToOne: false
       foreignKeyName: "tasks_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "tasks_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     }
@@ -2903,6 +3923,38 @@ isOneToOne: false
                   ComputedFields: never
                   Relationships: [
                     
+                  ]
+                },"v_case_money": {
+                  Row: {
+                    "age_days": number | null,"ageing_bucket": string | null,"ageing_from": string | null,"awaiting_count": number | null,"awaiting_fe": boolean | null,"bill_paise": number | null,"case_id": string,"case_ref": string,"disputed": boolean | null,"disputed_count": number | null,"fe_awaiting_paise": number | null,"fe_confirmed_paise": number | null,"fe_disputed_paise": number | null,"fe_fee_paise": number | null,"fe_outstanding_paise": number | null,"fe_paid_paise": number | null,"fe_without_fee": boolean | null,"insured_name": string | null,"insurer_id": string,"insurer_name": string,"insurer_outstanding_paise": number | null,"invoice_date": string | null,"invoice_no": string | null,"no_bill": boolean | null,"office_owner_id": string | null,"received_at": string,"received_paise": number | null,"received_without_bill": boolean | null,"status": Database["public"]['Enums']["case_status"],"submitted_at": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "cases_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cases_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
+    },{
+      foreignKeyName: "cases_office_owner_id_fkey"
+      columns: ["office_owner_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "cases_office_owner_id_fkey"
+      columns: ["office_owner_id"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    }
                   ]
                 },"v_evidence_processing": {
                   Row: {
@@ -2926,9 +3978,23 @@ isOneToOne: false
       foreignKeyName: "evidence_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
     }
+                  ]
+                },"v_fe_money": {
+                  Row: {
+                    "awaiting_count": number | null,"awaiting_paise": number | null,"cases_with_fee": number | null,"confirmed_paise": number | null,"disputed_count": number | null,"disputed_paise": number | null,"fe_user_id": string,"fee_paise": number | null,"full_name": string,"is_active": boolean,"last_paid_on": string | null,"outstanding_paise": number | null,"paid_paise": number | null,"phone": string | null,"region": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
                   ]
                 },"v_fe_onboarding_status": {
                   Row: {
@@ -2960,8 +4026,74 @@ isOneToOne: false
       foreignKeyName: "evidence_case_id_fkey"
       columns: ["case_id"]
 isOneToOne: false
+      referencedRelation: "v_case_money"
+      referencedColumns: ["case_id"]
+    },{
+      foreignKeyName: "evidence_case_id_fkey"
+      columns: ["case_id"]
+isOneToOne: false
       referencedRelation: "v_report_progress"
       referencedColumns: ["case_id"]
+    }
+                  ]
+                },"v_field_payments": {
+                  Row: {
+                    "amount_paise": number | null,"case_id": string | null,"case_paid_paise": number | null,"case_ref": string | null,"created_at": string | null,"fee_paise": number | null,"has_proof": boolean | null,"insured_name": string | null,"method": Database["public"]['Enums']["fe_payment_method"] | null,"note": string | null,"paid_on": string | null,"payment_id": string | null,"proof_path": string | null,"status": Database["public"]['Enums']["fe_payment_status"] | null,"transaction_ref": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_insurer_money": {
+                  Row: {
+                    "billed_paise": number | null,"cases_billed": number | null,"cases_outstanding": number | null,"credited_paise": number | null,"insurer_id": string,"insurer_name": string,"last_received_on": string | null,"no_bill_cases": number | null,"oldest_unpaid_days": number | null,"oldest_unpaid_from": string | null,"outstanding_0_30_paise": number | null,"outstanding_31_60_paise": number | null,"outstanding_61_90_paise": number | null,"outstanding_90_plus_paise": number | null,"outstanding_paise": number | null,"received_paise": number | null,"tds_paise": number | null,"unallocated_paise": number | null,"unallocated_receipts": number | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    
+                  ]
+                },"v_insurer_receipts": {
+                  Row: {
+                    "allocated_paise": number | null,"amount_paise": number,"case_count": number | null,"created_at": string,"created_by": string,"gross_paise": number | null,"id": string,"insurer_id": string,"insurer_name": string,"method": Database["public"]['Enums']["fe_payment_method"],"note": string | null,"proof_path": string | null,"received_on": string,"tds_paise": number,"transaction_ref": string | null,"unallocated_paise": number | null,"void_reason": string | null,"voided": boolean | null,"voided_at": string | null,"voided_by": string | null
+                  }
+                  ComputedFields: never
+                  Relationships: [
+                    {
+      foreignKeyName: "insurer_receipts_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
+    },{
+      foreignKeyName: "insurer_receipts_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "insurers"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_insurer_id_fkey"
+      columns: ["insurer_id"]
+isOneToOne: false
+      referencedRelation: "v_insurer_money"
+      referencedColumns: ["insurer_id"]
+    },{
+      foreignKeyName: "insurer_receipts_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "insurer_receipts_voided_by_fkey"
+      columns: ["voided_by"]
+isOneToOne: false
+      referencedRelation: "v_fe_money"
+      referencedColumns: ["fe_user_id"]
     }
                   ]
                 },"v_report_progress": {
@@ -3020,6 +4152,9 @@ isOneToOne: false
                            },
 "alert_device_token":
 { Args: { "p_device_id": string,"p_fcm_token": string,"p_secret": string }; Returns: Json
+                           },
+"allocate_insurer_receipt":
+{ Args: { "p_allocations": Json,"p_receipt_id": string }; Returns: number
                            },
 "apply_checklist_template":
 { Args: { "p_task_id": string,"p_template_id": string }; Returns: number
@@ -3414,6 +4549,9 @@ isOneToOne: false
 "my_task_upload_count":
 { Args: { "p_task_id": string }; Returns: number
                            },
+"note_fe_payment":
+{ Args: { "p_note": string,"p_payment_id": string }; Returns: undefined
+                           },
 "ocr_wanted":
 { Args: { "p_evidence_id": string }; Returns: boolean
                            },
@@ -3474,6 +4612,9 @@ isOneToOne: false
 "record_fe_id_photo":
 { Args: { "p_client_photo_id": string,"p_consent": boolean,"p_kind": string,"p_mime": string,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number }; Returns: string
                            },
+"record_fe_payment":
+{ Args: { "p_amount_paise": number,"p_case_id": string,"p_client_request_id": string,"p_fe_user_id": string,"p_method": Database["public"]['Enums']["fe_payment_method"],"p_note": string,"p_paid_on": string,"p_proof_path": string,"p_transaction_ref": string }; Returns: string
+                           },
 "record_fe_signed_copy_pdf":
 { Args: { "p_job_id": string,"p_r2_key": string,"p_sha256": string,"p_size_bytes": number,"p_worker": string }; Returns: undefined
                            },
@@ -3482,6 +4623,9 @@ isOneToOne: false
                            },
 "record_field_suggestions":
 { Args: { "p_evidence_id": string,"p_rows": Json }; Returns: number
+                           },
+"record_insurer_receipt":
+{ Args: { "p_allocations"?: Json,"p_amount_paise": number,"p_client_request_id": string,"p_insurer_id": string,"p_method": Database["public"]['Enums']["fe_payment_method"],"p_note": string,"p_proof_path": string,"p_received_on": string,"p_tds_paise": number,"p_transaction_ref": string }; Returns: string
                            },
 "record_llm_labels":
 { Args: { "p_evidence_id": string,"p_result": Json,"p_superseded"?: Json }; Returns: Json
@@ -3572,8 +4716,14 @@ isOneToOne: false
 "request_report_send":
 { Args: { "p_attachment_name": string,"p_body": string,"p_case_id": string,"p_cc": (string)[],"p_formats": (string)[],"p_subject": string,"p_to": (string)[] }; Returns: string
                            },
+"resolve_fe_payment":
+{ Args: { "p_action": string,"p_note"?: string,"p_payment_id": string }; Returns: Database["public"]['Enums']["fe_payment_status"]
+                           },
 "resolve_report_send":
 { Args: { "p_id": string,"p_sent_at"?: string,"p_was_sent": boolean }; Returns: undefined
+                           },
+"respond_fe_payment":
+{ Args: { "p_note"?: string,"p_payment_id": string,"p_response": string }; Returns: Database["public"]['Enums']["fe_payment_status"]
                            },
 "restore_evidence":
 { Args: { "p_evidence_id": string,"p_reason"?: string }; Returns: undefined
@@ -3609,8 +4759,14 @@ isOneToOne: false
 "set_availability":
 { Args: { "p_availability": Database["public"]['Enums']["staff_availability"],"p_until"?: string,"p_user_id": string }; Returns: undefined
                            },
+"set_case_bill":
+{ Args: { "p_amount_paise": number,"p_case_id": string,"p_invoice_date"?: string,"p_invoice_no"?: string,"p_note"?: string }; Returns: string
+                           },
 "set_evidence_labels":
 { Args: { "p_category_ids": (string)[],"p_evidence_id": string }; Returns: undefined
+                           },
+"set_fe_fee":
+{ Args: { "p_amount_paise": number,"p_case_id": string,"p_fe_user_id": string,"p_note"?: string }; Returns: string
                            },
 "set_recording_crops":
 { Args: { "p_client_crop_id": string,"p_crops": Json,"p_recording_id": string }; Returns: Json
@@ -3673,6 +4829,12 @@ isOneToOne: false
 "update_task_checklist_item":
 { Args: { "p_category_id": string,"p_description": string,"p_is_mandatory": boolean,"p_item_id": string }; Returns: undefined
                            },
+"void_fe_payment":
+{ Args: { "p_payment_id": string,"p_reason": string }; Returns: undefined
+                           },
+"void_insurer_receipt":
+{ Args: { "p_reason": string,"p_receipt_id": string }; Returns: undefined
+                           },
 "withdraw_fe_agreement":
 { Args: { "p_agreement_id": string,"p_reason": string }; Returns: undefined
                            },
@@ -3681,7 +4843,7 @@ isOneToOne: false
                            }
           }
           Enums: {
-            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf"|"recording_cut","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","location_point_kind": "duty_start"|"duty_end"|"duty_resumed"|"fix"|"no_fix"|"location_off"|"location_on"|"permission_off","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
+            "approval_decision": "pending"|"approved"|"changes_requested","assignment_strategy": "least_loaded"|"round_robin","capture_source": "camera"|"gallery"|"share"|"web_upload"|"email_attachment"|"compiled_pdf"|"recording_cut","case_status": "received"|"intake_confirmed"|"assigned"|"field_in_progress"|"office_review"|"orchestrator_review"|"submitted"|"closed"|"cancelled","checklist_status": "pending"|"captured"|"not_available"|"waived","claim_type": "health"|"motor"|"death"|"personal_accident"|"property"|"other","email_classification": "unclassified"|"new_case"|"reminder"|"additional_docs"|"query"|"other","email_status": "pending"|"processing"|"processed"|"failed"|"retry_requested"|"ignored","entity_type": "hospital"|"garage"|"doctor"|"agent"|"police_station"|"other","evidence_relevance": "unreviewed"|"relevant"|"not_relevant","evidence_type": "photo"|"document"|"audio"|"video"|"note","extraction_status": "pending_review"|"confirmed"|"rejected","fe_payment_event_kind": "recorded"|"received"|"not_received"|"wrong_amount"|"reopened"|"voided"|"office_note","fe_payment_method": "upi"|"neft"|"imps"|"rtgs"|"bank_transfer"|"cheque"|"cash"|"other","fe_payment_status": "awaiting_fe"|"confirmed"|"disputed"|"void","field_value_source": "email_parser"|"llm"|"office"|"suggestion","job_status": "queued"|"running"|"done"|"failed"|"skipped","label_source": "operator"|"filename_rule"|"text_rule"|"model"|"llm"|"human","location_point_kind": "duty_start"|"duty_end"|"duty_resumed"|"fix"|"no_fix"|"location_off"|"location_on"|"permission_off","message_kind": "text"|"media"|"voice"|"system"|"request","party_role": "insured"|"patient"|"claimant"|"nominee"|"driver"|"witness"|"other","processing_stage": "text_extract"|"ocr"|"label"|"field_suggest","report_status": "draft"|"final","staff_availability": "available"|"on_leave"|"unavailable","submission_channel": "email"|"portal"|"other","suggestion_status": "pending"|"accepted"|"rejected","task_kind": "initial"|"re_investigation"|"office"|"other","task_status": "pending"|"in_progress"|"completed"|"cancelled","template_field_source": "intake"|"office","template_field_type": "text"|"long_text"|"number"|"currency"|"date"|"datetime"|"choice"|"multi_choice"|"boolean","user_role": "admin"|"orchestrator"|"office"|"field"
           }
           CompositeTypes: {
             [_ in never]: never
@@ -3801,7 +4963,7 @@ export const Constants = {
           }
         },"public": {
           Enums: {
-            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf", "recording_cut"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"location_point_kind": ["duty_start", "duty_end", "duty_resumed", "fix", "no_fix", "location_off", "location_on", "permission_off"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
+            "approval_decision": ["pending", "approved", "changes_requested"],"assignment_strategy": ["least_loaded", "round_robin"],"capture_source": ["camera", "gallery", "share", "web_upload", "email_attachment", "compiled_pdf", "recording_cut"],"case_status": ["received", "intake_confirmed", "assigned", "field_in_progress", "office_review", "orchestrator_review", "submitted", "closed", "cancelled"],"checklist_status": ["pending", "captured", "not_available", "waived"],"claim_type": ["health", "motor", "death", "personal_accident", "property", "other"],"email_classification": ["unclassified", "new_case", "reminder", "additional_docs", "query", "other"],"email_status": ["pending", "processing", "processed", "failed", "retry_requested", "ignored"],"entity_type": ["hospital", "garage", "doctor", "agent", "police_station", "other"],"evidence_relevance": ["unreviewed", "relevant", "not_relevant"],"evidence_type": ["photo", "document", "audio", "video", "note"],"extraction_status": ["pending_review", "confirmed", "rejected"],"fe_payment_event_kind": ["recorded", "received", "not_received", "wrong_amount", "reopened", "voided", "office_note"],"fe_payment_method": ["upi", "neft", "imps", "rtgs", "bank_transfer", "cheque", "cash", "other"],"fe_payment_status": ["awaiting_fe", "confirmed", "disputed", "void"],"field_value_source": ["email_parser", "llm", "office", "suggestion"],"job_status": ["queued", "running", "done", "failed", "skipped"],"label_source": ["operator", "filename_rule", "text_rule", "model", "llm", "human"],"location_point_kind": ["duty_start", "duty_end", "duty_resumed", "fix", "no_fix", "location_off", "location_on", "permission_off"],"message_kind": ["text", "media", "voice", "system", "request"],"party_role": ["insured", "patient", "claimant", "nominee", "driver", "witness", "other"],"processing_stage": ["text_extract", "ocr", "label", "field_suggest"],"report_status": ["draft", "final"],"staff_availability": ["available", "on_leave", "unavailable"],"submission_channel": ["email", "portal", "other"],"suggestion_status": ["pending", "accepted", "rejected"],"task_kind": ["initial", "re_investigation", "office", "other"],"task_status": ["pending", "in_progress", "completed", "cancelled"],"template_field_source": ["intake", "office"],"template_field_type": ["text", "long_text", "number", "currency", "date", "datetime", "choice", "multi_choice", "boolean"],"user_role": ["admin", "orchestrator", "office", "field"]
           }
         }
 } as const

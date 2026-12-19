@@ -57,6 +57,9 @@ function Gate() {
       <Stack.Screen name="joining/cards" options={{ title: 'Aadhaar and PAN' }} />
       <Stack.Screen name="joining/agreement" options={{ title: 'Joining agreement' }} />
       <Stack.Screen name="joining/documents" options={{ title: 'My documents' }} />
+      {/* D93 payments from the office (docs/27 "Field app") */}
+      <Stack.Screen name="payments" options={{ title: 'Payments' }} />
+      <Stack.Screen name="payment/[id]" options={{ title: 'Payment' }} />
     </Stack>
   );
 }
